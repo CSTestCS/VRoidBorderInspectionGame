@@ -110,7 +110,8 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
   float hvSo = smoothstep(1.0 - hvSoil, 1.07 - hvSoil, hvD.g) * step(0.002, hvSoil);
   hvWet = max(hvWet, hvSw * 0.8);
   // embarrassment: the cheeks flush
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.02, 0.66, 0.64), clamp(hvD.b * hvBlush * hvBlushGain * 0.75, 0.0, 1.0));
+  // exponential tint so the intensity setting has no ceiling: high gains also push the faint edges of the patch red
+  diffuseColor.rgb *= pow(vec3(1.02, 0.66, 0.64), vec3(min(hvD.b * hvBlush * hvBlushGain * 0.75, 60.0)));
   diffuseColor.rgb = mix(diffuseColor.rgb, hvMakeup * mix(1.0, hvTexL, 0.7), clamp(hvF.b * 1.15, 0.0, 1.0));
   float hvUwMask = 0.0;
   ${u.hvUw ? `
