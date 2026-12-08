@@ -170,7 +170,7 @@ function buildSquare(P) {
   }
   // planters with small trees that sway in the wind
   const trees = [];
-  for (const [tx, tz] of [[-12, -4], [12, -3], [-12, 4], [12, 3], [-5, 11], [5, 11]]) {
+  for (const [tx, tz] of [[-12, -4], [12, -3], [-12, 4], [12, 3], [-9, 11.2], [11, 11.2]]) {
     P.box(1.1, 0.5, 1.1, stone, tx, 0.25, tz, { collide: true });
     const t = new THREE.Group(); t.position.set(tx, 0.5, tz); P.group.add(t);
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 1.8, 8), P.std({ color: 0x4a3626 })); trunk.position.y = 0.9; trunk.castShadow = true; t.add(trunk);
