@@ -101,7 +101,21 @@ function triMap(S, T) {
       const list = grid.get((Math.floor(u / cell) + dx) + ',' + (Math.floor(v / cell) + dy));
       if (list) for (const q of list) { const d = Math.hypot(T.uvC[q * 2] - u, T.uvC[q * 2 + 1] - v); if (d < bd) { bd = d; best = q; } }
     }
-    map[t] = best < 0 ? 0 : best;
+    map[t] = best < 0 ? -1 : best;
+  }
+  // a match must sit on the same part of the body (same bone, or its parent/child): a foot triangle
+  // whose texture spot happens to match a finger triangle is rejected
+  const near = (a, b) => {
+    if (a === b) return true;
+    const ba = T.bones.find((x) => x.name === a), bb = T.bones.find((x) => x.name === b);
+    return ba?.parent?.name === b || bb?.parent?.name === a;
+  };
+  const ok = new Map();
+  for (let t = 0; t < S.triCount; t++) {
+    if (map[t] < 0) continue;
+    const a = S.boneNames[S.triBone[t]], b = T.boneNames[T.triBone[map[t]]], k = a + '|' + b;
+    if (!ok.has(k)) ok.set(k, near(a, b));
+    if (!ok.get(k)) { if (map[t] === t && same) exact--; map[t] = -1; }
   }
   return { map, exactShare: exact / S.triCount };
 }
@@ -162,10 +176,12 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
         const boneName = bone?.name || 'J_Bip_C_Hips';
         const tBoneIdx = Math.max(0, T.boneNames.indexOf(boneName));
         const carried = rigid(boneName, _p);
-        if (rigidItem || physics) {
+        // tall footwear: only the foot rides rigidly; the shaft hugs the leg like any other garment
+        const rigidHere = rigidItem && !(it.category === 'shoes' && /UpperLeg|LowerLeg/.test(boneName));
+        if (rigidHere || physics) {
           // rigid on the body bone (physics parts like skirt panels keep their shape from the hips)
           dst.set([carried.x, carried.y, carried.z], i * 3); nOut.set([n0.x, n0.y, n0.z], i * 3);
-          if (rigidItem) {
+          if (rigidHere) {
             // keep the original blend between the bones it already used (both feet bones, etc.)
             const acc = new Map();
             for (let j = 0; j < 4; j++) { const w = gsw.getComponent(v, j); if (w <= 0) continue; let b = bones[gsi.getComponent(v, j)]; while (b && !bodyBoneSet.has(b.name)) b = b.parent; const ti = T.boneNames.indexOf(b?.name); if (ti >= 0) acc.set(ti, (acc.get(ti) || 0) + w); }
@@ -190,18 +206,25 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
         const nc = [n0.dot(f0.t), n0.dot(f0.bt), n0.dot(f0.n)];
         // same spot on the matching triangle of the new body
         const triT = map[triS];
+        if (triT < 0) {
+          // no trustworthy counterpart on the new body: ride on the bone instead
+          dst.set([carried.x, carried.y, carried.z], i * 3); nOut.set([n0.x, n0.y, n0.z], i * 3);
+          skI[i * 4] = tBoneIdx; skW[i * 4] = 1; offN[i] = 0.004; fellBack++;
+          continue;
+        }
         frame(T, triT, f1);
         let q = f1.a.clone().multiplyScalar(bc[0]).addScaledVector(f1.b, bc[1]).addScaledVector(f1.c, bc[2]);
         q.addScaledVector(f1.t, co[0]).addScaledVector(f1.bt, co[1]).addScaledVector(f1.n, co[2]);
         // safety net: if the skin match put the point somewhere its bone would never take it
         // (body regions that don't correspond), use the bone placement instead
-        if (q.distanceTo(carried) > 0.12) { q = carried; fellBack++; }
+        let far = false;
+        if (q.distanceTo(carried) > 0.12) { q = carried; fellBack++; far = true; }
         dst.set([q.x, q.y, q.z], i * 3);
         const nn = f1.t.clone().multiplyScalar(nc[0]).addScaledVector(f1.bt, nc[1]).addScaledVector(f1.n, nc[2]).normalize();
         nOut.set([nn.x, nn.y, nn.z], i * 3);
         offN[i] = co[2];
         // skin weights: the new body's at that spot (physics parts: rigid on their body bone)
-        if (physics) { skI[i * 4] = tBoneIdx; skW[i * 4] = 1; continue; }
+        if (physics || far) { skI[i * 4] = tBoneIdx; skW[i * 4] = 1; continue; }
         const acc = new Map();
         for (let k = 0; k < 3; k++) {
           const tv = T.idx[triT * 3 + k];
@@ -237,7 +260,7 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
       // keep fabric outside the new skin
       let inside = 0;
       const moved = new Uint8Array(N);
-      if (!rigidItem) for (let i = 0; i < N; i++) {
+      if (!rigidItem || it.category === 'shoes') for (let i = 0; i < N; i++) {
         if (rigidV[i]) continue;
         _p.fromArray(dst, i * 3);
         const r = T.all.bvh.closestPointToPoint(_p, {});
@@ -251,7 +274,7 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
       // a flat fabric triangle over a curved body (a man's shirt on a woman's chest) can cut through
       // the skin between its corners even when every corner is outside: test the middle of each
       // triangle and lift its corners until the whole triangle clears the skin
-      if (!rigidItem) for (let iter = 0; iter < 3; iter++) {
+      if (!rigidItem || it.category === 'shoes') for (let iter = 0; iter < 3; iter++) {
         const lift = new Float32Array(N * 3), liftAmt = new Float32Array(N);
         const c = new THREE.Vector3();
         let any = false;
