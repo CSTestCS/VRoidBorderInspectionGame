@@ -53,6 +53,17 @@ export function pickImageFiles() {
   });
 }
 
+// one text file chosen by the player (null if cancelled)
+export function pickTextFile(accept = '.json,application/json') {
+  return new Promise((resolve) => {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = accept;
+    inp.onchange = async () => { const f = inp.files[0]; resolve(f ? { name: f.name, text: await f.text() } : null); };
+    inp.oncancel = () => resolve(null);
+    inp.click();
+  });
+}
+
 const blobUrls = new Map();
 export async function listUserModels() {
   if (native) return (await native.listModels()).map((m) => ({ ...m, builtin: false }));

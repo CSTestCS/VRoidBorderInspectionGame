@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { el, RNG, hex } from './util.js';
-import { listAllModels, importModels, deleteModel, storeSet, saveTextFile } from './platform.js';
+import { listAllModels, importModels, deleteModel, storeSet, saveTextFile, pickTextFile } from './platform.js';
 import { loadVRM, forgetBuffer } from './vrm/loader.js';
 import { Character, clearCleanedCache } from './vrm/character.js';
 import { CATEGORIES, MATERIAL_ROLES, COLOR_SLOTS, resolveConfig } from './vrm/modelConfig.js';
@@ -165,19 +165,55 @@ export class Workshop {
     await this.rebuild(rng);
   }
 
-  // the configuration as it is now (including unsaved edits), keyed by model id like builtin-config.json
-  async exportConfig() {
-    const e = this.current;
-    const data = {
-      format: 'haven-checkpoint-model-config', version: 1, exportedAt: new Date().toISOString(),
-      model: { id: e.id, name: this.cfg.name || e.name, file: e.file || (e.url ? decodeURIComponent(e.url.split('/').pop()) : null), builtin: !!e.builtin },
-      configs: { [e.id]: this.cfg },
+  // A configuration file holds the Model settings (everything but the name) and the expression
+  // bindings, so one look-and-behaviour setup can be reused on any model.
+  configData() {
+    const c = this.cfg;
+    return {
+      format: 'haven-checkpoint-model-config', version: 2, exportedAt: new Date().toISOString(),
+      model: { sex: c.sex, age: c.age, enabled: c.enabled !== false, uwThreshold: c.uwThreshold ?? 60 },
+      // every expression as it currently stands (customised or the model's own default binding)
+      expressions: this.ch ? Object.fromEntries(expressionNames(this.ch.vrm).map((n) => [n, Object.fromEntries(Object.entries(readBinds(this.ch.vrm, n)).filter(([, w]) => w > 0))])) : JSON.parse(JSON.stringify(c.expressions || {})),
     };
-    const safe = String(this.cfg.name || e.id).replace(/[^\w\-]+/g, '_');
+  }
+
+  async saveConfigFile() {
+    const safe = String(this.cfg.name || this.current.id).replace(/[^\w\-]+/g, '_');
     try {
-      const where = await saveTextFile(`${safe}.haven-config.json`, JSON.stringify(data, null, 2));
-      if (where) { const w = String(where); this.ui.toast(/[\\/]/.test(w) ? `Configuration exported to ${w}` : 'Configuration exported.', 'good', 5); }
-    } catch (err) { this.ui.toast('Export failed: ' + err.message, 'bad'); }
+      const where = await saveTextFile(`${safe}.haven-config.json`, JSON.stringify(this.configData(), null, 2));
+      if (where) { const w = String(where); this.ui.toast(/[\\/]/.test(w) ? `Configuration saved to ${w}` : 'Configuration saved.', 'good', 5); }
+    } catch (err) { this.ui.toast('Saving the configuration failed: ' + err.message, 'bad'); }
+  }
+
+  async loadConfigFile() {
+    const file = await pickTextFile();
+    if (!file) return;
+    let data;
+    try { data = JSON.parse(file.text); } catch { this.ui.toast('That file is not a valid configuration.', 'bad'); return; }
+    if (data?.format !== 'haven-checkpoint-model-config') { this.ui.toast('That file is not a model configuration.', 'bad'); return; }
+    // version 1 files held a whole per-model config; take the same fields from it
+    const old = data.version === 1 ? Object.values(data.configs || {})[0] || {} : null;
+    const model = old ? old : data.model || {};
+    const expressions = old ? old.expressions : data.expressions;
+    const c = this.cfg;
+    if (['female', 'male'].includes(model.sex)) c.sex = model.sex;
+    if (['young', 'adult', 'old'].includes(model.age)) c.age = model.age;
+    if (typeof model.enabled === 'boolean') c.enabled = model.enabled;
+    if (Number.isFinite(model.uwThreshold) && model.uwThreshold !== c.uwThreshold) { c.uwThreshold = Math.max(0, Math.min(160, model.uwThreshold)); clearCleanedCache(this.current.id); }
+    // expression bindings only apply to blend shapes this model has
+    const have = new Set(this.ch ? morphNames(this.ch.vrm) : []);
+    let skipped = 0;
+    c.expressions = {};
+    for (const [name, binds] of Object.entries(expressions || {})) {
+      const keep = {};
+      for (const [shape, w] of Object.entries(binds || {})) { if (!have.size || have.has(shape)) keep[shape] = Number(w) || 0; else skipped++; }
+      if (Object.keys(keep).length) c.expressions[name] = keep;
+    }
+    if (!Object.keys(c.expressions).length) delete c.expressions;
+    this.markDirty();
+    await this.rebuild();
+    this.renderPanel();
+    this.ui.toast(`Loaded ${file.name}.${skipped ? ` ${skipped} blend shape(s) this model doesn't have were skipped.` : ''} Press "Save configuration" to keep it.`, 'good', 6);
   }
 
   frame(what) {
@@ -230,7 +266,8 @@ export class Workshop {
     this.saveBtn = el('button', { class: 'primary', disabled: !this.dirty, onclick: () => this.save() }, 'Save configuration');
     P.append(el('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } }, this.saveBtn,
       el('button', { onclick: async () => { if (await this.ui.confirm('Reset', 'Reset this model to automatic defaults?', 'Reset')) { delete this.app.configs[this.current.id]; this.cfg = JSON.parse(JSON.stringify(resolveConfig(this.current, this.analysis, this.current.builtin ? this.app.builtinDefaults?.[this.current.id] : null))); this.markDirty(); await this.rebuild(); this.renderPanel(); } } }, 'Reset to defaults'),
-      el('button', { title: 'Save this model\'s configuration as a .json file to share', onclick: () => this.exportConfig() }, 'Export configuration…'),
+      el('button', { title: 'Save the Model settings (except the name) and Expressions to a .json file', onclick: () => this.saveConfigFile() }, 'Save configuration file…'),
+      el('button', { title: 'Apply Model settings and Expressions from a configuration file', onclick: () => this.loadConfigFile() }, 'Load configuration file…'),
       !this.current.builtin ? el('button', { class: 'danger', onclick: () => this.remove() }, 'Delete model') : null));
 
     P.append(el('h3', {}, 'Model'));

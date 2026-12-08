@@ -71,6 +71,7 @@ export function defaultConfig(modelEntry, analysis) {
     age: guessAge(modelEntry.name + ' ' + modelEntry.id),
     enabled: true,
     uwThreshold: 60,
+    rev: CONFIG_REV,
     materials: {},
     pieces: {},
     items: {},
@@ -79,7 +80,7 @@ export function defaultConfig(modelEntry, analysis) {
   let slotI = 0;
   const baseToItem = {};
   for (const m of analysis.materials) {
-    cfg.materials[m.key] = { role: m.role, visible: true, colorSlot: m.role === 'bodySkin' || m.role === 'faceSkin' ? 'skin' : m.role === 'hair' ? 'hair' : m.role === 'eyeIris' ? 'eye' : 'fixed' };
+    cfg.materials[m.key] = { role: m.role, visible: true, colorSlot: defaultSlot(m) };
     if (m.role !== 'cloth' && m.role !== 'other') continue;
     const myPieces = analysis.pieces.filter((p) => p.matKey === m.key);
     if (!myPieces.length) continue;
@@ -134,11 +135,28 @@ function mergeBootShafts(cfg, analysis, H) {
 }
 
 // Merge a saved config over the defaults (keeps new pieces/materials working).
+// eyeliner follows the skin tone and eyebrows follow the hair colour unless set otherwise
+function defaultSlot(m) {
+  if (m.role === 'bodySkin' || m.role === 'faceSkin') return 'skin';
+  if (m.role === 'hair') return 'hair';
+  if (m.role === 'eyeIris') return 'eye';
+  if (/FaceEyeline/i.test(m.name)) return 'skin';
+  if (/FaceBrow/i.test(m.name)) return 'hair';
+  return 'fixed';
+}
+const CONFIG_REV = 2;
+
 export function resolveConfig(modelEntry, analysis, saved) {
   const def = defaultConfig(modelEntry, analysis);
   if (!saved) return def;
   const cfg = { ...def, ...saved, materials: { ...def.materials }, pieces: { ...def.pieces }, items: { ...def.items, ...(saved.items || {}) } };
-  for (const [k, v] of Object.entries(saved.materials || {})) if (cfg.materials[k]) cfg.materials[k] = { ...cfg.materials[k], ...v };
+  for (const [k, v] of Object.entries(saved.materials || {})) if (cfg.materials[k]) {
+    const merged = { ...cfg.materials[k], ...v };
+    // configs saved before eyeline/brow had colour defaults stored 'fixed' for them: take the new default
+    if ((saved.rev || 1) < 2 && merged.colorSlot === 'fixed' && /FaceEyeline|FaceBrow/i.test(analysis.materials.find((m) => m.key === k)?.name || '')) merged.colorSlot = def.materials[k].colorSlot;
+    cfg.materials[k] = merged;
+  }
+  cfg.rev = CONFIG_REV;
   for (const [k, v] of Object.entries(saved.pieces || {})) if (cfg.pieces[k]) cfg.pieces[k] = { ...cfg.pieces[k], ...v };
   // drop items no piece refers to
   const used = new Set(Object.values(cfg.pieces).map((p) => p.item));
