@@ -12,7 +12,6 @@ import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _p = new THREE.Vector3();
-const HEAD_WEAR = ['hat', 'glasses'];
 
 // ---- body description in bind space ----------------------------------------------------------
 const infoCache = new WeakMap();
@@ -60,9 +59,9 @@ function buildBodyInfo(ch) {
   for (const [b, tris] of groups) bvhs.set(b, buildBVH(tris));
   const all = buildBVH([...Array(triCount).keys()]);
   // bind-pose bone positions (from the inverse bind matrices)
-  const boneBind = new Map();
-  bones.forEach((b, i) => { boneBind.set(b.name, new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(mesh.skeleton.boneInverses[i]).invert())); });
-  return { ch, mesh, P, idx, triCount, uvC, triBone, boneNames, bones, si, sw, bvhs, all, boneBind };
+  const boneBind = new Map(), boneMat = new Map();
+  bones.forEach((b, i) => { const M = new THREE.Matrix4().copy(mesh.skeleton.boneInverses[i]).invert(); boneMat.set(b.name, M); boneBind.set(b.name, new THREE.Vector3().setFromMatrixPosition(M)); });
+  return { ch, mesh, P, idx, triCount, uvC, triBone, boneNames, bones, si, sw, bvhs, all, boneBind, boneMat };
 }
 
 // triangle frame: origin a, unit tangent along ab, unit normal, bitangent
@@ -119,7 +118,18 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
   };
   const heightRatio = (dstCh.analysis.height || 1) / (srcCh.analysis.height || 1);
   const out = [], report = [];
-  const hit = {}, f0 = {}, f1 = {};
+  const f0 = {}, f1 = {};
+  // carry a point with a bone: into the bone's bind frame on the old body, scaled, out on the new body
+  const rigidMats = new Map();
+  const rigid = (boneName, p) => {
+    if (!rigidMats.has(boneName)) {
+      const ms = S.boneMat.get(boneName), mt = T.boneMat.get(boneName);
+      rigidMats.set(boneName, ms && mt ? new THREE.Matrix4().multiplyMatrices(mt, new THREE.Matrix4().makeScale(heightRatio, heightRatio, heightRatio)).multiply(new THREE.Matrix4().copy(ms).invert()) : null);
+    }
+    const M = rigidMats.get(boneName);
+    return M ? p.clone().applyMatrix4(M) : p.clone().multiplyScalar(heightRatio);
+  };
+  const RIGID_CATS = ['shoes', 'hat', 'glasses'];
   for (const it of srcCh.items.values()) {
     if (['underwear', 'fixed'].includes(it.category)) continue;
     if (items && !items.includes(it.id)) continue;
@@ -133,9 +143,10 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
       const N = verts.length;
       const src = new Float32Array(N * 3), dst = new Float32Array(N * 3), nOut = new Float32Array(N * 3);
       const skI = new Uint16Array(N * 4), skW = new Float32Array(N * 4);
-      const offN = new Float32Array(N);
-      const rigidHead = HEAD_WEAR.includes(it.category) || /glass|megane|goggle|hat\b|cap\b|helmet|beret|hood/i.test(it.name);
-      const sHead = S.boneBind.get(S.boneNames.find((n) => /Head$/.test(n)) || 'J_Bip_C_Head'), tHead = T.boneBind.get(T.boneNames.find((n) => /Head$/.test(n)) || 'J_Bip_C_Head');
+      const offN = new Float32Array(N), rigidV = new Uint8Array(N);
+      let fellBack = 0;
+      // shoes, hats and glasses keep their shape and ride on their bone
+      const rigidItem = RIGID_CATS.includes(it.category) || /glass|megane|goggle|hat\b|cap\b|helmet|beret/i.test(it.name);
       for (let i = 0; i < N; i++) {
         const v = verts[i];
         _p.fromBufferAttribute(pos, v).applyMatrix4(m.bindMatrix);
@@ -147,11 +158,18 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
         while (bone && !bodyBoneSet.has(bone.name)) { bone = bone.parent; physics = true; }
         const boneName = bone?.name || 'J_Bip_C_Hips';
         const tBoneIdx = Math.max(0, T.boneNames.indexOf(boneName));
-        if (rigidHead && sHead && tHead) {
-          // hats / glasses ride on the head
-          const q = _p.clone().sub(sHead).multiplyScalar(heightRatio).add(tHead);
-          dst.set([q.x, q.y, q.z], i * 3); nOut.set([n0.x, n0.y, n0.z], i * 3);
-          skI[i * 4] = tBoneIdx; skW[i * 4] = 1; offN[i] = 1;
+        const carried = rigid(boneName, _p);
+        if (rigidItem || physics) {
+          // rigid on the body bone (physics parts like skirt panels keep their shape from the hips)
+          dst.set([carried.x, carried.y, carried.z], i * 3); nOut.set([n0.x, n0.y, n0.z], i * 3);
+          if (rigidItem) {
+            // keep the original blend between the bones it already used (both feet bones, etc.)
+            const acc = new Map();
+            for (let j = 0; j < 4; j++) { const w = gsw.getComponent(v, j); if (w <= 0) continue; let b = bones[gsi.getComponent(v, j)]; while (b && !bodyBoneSet.has(b.name)) b = b.parent; const ti = T.boneNames.indexOf(b?.name); if (ti >= 0) acc.set(ti, (acc.get(ti) || 0) + w); }
+            const top = [...acc].sort((x, y) => y[1] - x[1]).slice(0, 4), sum = top.reduce((a2, x) => a2 + x[1], 0) || 1;
+            if (top.length) top.forEach(([b, w], j) => { skI[i * 4 + j] = b; skW[i * 4 + j] = w / sum; }); else { skI[i * 4] = tBoneIdx; skW[i * 4] = 1; }
+          } else { skI[i * 4] = tBoneIdx; skW[i * 4] = 1; }
+          offN[i] = 1; rigidV[i] = 1;
           continue;
         }
         // nearest skin among this bone and its neighbours
@@ -170,8 +188,11 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
         // same spot on the matching triangle of the new body
         const triT = map[triS];
         frame(T, triT, f1);
-        const q = f1.a.clone().multiplyScalar(bc[0]).addScaledVector(f1.b, bc[1]).addScaledVector(f1.c, bc[2]);
+        let q = f1.a.clone().multiplyScalar(bc[0]).addScaledVector(f1.b, bc[1]).addScaledVector(f1.c, bc[2]);
         q.addScaledVector(f1.t, co[0]).addScaledVector(f1.bt, co[1]).addScaledVector(f1.n, co[2]);
+        // safety net: if the skin match put the point somewhere its bone would never take it
+        // (body regions that don't correspond), use the bone placement instead
+        if (q.distanceTo(carried) > 0.12) { q = carried; fellBack++; }
         dst.set([q.x, q.y, q.z], i * 3);
         const nn = f1.t.clone().multiplyScalar(nc[0]).addScaledVector(f1.bt, nc[1]).addScaledVector(f1.n, nc[2]).normalize();
         nOut.set([nn.x, nn.y, nn.z], i * 3);
@@ -200,7 +221,7 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
       for (let iter = 0; iter < 4; iter++) {
         const nd = new Float32Array(N * 3);
         for (let i = 0; i < N; i++) {
-          const nb = adj[i]; if (!nb.size) { nd.set(disp.subarray(i * 3, i * 3 + 3), i * 3); continue; }
+          const nb = adj[i]; if (!nb.size || rigidV[i]) { nd.set(disp.subarray(i * 3, i * 3 + 3), i * 3); continue; }
           let x = 0, y = 0, z = 0; for (const j of nb) { x += disp[j * 3]; y += disp[j * 3 + 1]; z += disp[j * 3 + 2]; }
           const k = 0.5; const c = nb.size;
           nd[i * 3] = disp[i * 3] * (1 - k) + (x / c) * k; nd[i * 3 + 1] = disp[i * 3 + 1] * (1 - k) + (y / c) * k; nd[i * 3 + 2] = disp[i * 3 + 2] * (1 - k) + (z / c) * k;
@@ -210,7 +231,8 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
       for (let k = 0; k < N * 3; k++) dst[k] = src[k] + disp[k];
       // keep fabric outside the new skin
       let inside = 0;
-      if (!rigidHead) for (let i = 0; i < N; i++) {
+      if (!rigidItem) for (let i = 0; i < N; i++) {
+        if (rigidV[i]) continue;
         _p.fromArray(dst, i * 3);
         const r = T.all.bvh.closestPointToPoint(_p, {});
         if (!r) continue;
@@ -218,7 +240,12 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
         frame(T, triT, f1);
         const s = _p.clone().sub(r.point).dot(f1.n);
         const want = Math.max(0.002, Math.min(0.006, offN[i] * 0.5));
-        if (s < want && r.distance < 0.05) { inside++; const q = r.point.clone().addScaledVector(f1.n, want); dst.set([q.x, q.y, q.z], i * 3); }
+        if (s < want && r.distance < 0.15) { inside++; const q = r.point.clone().addScaledVector(f1.n, want); dst.set([q.x, q.y, q.z], i * 3); }
+      }
+      // re-join vertices that share a position (texture seams) so seams never open
+      for (const list of posKey.values()) if (list.length > 1) {
+        let x = 0, y = 0, z = 0; for (const i of list) { x += dst[i * 3]; y += dst[i * 3 + 1]; z += dst[i * 3 + 2]; }
+        for (const i of list) dst.set([x / list.length, y / list.length, z / list.length], i * 3);
       }
       // how much the fabric had to stretch
       const ratios = [];
@@ -244,7 +271,7 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
       sm.frustumCulled = false; sm.castShadow = sm.receiveShadow = true;
       sm.name = 'fitted:' + it.name;
       out.push(sm);
-      report.push({ item: it.name, category: it.category, verts: N, stretch95: +(ratios[Math.floor(ratios.length * 0.95)] || 1).toFixed(2), inside: +(inside / N).toFixed(3) });
+      report.push({ item: it.name, category: it.category, verts: N, fellBack: +(fellBack / N).toFixed(3), stretch95: +(ratios[Math.floor(ratios.length * 0.95)] || 1).toFixed(2), inside: +(inside / N).toFixed(3) });
     }
   }
   return { meshes: out, report, exactShare: +exactShare.toFixed(3) };
