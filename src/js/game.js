@@ -152,7 +152,7 @@ export class Game {
     this.dayLog = resume?.dayLog || [];
     const rng = new RNG((Date.now() ^ (dayNumber * 7919)) >>> 0);
     const n = count ?? (dayNumber === 1 ? rng.int(3, 4) : rng.int(3, 7));
-    this.queue = preset ? preset.slice() : Array.from({ length: n }, () => generateVisitor(rng.int(1, 2 ** 31 - 1), this.models));
+    this.queue = preset ? preset.slice() : Array.from({ length: n }, () => generateVisitor(rng.int(1, 2 ** 31 - 1), this.models, { tools: this.owned }));
     if (!preset && !resume) this.addPremades(rng);
     this.dayTotal = resume?.dayTotal ?? this.queue.length;
     this.rainy = resume ? !!resume.rainy : !preset && dayNumber >= 2 && rng.chance(0.08);
@@ -181,7 +181,7 @@ export class Game {
     const chance = this.day === 1 ? 0.12 : 0.22;
     const pick = rng.shuffle(pool).find(() => rng.chance(chance));
     if (!pick) return;
-    const spec = generateVisitor(rng.int(1, 2 ** 31 - 1), this.models, { premade: pick });
+    const spec = generateVisitor(rng.int(1, 2 ** 31 - 1), this.models, { premade: pick, tools: this.owned });
     this.queue.splice(rng.int(this.day === 1 ? 1 : 0, this.queue.length), 0, spec);
     this.premadeSeen.add(pick.id);
   }

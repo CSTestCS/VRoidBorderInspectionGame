@@ -32,12 +32,14 @@ export const INFECTION_PROBLEMS = ['discoloredSclera', 'discoloredSkin', 'biteMa
 
 // 50% clean, 0.1% everything, otherwise a decaying number of problems.
 // Contaminated clothing doesn't count toward those odds: it is a common extra on top.
-export function rollProblems(rng) {
-  const core = PROBLEMS.filter((p) => p !== 'contaminatedClothing');
+// tools: the player's equipment levels. Problems nobody could detect with that kit are left out
+// (a problem with at least one way to spot it still appears).
+export function rollProblems(rng, tools = null) {
+  const core = PROBLEMS.filter((p) => p !== 'contaminatedClothing' && !(p === 'forgedSeal' && tools && tools.id < 1));
   const r = rng.next();
   let out;
   if (r < 0.5) out = [];
-  else if (r < 0.501) return PROBLEMS.slice();
+  else if (r < 0.501) return PROBLEMS.filter((p) => p === 'contaminatedClothing' || core.includes(p));
   else {
     const ks = [];
     for (let k = 1; k < core.length; k++) ks.push([k, Math.pow(0.48, k - 1)]);
@@ -89,7 +91,9 @@ export function generateVisitor(seed, models, opts = {}) {
   const M = modelId ? enabled.find((m) => m.entry.id === modelId) || enabled[0] : rng.pick(enabled);
   const cfg = M.cfg;
   const sex = cfg.sex;
-  const problems = new Set(opts.problems || rollProblems(rng));
+  const tools = opts.tools || null;
+  const canUV = !tools || tools.light >= 2, canGeiger = !tools || tools.geiger >= 1;
+  const problems = new Set(opts.problems || rollProblems(rng, tools));
   let scale = rng.float(0.95, 1.05);
   if (pm?.heightCm) scale = pm.heightCm / (M.height * 100);
   const heightCm = Math.round(M.height * scale * 100);
@@ -183,7 +187,9 @@ export function generateVisitor(seed, models, opts = {}) {
   for (const it of items) clothing[it.id] = it.category === 'shoes' ? (rng.chance(0.6) ? 'mud' : 'none') : rng.chance(0.28) ? 'mud' : 'none';
   if (problems.has('contaminatedClothing') && items.length) {
     const n = Math.min(items.length, rng.weighted([[1, 6], [2, 3], [3, 1]]));
-    for (const it of rng.shuffle(items).slice(0, n)) clothing[it.id] = rng.weighted([['bio', 3], ['bioUV', 2.5], ['rad', 3], ['chem', 1.5], ['lice', 1.5]]);
+    // only contamination the player has some way of seeing
+    const kinds = [['bio', 3], ['chem', 1.5], ['lice', 1.5], ...(canUV ? [['bioUV', 2.5]] : []), ...(canGeiger ? [['rad', 3]] : [])];
+    for (const it of rng.shuffle(items).slice(0, n)) clothing[it.id] = rng.weighted(kinds);
   }
 
   // body
@@ -203,11 +209,12 @@ export function generateVisitor(seed, models, opts = {}) {
   if (problems.has('biteMarks')) {
     const n = rng.chance(0.3) ? 2 : 1;
     for (let i = 0; i < n; i++) body.bites.push(rng.pick(['forearm', 'hand', 'shoulder', 'calf', 'neck', 'upperArm', 'thigh']));
-    body.bitesFaded = rng.chance(0.45); // old, healed-over bites: barely visible, but they still fluoresce under UV
+    body.bitesFaded = canUV && rng.chance(0.45); // old, healed-over bites: barely visible, but they still fluoresce under UV
   }
   if (problems.has('radiation')) {
     body.rad = rng.float(1.5, 4.5);
-    if (rng.chance(0.3)) { const n = rng.int(1, 2); for (let i = 0; i < n; i++) body.burns.push(rng.pick(['forearm', 'upperArm', 'back', 'thigh', 'calf', 'abdomen', 'hand'])); }
+    // without a Geiger counter, only visibly burned cases turn up
+    if (!canGeiger || rng.chance(0.3)) { const n = rng.int(1, 2); for (let i = 0; i < n; i++) body.burns.push(rng.pick(['forearm', 'upperArm', 'back', 'thigh', 'calf', 'abdomen', 'hand'])); }
   }
   const infected = INFECTION_PROBLEMS.some((p) => problems.has(p));
   if (rng.chance(infected ? 0.25 : 0.5)) {
