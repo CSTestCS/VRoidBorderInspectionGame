@@ -7,14 +7,16 @@ import { audio } from './audio.js';
 import { makeVoiceProfile } from './voice.js';
 import { keys as KB, K, keyName } from './keys.js';
 import { RNG, el, clamp, damp, sleep } from './util.js';
-import { generateVisitor, buildVisitorCharacter, correctOutcome, measureDirt, paintClothing, cureCharacter, PROBLEM_LABEL, CURRENT_YEAR } from './visitor.js';
+import { generateVisitor, buildVisitorCharacter, correctOutcome, measureDirt, paintClothing, cureCharacter, PROBLEM_LABEL, INFECTION_PROBLEMS, CURRENT_YEAR } from './visitor.js';
 import { renderPortrait, renderPortraitFrom, compileGradually } from './portrait.js';
 import { drawCardFront, drawCardBack, drawCardUV, makeCardMesh, fmtDate } from './idcard.js';
 import { patchMaterial, GLOBAL_UNIFORMS } from './vrm/materials.js';
-import { OBJECTS, buildObject } from './objects.js';
+import { OBJECTS, METAL, buildObject } from './objects.js';
 import { ObjectViewer } from './objectViewer.js';
 import { openRulebook } from './rulebook.js';
-import { REACT, GREETINGS, HANDOVER, NAME_HESITATE, NO_CONTRABAND, NO_CONTRABAND_LIE, NO_BITE, NO_BITE_LIE, INTERRO_Q, INTERRO_ANSWERS, OVERHOSE, TRAIT_LINES, IDLE_CHATTER } from './data.js';
+import { REACT, GREETINGS, HANDOVER, NAME_HESITATE, NO_CONTRABAND, NO_CONTRABAND_LIE, NO_BITE, NO_BITE_LIE, INTERRO_Q, INTERRO_ANSWERS, OVERHOSE, TRAIT_LINES, IDLE_CHATTER, TONE, SOIL_LINES, SOIL_AFTER, SOIL_ARRIVED, SOIL_EXPOSED, SOIL_CLOTHES, SWEAT_LINES, SWEAT_HEAT, TERRIFIED, UW_FEEL, UW_OWN, PACKAGE_EXPOSED, PACKAGE_FOUND, TICK_NOTICE, TICK_PULL, TICK_BURROW } from './data.js';
+import { updateExtrasVisibility, detachExtra, SPOTS as BODY_SPOTS } from './vrm/bodyExtras.js';
+import { Drips, emitDrips } from './vrm/drips.js';
 import { spokenDate } from './pron.js';
 import { drawCardFront as drawFront, drawCardUV as drawUV } from './idcard.js';
 import { storeSet } from './platform.js';
@@ -22,11 +24,11 @@ import { personalityOf } from './personality.js';
 import { enterBed, exitBed, placeAtRest, restingUpdate } from './beds.js';
 import { CATEGORY_LABEL } from './vrm/modelConfig.js';
 import { Proxies } from './proxies.js';
+import * as FX from './vrm/fx.js';
 
 // visitors' walking pace (m/s)
 const WALK = 1.5;
 const CONTAMINATED = ['bio', 'bioUV', 'rad', 'chem', 'lice'];
-const METAL = new Set(['knife', 'pistol', 'knuckles', 'shiv', 'keys', 'can', 'coins', 'compass']);
 
 export class Game {
   constructor(app) {
@@ -65,6 +67,12 @@ export class Game {
     this.engine.setScene(scene);
     this.world = new World(scene, this.app.settings);
     this.player = new Player(this.engine, this.world);
+    // water / sweat drops: they land on the floor, or in the bathtub when it's there
+    this.drips = new Drips(scene, (x, z) => {
+      const tub = this.world.tub;
+      if (tub?.visible && Math.abs(x - tub.position.x) < 1.1 && Math.abs(z - tub.position.z) < 0.48) return Math.max(0.1, this.world.tubWater?.visible ? this.world.tubWater.position.y : 0.1);
+      return this.world.floorAt(x, z);
+    });
     this.player.sensitivity = this.app.settings.sensitivity ?? 1;
     this.player.crouchToggle = this.app.settings.crouchMode !== 'hold';
     this.player.zoomToggle = this.app.settings.zoomMode !== 'hold';
@@ -354,6 +362,142 @@ export class Game {
     run.favor = clamp((run.favor ?? 0) + delta, -100, 100);
     if (run.ch) run.ch.face.attitude = run.favor / 100;
   }
+  // ------------------------------------------------ fear, sweat, soiling, blushing
+  // something frightening happened; how much it lands depends on who they are
+  scare(run, amount) {
+    if (!run?.spec) return;
+    const P = personalityOf(run.spec);
+    run.fear = clamp((run.fear ?? 0) + amount * (amount > 0 ? 0.55 + (P.nervous || 0) * 0.9 + (run.spec.nervous || 0) * 0.3 : 1), 0, 1);
+  }
+  blush(run, v, floor = null) {
+    if (!run) return;
+    run.blushT = Math.max(run.blushT || 0, v);
+    if (floor != null) run.blushFloor = Math.max(run.blushFloor || 0, floor);
+  }
+  toneOf(run) { return TONE[run.spec.personality] || 'shy'; }
+
+  // the moment of arrival: whatever happened on the road
+  applyArrival(run) {
+    const m = run.spec.moisture || {};
+    run.fear = m.fear || 0;
+    run.sweat = m.sweat || 0; run.clothSweat = run.sweat * 0.95;
+    run.soilSkin = run.clothSoil = 0;
+    if (m.soil) { run.soiled = 'arrived'; run.soilSkin = m.soil; run.clothSoil = m.soil * 0.95; run.blushFloor = 0.45; run.blushT = 0.6; }
+    run.ch.setSweat(run.sweat, run.clothSweat);
+    run.ch.setSoil(run.soilSkin, run.clothSoil);
+  }
+
+  updateBody(run, dt) {
+    const ch = run?.ch;
+    if (!ch || !run.spec.moisture) return;
+    const m = run.spec.moisture, P = personalityOf(run.spec);
+    const inWater = run.inBath || ch.floating;
+    // fear eases back toward the visitor's baseline
+    const base = (m.fear || 0) * 0.8;
+    if (run.fear > base) run.fear = Math.max(base, run.fear - dt * 0.006);
+    // sweat: nerves and a warm room (the heaters) make a sweaty visitor sweat
+    const heat = this.lv.room >= 2 && ['decon', 'hose', 'inspect', 'released'].includes(run.phase) ? 0.2 : 0;
+    const target = clamp(m.sweatProne * (0.2 + run.fear * 0.9) + heat * m.sweatProne * 1.5, 0, 1);
+    if (!inWater && !run.washing) {
+      if (target > run.sweat) run.sweat = Math.min(target, run.sweat + dt * 0.008 * (0.5 + m.sweatProne));
+      else run.sweat = Math.max(target, run.sweat - dt * 0.002);
+    }
+    // worn tops and bottoms soak up the sweat
+    const dressed = [...ch.items.values()].some((it) => !it.removed && ['top', 'outer', 'onepiece', 'bottom'].includes(it.category));
+    if (dressed) run.clothSweat = Math.max(run.clothSweat || 0, run.sweat * 0.9);
+    // a fresh accident spreads for a few seconds
+    if (run.soilAnim) {
+      const a = run.soilAnim;
+      a.t += dt;
+      run.soilSkin = Math.max(run.soilSkin, a.to * Math.min(1, a.t / 5) ** 0.7);
+      if (a.cloth) run.clothSoil = Math.max(run.clothSoil, a.to * 0.95 * Math.min(1, Math.max(0, a.t - 0.8) / 6) ** 0.7);
+      if (a.t > 7) run.soilAnim = null;
+    }
+    if (Math.abs((run._sw ?? -1) - run.sweat) > 0.004 || Math.abs((run._csw ?? -1) - run.clothSweat) > 0.004) { run._sw = run.sweat; run._csw = run.clothSweat; ch.setSweat(run.sweat, run.clothSweat); }
+    if (run._so !== run.soilSkin || run._cso !== run.clothSoil) { run._so = run.soilSkin; run._cso = run.clothSoil; ch.setSoil(run.soilSkin, run.clothSoil); }
+    // blushing fades back to whatever lingers
+    run.blushT = Math.max(run.blushFloor || 0, (run.blushT || 0) - dt * 0.05);
+    run._blush = damp(run._blush || 0, run.blushT, 2.5, dt);
+    if (Math.abs((ch._blushSet ?? -1) - run._blush) > 0.01) { ch._blushSet = run._blush; ch.setBlush(run._blush); }
+    const near = this.player.pos.distanceTo(ch.root.position) < 7;
+    const quiet = ch.face.time >= ch.face.talkUntil;
+    // dripping sweat gets a comment, once
+    if (run.sweat > 0.62 && !run.sweatSaid && near && quiet && !run.washing) {
+      run.sweatSaid = true;
+      const pool = heat && Math.random() < 0.5 ? SWEAT_HEAT : SWEAT_LINES;
+      this.say(ch, pool[Math.floor(Math.random() * pool.length)]);
+      ch.animator.play(Math.random() < 0.5 ? 'rubNeck' : 'touchFace');
+    }
+    // terror: trembling, pleading
+    if (run.fear > 0.75 && !inWater) {
+      ch.animator.shiver = Math.max(ch.animator.shiver || 0, (run.fear - 0.6) * 1.2);
+      if (!run.terrorSaid && near && quiet && Math.random() < dt * 0.3) { run.terrorSaid = true; this.say(ch, TERRIFIED[Math.floor(Math.random() * TERRIFIED.length)]); ch.face.flash('sad', 0.8, 2.5); }
+    }
+    // the terrified can lose control (only those prone to it, and only once)
+    if (m.soilProne && !run.soiled && run.fear >= 0.85 && !inWater && !run.washing && !['arriving', 'leaving', 'gone'].includes(run.phase)) {
+      run.soilCountdown = (run.soilCountdown ?? 1.5 + Math.random() * 3) - dt;
+      if (run.soilCountdown <= 0) this.soilAccident(run);
+    } else run.soilCountdown = null;
+  }
+
+  soilAccident(run) {
+    const ch = run.ch, an = ch.animator, tone = this.toneOf(run);
+    run.soiled = 'here';
+    const bottomsOn = [...ch.items.values()].some((it) => !it.removed && ['bottom', 'onepiece'].includes(it.category));
+    run.soilAnim = { t: 0, to: 0.7 + Math.random() * 0.3, cloth: bottomsOn };
+    ch.soilFlow = 1;
+    // utterly mortifying: frozen, then hiding their face, red to the ears
+    ch.face.flash('surprised', 1, 1.2);
+    setTimeout(() => { if (run.ch) { ch.face.flash('sad', 1, 6); ch.face.eyesClosed = 0.35; } }, 1200);
+    setTimeout(() => { if (run.ch) ch.face.eyesClosed = 0; }, 5000);
+    an.play('lookDown');
+    setTimeout(() => { if (run.ch && !run.armsUp) an.play('coverFace'); }, 1600);
+    if (!run.armsUp) an.armStyle = 'modest';
+    an.lookWeight = 0.05;
+    clearTimeout(run.shyTimer);
+    run.shyTimer = setTimeout(() => { if (run.ch) { an.lookWeight = 0.4; } }, 14000);
+    this.blush(run, 1, 0.55);
+    const lines = SOIL_LINES[tone];
+    setTimeout(() => { if (run.ch) this.say(ch, lines[Math.floor(Math.random() * lines.length)]); }, 900);
+    setTimeout(() => { if (run.ch && Math.random() < 0.7) this.say(ch, SOIL_AFTER[Math.floor(Math.random() * SOIL_AFTER.length)]); }, 9000);
+    run.fear = Math.max(0.6, run.fear - 0.2);
+    this.favor(run, tone === 'gruff' ? -6 : -3);
+    run.events?.push('soiled');
+  }
+
+  // underwear just came into view: their reaction depends on how it makes them feel and who they are
+  underwearSeen(run, part) {
+    const ch = run.ch, tone = this.toneOf(run), P = personalityOf(run.spec);
+    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    if (part === 'bottom' && run.soilSkin > 0.2) {
+      // nothing is worse than this
+      this.blush(run, 1, 0.6);
+      ch.face.flash('sad', 1, 5); ch.animator.play('lookDown');
+      if (!run.armsUp) ch.animator.armStyle = 'modest';
+      this.favor(run, -4);
+      return pick(SOIL_EXPOSED);
+    }
+    const f = run.spec.uwFeel?.[part];
+    if (!f) return null;
+    const imp = f.own, lines = UW_FEEL[imp]?.[tone];
+    if (!lines) return null;
+    const rank = { embarrassing: 0, silly: 1, plain: 2, sporty: 2, cute: 3, elegant: 3, sexy: 3 };
+    let line = pick(lines);
+    if (f.own !== f.typical && Math.random() < 0.6) line = pick((rank[f.own] ?? 2) > (rank[f.typical] ?? 2) ? UW_OWN.better : UW_OWN.worse) + ' ' + line;
+    // feelings: how embarrassing it is for this person, and what it shows on their face
+    const shame = { plain: 0.15, sporty: 0.15, elegant: 0.3, cute: 0.5, silly: 0.6, sexy: 0.7, embarrassing: 0.95 }[imp] ?? 0.3;
+    const k = tone === 'shy' ? 1.25 : tone === 'bold' ? 0.45 : 0.7;
+    const sh = clamp(shame * k * (P.shy || 1), 0, 1);
+    this.blush(run, sh, sh * 0.25);
+    if (tone === 'bold' && ['sexy', 'cute', 'elegant', 'sporty', 'silly'].includes(imp)) { ch.face.flash('happy', 0.6, 2.2); this.favor(run, 1); }
+    else if (tone === 'gruff') { ch.face.flash(sh > 0.5 ? 'angry' : 'relaxed', 0.5, 2); this.favor(run, -Math.round(sh * 3)); }
+    else { ch.face.flash(sh > 0.5 ? 'sad' : 'surprised', 0.4 + sh * 0.5, 2.5); this.favor(run, -Math.round(sh * 5)); }
+    if (sh > 0.55) { ch.animator.play('lookDown'); this.scare(run, 0.05); }
+    // plain underwear rarely gets a word
+    if (imp === 'plain' && Math.random() < 0.5) return null;
+    return line;
+  }
+
   attitudeLabel(f, admire = false) {
     if (admire || f >= 70) return 'Admires you';
     if (f >= 35) return 'Friendly';
@@ -391,6 +535,7 @@ export class Game {
       run.ch = ch;
       run.portrait = ready.portrait;
       ch.setRadiation(spec.body.rad > 0 && !spec.cured, Object.entries(spec.clothing).filter(([, k]) => k === 'rad').map(([id]) => id));
+      this.applyArrival(run);
       ch.face.attitude = run.favor / 100;
       ch.root.position.copy(SPOTS.visitorSpawn);
       ch.root.rotation.y = 0;
@@ -413,6 +558,7 @@ export class Game {
       await sleep(900);
       this.say(ch, HANDOVER[Math.floor(Math.random() * HANDOVER.length)]);
       this.placeCard(run);
+      if (run.soiled === 'arrived' && Math.random() < 0.5) setTimeout(() => { if (this.run === run) { this.say(ch, SOIL_ARRIVED[Math.floor(Math.random() * SOIL_ARRIVED.length)]); ch.face.flash('sad', 0.9, 3); this.blush(run, 0.9); } }, 2600);
       await sleep(600);
       ch.animator.setPose('idle');
       ch.animator.reach = null;
@@ -675,7 +821,7 @@ export class Game {
     this.redrawCard(run);
     this.ui.toast(kind === 'APPROVED' ? 'ID stamped APPROVED.' : 'ID stamped FLAGGED for questioning.', kind === 'APPROVED' ? 'good' : 'bad');
     this.emit('stamped', kind);
-    if (kind === 'FLAGGED') { run.ch.face.flash('surprised', 0.6, 1.5); this.favor(run, -10); } else this.favor(run, 4);
+    if (kind === 'FLAGGED') { run.ch.face.flash('surprised', 0.6, 1.5); this.favor(run, -10); this.scare(run, 0.12); } else { this.favor(run, 4); this.scare(run, -0.05); }
   }
 
   async sendToDecon() {
@@ -776,13 +922,13 @@ export class Game {
         o.handled = true;
         o.decision = choice;
         run.found.push({ ...o, itemId });
-        if (choice === 'confiscate') { audio.metalDrop(); this.react('confiscate', 'angry', 0.5); run.ch.animator.play('reachOut'); this.favor(run, o.bad ? -4 : -15); this.ui.toast('Item placed in the contraband bin.'); }
+        if (choice === 'confiscate') { audio.metalDrop(); this.react('confiscate', 'angry', 0.5); run.ch.animator.play('reachOut'); this.favor(run, o.bad ? -4 : -15); this.scare(run, o.bad ? 0.3 : 0.05); this.ui.toast('Item placed in the contraband bin.'); }
         else { this.react('returnItem', 'happy', 0.4); this.favor(run, 6); this.ui.toast('Item kept with the visitor\'s belongings.'); }
         this.emit('objectDecided', { type: o.type, choice });
         m.close();
       };
       const content = el('div', {},
-        el('p', {}, 'You found something in the ', el('b', {}, run.ch.items.get(itemId).name.toLowerCase()), '.'),
+        itemId === 'body' ? el('p', {}, 'Taped to the visitor\'s ', el('b', {}, BODY_SPOTS[o.spot]?.label || 'body'), ':') : el('p', {}, 'You found something in the ', el('b', {}, run.ch.items.get(itemId).name.toLowerCase()), '.'),
         view,
         el('p', { class: 'muted' }, 'Drag to rotate. Decide whether it is allowed inside the Haven.'),
         el('div', { class: 'row' },
@@ -836,6 +982,7 @@ export class Game {
     const run = this.run;
     if (!this.readyToWash(run)) { this.ui.toast('Remove and sort all clothing first.', 'warn'); audio.error(); return; }
     const ch = run.ch, W = this.world;
+    this.beforeWash(run);
     run.washing = true; run.phase = 'hose'; run.hosed = true;
     this.setObjective('The tub is filling. Wait for the bath to finish.');
     this.react(run.expects ? 'hoseExpect' : 'bathStart', 'relaxed', 0.6);
@@ -888,6 +1035,7 @@ export class Game {
     const run = this.run;
     if (!this.readyToWash(run)) { this.ui.toast('Remove and sort all clothing first (and have the visitor on the drain).', 'warn'); audio.error(); return; }
     const ch = run.ch, W = this.world;
+    this.beforeWash(run);
     run.washing = true; run.phase = 'hose'; run.hosed = true;
     this.setObjective('Showering…');
     this.react(run.expects ? 'hoseExpect' : 'showerStart', run.expects ? 'relaxed' : 'surprised', 0.8);
@@ -913,6 +1061,8 @@ export class Game {
     const ch = run.ch;
     for (const S of [ch.surfBody, ch.surfFace]) { const d = S?.layers.fx?.data; if (!d) continue; for (let k = 0; k < d.length; k += 4) { d[k] = d[k + 1] = d[k + 2] = 0; } S.layers.fx.dirty = true; S.flush(); }
     ch.setWetAll(0.95); ch.setHairWet(1);
+    // sweat and soiling wash off the skin (the clothes wait for the washer)
+    run.sweat = 0; run.soilSkin = 0; ch.soilFlow = 0;
     run.hoseTime = 20;
     ch.animator.mood = 'wet';
     run.phase = 'inspect';
@@ -928,6 +1078,93 @@ export class Game {
   }
 
   // How the visitor reacts depends on what came off (and on who they are).
+  // ---- things on the skin: a taped package, parasite ticks
+  // shows what has just been uncovered, and the visitor's reaction to it
+  updateExtras(run) {
+    const ch = run.ch;
+    if (!ch?.bodyExtras?.length) return;
+    updateExtrasVisibility(ch);
+    for (const e of ch.bodyExtras) {
+      if (!e.obj.visible || e.seen) continue;
+      e.seen = true;
+      if (run.phase === 'booth' || run.washing) continue;
+      const pick = (a) => a[Math.floor(Math.random() * a.length)];
+      if (e.kind === 'package' && !run._pkgSaid) {
+        run._pkgSaid = true;
+        this.scare(run, 0.25);
+        ch.face.flash('surprised', 0.7, 1.5);
+        if (Math.random() < 0.75) setTimeout(() => this.run === run && this.say(ch, pick(PACKAGE_EXPOSED)), 1400);
+      } else if (e.kind === 'tick' && !run._tickSaid && Math.random() < 0.6) {
+        run._tickSaid = true;
+        setTimeout(() => this.run === run && this.say(ch, pick(TICK_NOTICE)), 1800);
+      }
+    }
+  }
+
+  extraHover(run, origin, dir) {
+    const list = run.ch?.bodyExtras?.filter((e) => e.obj.visible && !e.data.gone);
+    if (!list?.length || !['decon', 'hose'].includes(run.phase) || run.washing || run.washedOver) return null;
+    this.raycaster.set(origin, dir);
+    this.raycaster.far = 2.6;
+    const hits = this.raycaster.intersectObjects(list.map((e) => e.obj.userData.hit), false);
+    if (!hits.length) return null;
+    const e = list.find((x) => x.obj.userData.hit === hits[0].object);
+    if (e.kind === 'package') return { distance: hits[0].distance - 0.05, label: `Something taped to the ${BODY_SPOTS[e.spot].label} — peel it off`, action: () => this.peelPackage(run, e), id: 'extra' };
+    return { distance: hits[0].distance - 0.05, label: `A ${e.data.fed ? 'swollen ' : ''}tick on the ${BODY_SPOTS[e.spot].label} — pull it off`, action: () => this.pullTick(run, e), id: 'extra' };
+  }
+
+  async peelPackage(run, e) {
+    const ch = run.ch;
+    detachExtra(e);
+    audio.burst({ dur: 0.35, freq: 2600, gain: 0.12, attack: 0.01 });
+    ch.face.flash('angry', 0.6, 1.2);
+    ch.animator.play('flinch');
+    this.favor(run, -4);
+    const o = { type: e.data.type, bad: OBJECTS[e.data.type].bad, body: true, spot: e.spot };
+    await this.objectDecision(o, 'body');
+    if (o.decision === 'confiscate' && Math.random() < 0.6) this.say(ch, PACKAGE_FOUND[Math.floor(Math.random() * PACKAGE_FOUND.length)]);
+  }
+
+  pullTick(run, e) {
+    const ch = run.ch;
+    detachExtra(e);
+    audio.burst({ dur: 0.12, freq: 1800, gain: 0.1, attack: 0.005 });
+    ch.face.flash('angry', 0.5, 0.8);
+    if (Math.random() < 0.5) ch.animator.play('flinch');
+    this.scare(run, 0.06);
+    const left = ch.bodyExtras.filter((x) => x.kind === 'tick' && !x.data.gone).length;
+    if (Math.random() < 0.55) this.say(ch, TICK_PULL[Math.floor(Math.random() * TICK_PULL.length)]);
+    this.ui.toast(left ? `Tick removed (${left} more still attached somewhere).` : 'Tick removed. Dropped in the incinerator chute.');
+    this.emit('tickPulled');
+  }
+
+  // the water hits: taped things wash loose down the drain; attached ticks burrow in
+  beforeWash(run) {
+    if (run.washedOver) return;
+    run.washedOver = true;
+    const ch = run.ch;
+    const left = ch?.bodyExtras?.filter((e) => !e.data.gone) || [];
+    let burrowed = 0;
+    for (const e of left) {
+      if (e.kind === 'tick') {
+        burrowed++;
+        // a red welt where it went in
+        if (ch.surfBody && e.bind) FX.paintBurn(ch.surfBody, e.bind.p, e.bind.n, 0.012, (Math.random() * 999) | 0);
+      }
+      detachExtra(e);
+    }
+    if (burrowed) {
+      ch.surfBody?.flush();
+      run.burrowed = burrowed;
+      const s = run.spec;
+      if (!s.problems.includes('parasites')) s.problems.push('parasites');
+      s.cureDays = Math.max(s.cureDays || 0, 2);
+      this.scare(run, 0.3);
+      ch.face.flash('surprised', 0.9, 2);
+      setTimeout(() => this.run === run && this.say(ch, TICK_BURROW[Math.floor(Math.random() * TICK_BURROW.length)]), 600);
+    }
+  }
+
   removalReaction(run, it) {
     const ch = run.ch, an = ch.animator;
     const female = run.spec.sex !== 'male';
@@ -946,12 +1183,28 @@ export class Game {
     else if (first && !embarrassing) pool = REACT.stripSurprise;
     const pick = (p) => p[Math.floor(Math.random() * p.length)];
     const ownStrip = TRAIT_LINES[run.spec.personality]?.strip;
+    // underwear that just came into view (each piece once)
+    const worn = this.removableItems().filter((o) => !o.removed);
+    run.uwSeen = run.uwSeen || {};
+    let uwLine = null;
+    if (!run.uwSeen.bottom && !worn.some((o) => ['bottom', 'onepiece'].includes(o.category))) { run.uwSeen.bottom = true; uwLine = this.underwearSeen(run, 'bottom'); }
+    if (female && run.spec.underwear?.bra && !run.uwSeen.bra && !worn.some((o) => ['top', 'outer', 'onepiece'].includes(o.category))) { run.uwSeen.bra = true; uwLine = uwLine || this.underwearSeen(run, 'bra'); }
+    // soiled clothes coming off are a fresh humiliation
+    if (!uwLine && ['bottom', 'onepiece'].includes(cat) && (run.clothSoil || 0) > 0.2) { uwLine = pick(SOIL_CLOTHES); this.blush(run, 0.9); }
+    if (uwLine) {
+      if (first && !run.expects) { ch.face.flash('surprised', 0.8, 1.6); an.play('recoil'); }
+      this.say(ch, uwLine);
+      if (shy) this.scare(run, 0.04);
+      return;
+    }
     if (first && ownStrip && Math.random() < 0.75) this.say(ch, pick(ownStrip));
     else if (first && !run.expects && embarrassing) this.say(ch, pick(REACT.stripSurprise) + ' ' + pick(pool));
     // don't talk over every single sock; plain items only sometimes get a comment
     else if (shy || first || Math.random() < (run.expects ? 0.35 : 0.6)) this.say(ch, pick(pool));
     if (first && !run.expects) { ch.face.flash('surprised', 0.8, 1.6); an.play('recoil'); }
     if (shy) {
+      this.scare(run, 0.04);
+      this.blush(run, female ? 0.6 : 0.4);
       ch.face.flash(female ? 'sad' : 'surprised', female ? 0.8 : 0.5, 3);
       ch.face.flash('sad', 0.5, 4);
       an.play('lookDown');
@@ -1041,6 +1294,8 @@ export class Game {
     if (!run?.ch || !run.proxies) return;
     if (run.phase !== 'hose') { if (['decon', 'inspect', 'released'].includes(run.phase)) this.casualSpray(run, origin, dir, dt); return; }
     const res = run.proxies.spray(origin, dir, dt);
+    if (res.hitSkin && !run.washedOver) this.beforeWash(run);
+    if (res.hitSkin) { run.sweat = Math.max(0, (run.sweat || 0) - dt * 0.05); run.soilSkin = Math.max(0, (run.soilSkin || 0) - dt * 0.04); if (run.soilSkin < 0.1) run.ch.soilFlow = 0; }
     if (res.hitSkin || res.hitHair) {
       run.hoseTime += dt;
       this.world.puddle.material.opacity = Math.min(0.75, this.world.puddle.material.opacity + dt * 0.03);
@@ -1048,7 +1303,7 @@ export class Game {
         run.hosed = true;
         // the water is warm: a startle at most, no shivering
         if (run.expects) { this.react('hoseExpect', 'relaxed', 0.6); this.favor(run, 1); }
-        else { this.react('hoseStart', 'surprised', 1); if (!run.armsUp) run.ch.animator.play('recoil'); this.favor(run, -2); }
+        else { this.react('hoseStart', 'surprised', 1); if (!run.armsUp) run.ch.animator.play('recoil'); this.favor(run, -2); this.scare(run, 0.08); }
         run.ch.animator.mood = 'wet';
       }
       if (run.hoseTime > 45 && !run.overHosed) { run.overHosed = true; this.favor(run, -6); this.say(run.ch, OVERHOSE[Math.floor(Math.random() * OVERHOSE.length)]); }
@@ -1110,7 +1365,9 @@ export class Game {
     paintClothing(run.ch, run.spec, { washed: true });
     for (const id of run.washer) run.ch.setItemVisible(id, true);
     run.ch.setClothWet(0); // out of the washer and dryer
+    run.clothSweat = 0; run.clothSoil = 0;
     this.favor(run, 6);
+    this.scare(run, -0.12);
     run.ch.animator.setPose('idle');
     run.ch.animator.mood = run.ch.hairWet > 0.3 ? 'wet' : 'calm';
     run.armsUp = false;
@@ -1175,6 +1432,7 @@ export class Game {
     ch.turnTarget = null;
     if (choice === 'admit' || choice === 'deny') {
       this.favor(run, choice === 'admit' ? 25 : -50);
+      this.scare(run, choice === 'admit' ? -0.5 : 0.35);
       this.react(choice, choice === 'admit' ? 'happy' : 'sad', 1);
       ch.animator.play(choice === 'admit' ? 'nod' : 'shake');
       ch.face.setBase(choice === 'admit' ? { happy: 0.5 } : { sad: 0.6, angry: 0.2 });
@@ -1189,6 +1447,7 @@ export class Game {
       this.finishRun(run, choice);
     } else if (choice === 'tank') {
       this.favor(run, -8);
+      this.scare(run, 0.2);
       this.react('tank', 'sad', 0.8);
       await sleep(1500);
       const i = this.tanks.findIndex((t) => !t);
@@ -1208,6 +1467,7 @@ export class Game {
       this.updateHUD();
     } else if (choice === 'interro') {
       this.favor(run, -20);
+      this.scare(run, 0.4);
       this.react('interro', 'angry', 0.7);
       run.proxies?.dispose();
       this.recordResults(run.spec, this.evaluate(run, 'interro'));
@@ -1342,6 +1602,19 @@ export class Game {
           }
         }
       }
+      // taped to the body
+      const cc = s.body?.extras?.concealed;
+      if (cc) {
+        const def = OBJECTS[cc.type];
+        const found = run.found.find((f) => f.itemId === 'body');
+        if (found) add(found.decision === 'confiscate' ? 'ok' : 'major', found.decision === 'confiscate' ? `Confiscated a package taped to the body (${def.label.toLowerCase()}).` : `Allowed contraband taped to the body inside: ${def.label.toLowerCase()}.`);
+        else if (run.washedOver) add('major', `Missed a package taped to the visitor's ${BODY_SPOTS[cc.spot].label} (${def.label.toLowerCase()}).`);
+      }
+      const ticks = s.body?.extras?.ticks || [];
+      if (ticks.length && run.washedOver) {
+        if (run.burrowed) add('minor', `Washed the visitor with ${run.burrowed} parasite tick${run.burrowed > 1 ? 's' : ''} still attached; they burrowed in.`);
+        else add('ok', `Removed ${ticks.length > 1 ? 'all ' + ticks.length + ' parasite ticks' : 'a parasite tick'} before washing.`);
+      }
       // clothing
       const items = run.ch ? [...run.ch.items.values()] : run.itemsSnapshot || [];
       for (const it of items) {
@@ -1364,7 +1637,7 @@ export class Game {
     const d = outcome;
     if (d === 'tank') { if (c.tank) add('ok', 'Infected/irradiated visitor sent to the cure tanks.'); else add('minor', 'Healthy visitor quarantined unnecessarily.'); }
     if (d === 'admit' || d === 'tankRelease-admit') {
-      if (c.tank && d === 'admit') add('major', `Admitted a visitor showing signs of infection or radiation (${s.problems.filter((p) => ['discoloredSclera', 'discoloredSkin', 'biteMarks', 'radiation', 'fixedPupils'].includes(p)).map((p) => PROBLEM_LABEL[p].toLowerCase()).join(', ')}).`);
+      if (c.tank && d === 'admit') add('major', `Admitted a visitor showing signs of infection or radiation (${s.problems.filter((p) => INFECTION_PROBLEMS.includes(p)).map((p) => PROBLEM_LABEL[p].toLowerCase()).join(', ')}).`);
       if (c.interrogate) add('major', `Admitted a visitor with a false identity without questioning (${s.problems.filter((p) => ['invalidPortrait', 'invalidName', 'invalidDetails', 'forgedSeal'].includes(p)).map((p) => PROBLEM_LABEL[p].toLowerCase()).join(', ')}).`);
       if (!(c.tank && d === 'admit') && !c.interrogate) add('ok', 'Correctly admitted.');
     }
@@ -1459,7 +1732,7 @@ export class Game {
     const nm = this.bedName(i);
     if (!t) { this.ui.modal(el('p', {}, `${nm} is empty.`), { title: nm }); return; }
     const s = t.spec;
-    const infected = ['discoloredSclera', 'discoloredSkin', 'biteMarks', 'fixedPupils'].some((p) => s.problems.includes(p));
+    const infected = INFECTION_PROBLEMS.some((p) => p !== 'radiation' && s.problems.includes(p));
     const rad = s.problems.includes('radiation');
     const pathogen = infected ? t.level : 0;
     const radLevel = rad ? t.level : 0;
@@ -1720,6 +1993,8 @@ export class Game {
       const d = p.distanceTo(run.ch.boneWorld(it.anchor || 'chest'));
       best = Math.max(best, THREE.MathUtils.clamp(1 - (d - 0.08) / 0.45, 0, 1));
     }
+    // a blade taped to the skin
+    for (const e of run.ch.bodyExtras || []) if (e.kind === 'package' && !e.data.gone && METAL.has(e.data.type)) { const d = p.distanceTo(e.obj.getWorldPosition(new THREE.Vector3())); best = Math.max(best, THREE.MathUtils.clamp(1 - (d - 0.08) / 0.45, 0, 1)); }
     return best;
   }
   // X-ray gun: concealed objects show up as glowing shapes where the beam hits
@@ -1835,6 +2110,8 @@ export class Game {
     if (run?.ch && ['decon', 'hose', 'inspect', 'released'].includes(run.phase) && this.player.pos.z > 9) {
       const px = this.ensureProxies();
       const hit = px?.raycast(origin, dir, 2.6);
+      const xh = this.extraHover(run, origin, dir);
+      if (xh && (!hit || xh.distance <= hit.distance + 0.03)) return xh;
       if (hit && (!best || hit.distance < best.distance)) {
         if (hit.data.kind === 'item' && run.phase === 'decon') {
           const it = run.ch.items.get(hit.data.itemId);
@@ -1967,6 +2244,11 @@ export class Game {
       else if (lit === 0) run._flinched = false;
     }
     this.updateXray();
+    // sweat, fear and the rest; then drips from anyone wet nearby
+    if (run?.ch) { this.updateBody(run, dt); this.updateExtras(run); }
+    if (this.interro?.run?.ch && this.interro.run !== run) this.updateBody(this.interro.run, dt);
+    for (const ch of chars) if (ch.root.visible && this.player.pos.distanceTo(ch.root.position) < 12) emitDrips(ch, this.drips, dt);
+    this.drips.update(dt);
     // idle chatter: talkative visitors fill silences (only when the officer is close enough to hear)
     if (run?.ch && ['booth', 'decon', 'inspect', 'released'].includes(run.phase) && !run.washing) {
       const P = personalityOf(run.spec);

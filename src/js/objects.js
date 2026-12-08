@@ -23,10 +23,33 @@ export const OBJECTS = {
   bandage: { label: 'Bandage roll', bad: false, kind: 'benign', claim: ['First aid.', 'Just bandages.'] },
   toy: { label: 'Small toy', bad: false, kind: 'benign', claim: ["It was my son's.", 'A good luck charm.'] },
   letter: { label: 'Folded letter', bad: false, kind: 'benign', claim: ['A letter from my sister. She lives inside.', 'Private. Please.'] },
+  razor: { label: 'Straight razor', bad: true, kind: 'weapon', metal: true, claim: ['For shaving. Look at this stubble.', 'It was my grandfather\'s.'] },
+  wire: { label: 'Garrote wire with handles', bad: true, kind: 'weapon', metal: true, claim: ['For snares. Rabbits.', "That's... fishing line."] },
+  flaregun: { label: 'Flare pistol', bad: true, kind: 'weapon', metal: true, claim: ["It's for signalling!", 'Only flares. It can\'t hurt anyone.'] },
+  tincture: { label: 'Dark tincture bottle (no label)', bad: true, kind: 'substance', claim: ['Herbal remedy.', 'My mother made it. For sleep.'] },
+  mushrooms: { label: 'Bag of dried mushrooms', bad: true, kind: 'substance', claim: ['Soup ingredients.', "They're the safe kind. I think."] },
+  spores: { label: 'Sealed jar of grey spores', bad: true, kind: 'substance', claim: ["I don't know what it is. I was paid to carry it.", "It's... mould. For cheese."] },
+  lighter: { label: 'Brass lighter', bad: false, kind: 'benign', metal: true, claim: ['Fire is life out there.', 'Just a lighter.'] },
+  harmonica: { label: 'Harmonica', bad: false, kind: 'benign', metal: true, claim: ['I play it at night. Keeps the quiet away.', 'Want to hear a song?'] },
+  watch: { label: 'Pocket watch', bad: false, kind: 'benign', metal: true, claim: ["It stopped years ago. I keep it anyway.", 'A wedding gift.'] },
+  book: { label: 'Worn paperback', bad: false, kind: 'benign', claim: ['I have read it eleven times.', 'Just something to read.'] },
+  cigarettes: { label: 'Pack of cigarettes', bad: false, kind: 'benign', claim: ['Better than money out there.', 'I am trying to quit.'] },
+  lipstick: { label: 'Lipstick', bad: false, kind: 'benign', metal: true, claim: ['A little dignity.', 'Is that not allowed?'] },
+  comb: { label: 'Comb', bad: false, kind: 'benign', claim: ['Just a comb.', 'For my hair. Obviously.'] },
+  map: { label: 'Hand-drawn map', bad: false, kind: 'benign', claim: ['Safe routes. Took me years.', 'How I found this place.'] },
+  seeds: { label: 'Packet of seeds', bad: false, kind: 'benign', claim: ['Tomatoes. For a garden, one day.', 'Seeds. For when things are better.'] },
+  beads: { label: 'Prayer beads', bad: false, kind: 'benign', claim: ['Please. They are all I have left of my faith.', 'I hold them when I am scared.'] },
+  ring: { label: 'Wedding ring', bad: false, kind: 'benign', metal: true, claim: ['It does not fit anymore. I lost weight.', 'Please do not take it.'] },
+  dogtags: { label: 'Dog tags', bad: false, kind: 'benign', metal: true, claim: ["My brother's.", 'From the old army.'] },
+  batteries: { label: 'Batteries', bad: false, kind: 'benign', metal: true, claim: ['For my radio.', 'Trade goods.'] },
+  spoon: { label: 'Bent spoon', bad: false, kind: 'benign', metal: true, claim: ['For eating. What else?', 'My only cutlery.'] },
 };
-export const WEAPONS = ['knife', 'pistol', 'knuckles', 'shiv'];
-export const SUBSTANCES = ['vial', 'powder', 'pills', 'syringe'];
-export const BENIGN = ['keys', 'photo', 'ration', 'can', 'coins', 'compass', 'tablets', 'bandage', 'toy', 'letter'];
+export const WEAPONS = ['knife', 'pistol', 'knuckles', 'shiv', 'razor', 'wire', 'flaregun'];
+export const SUBSTANCES = ['vial', 'powder', 'pills', 'syringe', 'tincture', 'mushrooms', 'spores'];
+export const BENIGN = ['keys', 'photo', 'ration', 'can', 'coins', 'compass', 'tablets', 'bandage', 'toy', 'letter', 'lighter', 'harmonica', 'watch', 'book', 'cigarettes', 'lipstick', 'comb', 'map', 'seeds', 'beads', 'ring', 'dogtags', 'batteries', 'spoon'];
+// objects a metal detector picks up
+for (const k of ['knife', 'pistol', 'knuckles', 'shiv', 'keys', 'can', 'coins', 'compass']) OBJECTS[k].metal = true;
+export const METAL = new Set(Object.keys(OBJECTS).filter((k) => OBJECTS[k].metal));
 
 function labelTex(lines, bg = '#e8e0c8', fg = '#222', w = 256, h = 128) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -123,6 +146,84 @@ export function buildObject(type) {
       break;
     case 'letter':
       add(new THREE.BoxGeometry(0.09, 0.06, 0.003), new THREE.MeshStandardMaterial({ map: labelTex(['~~~~~~~~', '~~~~~~', '~~~~~~~~'], '#efe6cf', '#3a3a5a'), roughness: 0.8 }));
+      break;
+    case 'razor':
+      add(new THREE.BoxGeometry(0.075, 0.016, 0.003), metal(), 0.04, 0.004, 0);
+      add(new THREE.BoxGeometry(0.08, 0.014, 0.008), mat(0x2a1a12, 0.5), -0.035, 0, 0);
+      break;
+    case 'wire':
+      add(new THREE.TorusGeometry(0.03, 0.0012, 6, 40), metal(), 0, 0, 0, Math.PI / 2, 0, 0);
+      add(new THREE.CylinderGeometry(0.006, 0.006, 0.05, 10), mat(0x5c3b22, 0.8), -0.045, 0, 0);
+      add(new THREE.CylinderGeometry(0.006, 0.006, 0.05, 10), mat(0x5c3b22, 0.8), 0.045, 0, 0);
+      break;
+    case 'flaregun':
+      add(new THREE.CylinderGeometry(0.014, 0.014, 0.1, 16), mat(0xd8501c, 0.5), 0.03, 0.025, 0, 0, 0, Math.PI / 2);
+      add(new THREE.BoxGeometry(0.03, 0.07, 0.024), mat(0xd8501c, 0.5), -0.025, -0.015, 0, 0, 0, -0.25);
+      break;
+    case 'tincture':
+      add(new THREE.CylinderGeometry(0.016, 0.018, 0.06, 16), new THREE.MeshPhysicalMaterial({ color: 0x3a1a08, roughness: 0.1, transmission: 0.3, transparent: true, opacity: 0.9 }));
+      add(new THREE.CylinderGeometry(0.006, 0.008, 0.02, 12), mat(0x3a1a08, 0.2), 0, 0.04, 0);
+      add(new THREE.SphereGeometry(0.009, 10, 8), mat(0x111111, 0.6), 0, 0.055, 0);
+      break;
+    case 'mushrooms':
+      add(new THREE.BoxGeometry(0.08, 0.06, 0.012), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, transmission: 0.6, transparent: true, opacity: 0.5 }));
+      for (let i = 0; i < 4; i++) add(new THREE.SphereGeometry(0.01, 10, 8), mat(0x8a6a3a, 0.9), -0.025 + i * 0.016, -0.01 + (i % 2) * 0.02, 0).scale.set(1, 0.6, 0.6);
+      break;
+    case 'spores':
+      add(new THREE.CylinderGeometry(0.022, 0.022, 0.05, 20), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: 0.8, roughness: 0.05, transparent: true, opacity: 0.4 }));
+      add(new THREE.CylinderGeometry(0.02, 0.02, 0.03, 20), mat(0x77787a, 1), 0, -0.008, 0);
+      add(new THREE.CylinderGeometry(0.024, 0.024, 0.01, 20), mat(0xb02020, 0.4, 0.5), 0, 0.03, 0);
+      break;
+    case 'lighter':
+      add(new THREE.BoxGeometry(0.035, 0.055, 0.012), mat(0xc9a24b, 0.25, 1));
+      add(new THREE.BoxGeometry(0.035, 0.012, 0.012), mat(0xb08d40, 0.3, 1), 0, 0.034, 0);
+      break;
+    case 'harmonica':
+      add(new THREE.BoxGeometry(0.1, 0.025, 0.018), metal());
+      for (let i = 0; i < 10; i++) add(new THREE.BoxGeometry(0.005, 0.004, 0.002), dark(), -0.045 + i * 0.01, 0, 0.0095);
+      break;
+    case 'watch':
+      add(new THREE.CylinderGeometry(0.024, 0.024, 0.01, 32), mat(0xc9a24b, 0.25, 1), 0, 0, 0, Math.PI / 2, 0, 0);
+      add(new THREE.CircleGeometry(0.02, 32), mat(0xf4efe2, 0.4), 0, 0, 0.0055);
+      add(new THREE.TorusGeometry(0.006, 0.0018, 6, 16), mat(0xc9a24b, 0.25, 1), 0, 0.03, 0);
+      break;
+    case 'book':
+      add(new THREE.BoxGeometry(0.075, 0.11, 0.018), new THREE.MeshStandardMaterial({ map: labelTex(['THE LONG', 'ROAD', 'HOME'], '#2a4d6a', '#e6d9b0'), roughness: 0.85 }));
+      break;
+    case 'cigarettes':
+      add(new THREE.BoxGeometry(0.055, 0.085, 0.022), new THREE.MeshStandardMaterial({ map: labelTex(['ACE', 'FILTER'], '#b82222', '#ffffff'), roughness: 0.6 }));
+      break;
+    case 'lipstick':
+      add(new THREE.CylinderGeometry(0.008, 0.008, 0.045, 16), mat(0xc9a24b, 0.25, 1));
+      add(new THREE.CylinderGeometry(0.006, 0.006, 0.018, 16), mat(0xb0102a, 0.35), 0, 0.03, 0);
+      break;
+    case 'comb':
+      add(new THREE.BoxGeometry(0.11, 0.008, 0.003), mat(0x222222, 0.4), 0, 0.012, 0);
+      for (let i = 0; i < 20; i++) add(new THREE.BoxGeometry(0.0022, 0.018, 0.003), mat(0x222222, 0.4), -0.05 + i * 0.0053, 0, 0);
+      break;
+    case 'map':
+      add(new THREE.BoxGeometry(0.1, 0.07, 0.004), new THREE.MeshStandardMaterial({ map: labelTex(['~ x ~~', '/\\  -->', '~~~ X'], '#d9c79a', '#6a3a1a'), roughness: 0.9 }));
+      break;
+    case 'seeds':
+      add(new THREE.BoxGeometry(0.06, 0.085, 0.004), new THREE.MeshStandardMaterial({ map: labelTex(['SEEDS', 'TOMATO'], '#e8d04a', '#6a2a10'), roughness: 0.7 }));
+      break;
+    case 'beads':
+      for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2; add(new THREE.SphereGeometry(0.0045, 8, 6), mat(0x5a3218, 0.4), Math.cos(a) * 0.028, Math.sin(a) * 0.028, 0); }
+      break;
+    case 'ring':
+      add(new THREE.TorusGeometry(0.01, 0.0022, 10, 28), mat(0xe0b84a, 0.15, 1));
+      break;
+    case 'dogtags':
+      add(new THREE.BoxGeometry(0.03, 0.05, 0.002), metal(), 0, 0, 0, 0, 0, 0.1);
+      add(new THREE.BoxGeometry(0.03, 0.05, 0.002), metal(), 0.008, -0.004, 0.003, 0, 0, -0.15);
+      add(new THREE.TorusGeometry(0.03, 0.0008, 4, 30), metal(), 0, 0.05, 0);
+      break;
+    case 'batteries':
+      for (let i = 0; i < 3; i++) { add(new THREE.CylinderGeometry(0.007, 0.007, 0.05, 14), mat([0x222222, 0xc9a24b, 0x222222][i], 0.4, 0.6), -0.016 + i * 0.016, 0, 0); }
+      break;
+    case 'spoon':
+      add(new THREE.BoxGeometry(0.1, 0.008, 0.002), metal(), -0.02, 0, 0, 0, 0, 0.12);
+      add(new THREE.SphereGeometry(0.016, 14, 10), metal(), 0.042, 0.008, 0).scale.set(1.4, 1, 0.3);
       break;
     default:
       add(new THREE.BoxGeometry(0.05, 0.05, 0.05), mat(0x888888));

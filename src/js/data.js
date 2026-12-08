@@ -267,3 +267,41 @@ export const TRAIT_PURPOSES = {
   calm: ['To live somewhere stable. That is all.', 'My settlement disbanded. This seemed the sensible choice.'],
   shy: ['I... I just want somewhere safe.', 'My friend is inside. She said it is nice.'],
 };
+
+// ---- body moisture, fear and underwear impressions ---------------------------------------
+// personality → how they handle embarrassment
+export const TONE = { shy: 'shy', nervous: 'shy', polite: 'shy', friendly: 'bold', proud: 'bold', cheerful: 'bold', chatty: 'bold', grumpy: 'gruff', suspicious: 'gruff', stoic: 'gruff', weary: 'gruff', calm: 'gruff' };
+// wetting themselves out of sheer terror
+export const SOIL_LINES = {
+  shy: ["Oh no... oh no, no, no...", "I— I'm so sorry... I couldn't... I was so scared...", "Please don't look at me. Please.", "I want to disappear..."],
+  bold: ["Oh god. Oh god, I didn't— I'm sorry, I'm so sorry.", "Please... please just pretend you didn't see that.", "I— that's never happened before. Never."],
+  gruff: ["...Don't. Don't say anything.", "Just— give me a moment. Please.", "Damn it... damn it."],
+};
+export const SOIL_AFTER = ["I'm so sorry about the mess...", "Can I— can I please get cleaned up?", "Nobody can ever know about this.", "I'm so ashamed.", "Please don't put that in your report."];
+export const SOIL_ARRIVED = ["I... had an accident on the way. I was terrified out there.", "Please don't ask about my trousers.", "Something chased me the last mile. I... I'm sorry about the state of me."];
+export const SOIL_EXPOSED = ["Please... don't look at them.", "I'm so sorry... they're ruined.", "Can you just— take them away? Please?", "This is the worst day of my life."];
+export const SOIL_CLOTHES = ["Those... those need a proper wash. I'm sorry.", "Please be careful with those. I'm so sorry."];
+export const SWEAT_LINES = ["Sorry. I'm sweating buckets.", "Is it hot in here, or is it me?", "I must look awful. It's the nerves.", "Ugh, I'm drenched.", "Could I get some water?"];
+export const SWEAT_HEAT = ["The heaters are lovely, but I'm melting.", "It's like a sauna in here now."];
+export const TERRIFIED = ["P-please... I didn't do anything...", "What's going to happen to me?", "I don't want to die. Please.", "I'll do anything you say. Anything."];
+// shown underwear: by its impression, then by how they cope
+export const UW_FEEL = {
+  plain: { shy: ["They're just... normal underwear.", "Please don't stare."], bold: ["Nothing exciting, sorry.", "Practical. Comfortable. That's all."], gruff: ["Plain. Like everything else I own.", "Seen enough?"] },
+  cute: { shy: ["Oh no... not these ones.", "I didn't think anyone would see them..."], bold: ["Cute, right? I couldn't resist.", "Ha! At least they're adorable."], gruff: ["Not a word about them.", "They were all the trader had."] },
+  sexy: { shy: ["I— these were a gift! I swear!", "Please stop looking... please.", "I wasn't expecting anyone to see these..."], bold: ["Well. I like to feel good about myself.", "Like what you see? ...Kidding. Mostly."], gruff: ["Eyes up here, officer.", "My choice. Move on."] },
+  sporty: { shy: ["They're for walking long distances...", "Um. They're comfortable."], bold: ["Built for the road!", "Can't outrun raiders in anything else."], gruff: ["Practical.", "Function over fashion."] },
+  elegant: { shy: ["They were my favourite... before all this.", "I... like nice things."], bold: ["A little luxury never hurt anyone.", "Even out there, a person can have standards."], gruff: ["Expensive. Don't ruin them.", "Hands off those."] },
+  embarrassing: { shy: ["Oh god. Of all days to wear these...", "Please. Please don't look.", "I want to sink into the floor."], bold: ["Okay. Yes. Laugh it up.", "It was laundry day, alright?!"], gruff: ["Not. One. Word.", "Everything else was filthy."] },
+  silly: { shy: ["They're... they were on sale.", "Don't laugh. Please."], bold: ["Ha! I forgot I was wearing these.", "Fun, right?"], gruff: ["Don't.", "They were free."] },
+};
+// when they see their underwear differently from most people
+export const UW_OWN = {
+  better: ["I don't care what anyone says, I like them.", "People laugh, but I think they're great."],
+  worse: ["I hate these. They were all I had.", "Everyone says they're fine. I think they're awful."],
+};
+// things found on the skin after stripping
+export const PACKAGE_EXPOSED = ["That's— that's a medical dressing.", "Don't touch that. It's... a brace.", "Oh. Right. I forgot that was there.", "…", "I can explain that."];
+export const PACKAGE_FOUND = ["Please, I needed to get that inside...", "Someone made me carry it. I swear.", "Fine. Take it.", "That wasn't mine. I mean— it was taped there by someone else."];
+export const TICK_NOTICE = ["Wait— is that a bug on me?", "What's that dark spot? Is it moving?", "Something's been itching for days...", "Oh no. Oh no, is that a tick?"];
+export const TICK_PULL = ["Ow! What was that?!", "Was that— was that ON me?", "Ugh. Ugh! Get them all off!", "Ah! That stung.", "Thank you. I think."];
+export const TICK_BURROW = ["Ah— something's biting! It's going IN!", "Ow, ow! What is that?! It burns!", "Something just— dug into me!"];

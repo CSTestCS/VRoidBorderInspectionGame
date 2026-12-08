@@ -4,7 +4,9 @@ import { RNG, clamp } from './util.js';
 import { SKIN_TONES, HAIR_NATURAL, HAIR_OLD, HAIR_DYED, EYE_COLORS, SCLERA, DISCOLOR_COLORS, clothColor } from './palettes.js';
 import { FIRST_F, FIRST_M, LAST, ORIGINS, OCCUPATIONS, PURPOSES, TRAIT_PURPOSES, MOTIVES_HARMLESS, MOTIVES_DANGEROUS } from './data.js';
 import { WEAPONS, SUBSTANCES, BENIGN, OBJECTS } from './objects.js';
-import { chooseUnderwear, composeUnderwear } from './vrm/underwear.js';
+import { chooseUnderwear, composeUnderwear, impressionOf, findUnderwear, IMPRESSIONS } from './vrm/underwear.js';
+import { rollBodyShape } from './vrm/shape.js';
+import { rollBodyExtras, attachBodyExtras } from './vrm/bodyExtras.js';
 import { Character } from './vrm/character.js';
 import { removableItems } from './vrm/modelConfig.js';
 import * as FX from './vrm/fx.js';
@@ -26,9 +28,10 @@ export const PROBLEM_LABEL = {
   invalidPortrait: 'Portrait does not match', invalidName: 'Name does not match', invalidDetails: 'Card details do not match', forgedSeal: 'Forged card (UV seal)',
   weapon: 'Carrying a weapon', substance: 'Carrying an unknown substance', contaminatedClothing: 'Contaminated clothing',
   discoloredSclera: 'Discoloured eyes', discoloredSkin: 'Discoloured skin', biteMarks: 'Bite marks', radiation: 'Irradiated', fixedPupils: 'Unresponsive pupils (early infection)',
+  parasites: 'Burrowed parasite ticks',
 };
 export const ID_PROBLEMS = ['invalidPortrait', 'invalidName', 'invalidDetails', 'forgedSeal'];
-export const INFECTION_PROBLEMS = ['discoloredSclera', 'discoloredSkin', 'biteMarks', 'radiation', 'fixedPupils'];
+export const INFECTION_PROBLEMS = ['discoloredSclera', 'discoloredSkin', 'biteMarks', 'radiation', 'fixedPupils', 'parasites'];
 
 // 50% clean, 0.1% everything, otherwise a decaying number of problems.
 // Contaminated clothing doesn't count toward those odds: it is a common extra on top.
@@ -98,6 +101,8 @@ export function generateVisitor(seed, models, opts = {}) {
   if (pm?.heightCm) scale = pm.heightCm / (M.height * 100);
   const heightCm = Math.round(M.height * scale * 100);
   const look = { ...lookFor(rng, sex, cfg.age), slots: clothSlots(rng, cfg), scale };
+  // build: its own random stream so existing visitors' other rolls don't shift
+  if (!pm) look.shape = rollBodyShape(new RNG((seed ^ 0x5b0d) >>> 0), sex);
   if (pm) {
     // the player's choices; names for the ID card come from the nearest palette colour
     Object.assign(look, { skin: pm.look.skin, hair: pm.look.hair, eye: pm.look.eye, slots: { ...look.slots, ...pm.look.slots } });
@@ -184,7 +189,12 @@ export function generateVisitor(seed, models, opts = {}) {
   const put = (type) => { if (!anyItems.length) return; const it = rng.pick(anyItems); (pockets[it.id] = pockets[it.id] || []).push({ type, bad: OBJECTS[type].bad }); };
   if (problems.has('weapon')) put(rng.pick(WEAPONS));
   if (problems.has('substance')) put(rng.pick(SUBSTANCES));
-  for (const it of pocketItems) if (rng.chance(0.3)) (pockets[it.id] = pockets[it.id] || []).push({ type: rng.pick(BENIGN), bad: false });
+  // everyday belongings: most visitors carry a thing or two
+  for (const it of pocketItems) {
+    if (!rng.chance(0.4)) continue;
+    const n = rng.chance(0.25) ? 2 : 1;
+    for (let k = 0; k < n; k++) (pockets[it.id] = pockets[it.id] || []).push({ type: rng.pick(BENIGN), bad: false });
+  }
 
   // clothing
   const clothing = {};
@@ -220,6 +230,8 @@ export function generateVisitor(seed, models, opts = {}) {
     // without a Geiger counter, only visibly burned cases turn up
     if (!canGeiger || rng.chance(0.3)) { const n = rng.int(1, 2); for (let i = 0; i < n; i++) body.burns.push(rng.pick(['forearm', 'upperArm', 'back', 'thigh', 'calf', 'abdomen', 'hand'])); }
   }
+  // found only after stripping: a package taped to the skin, parasite ticks (own random stream)
+  if (!pm) body.extras = rollBodyExtras(seed, problems, clothing);
   const infected = INFECTION_PROBLEMS.some((p) => problems.has(p));
   if (rng.chance(infected ? 0.25 : 0.5)) {
     const n = rng.int(1, 3);
@@ -238,14 +250,46 @@ export function generateVisitor(seed, models, opts = {}) {
   const severity = (problems.has('fixedPupils') ? 1 : 0) + (problems.has('discoloredSkin') ? 1 : 0) + (problems.has('discoloredSclera') ? 1 : 0) + body.bites.length + (body.rad > 3 ? 1 : 0);
   const cureDays = infected ? clamp(1 + Math.ceil(severity * 0.8) + rng.int(0, 1), 2, 5) : 0;
 
+  const nervous = idLie.length || problems.has('weapon') || problems.has('substance') || (infected && rng.chance(0.6)) ? rng.float(0.3, 0.9) : rng.float(0, 0.2);
+  // sweat and (for the terrified) soiling: tendencies, and what already happened on the way here
+  const br = new RNG((seed ^ 0x51e7) >>> 0);
+  const Pn = PERSONALITIES[personality]?.nervous || 0;
+  const hiding = idLie.length > 0 || problems.has('weapon') || problems.has('substance') || infected;
+  const sweatProne = br.chance(0.35) ? br.float(0.45, 1) : br.float(0.05, 0.3);
+  const fear0 = clamp(Pn * 0.55 + nervous * 0.35 + (hiding ? 0.2 : 0), 0, 1);
+  const soilProne = br.chance(0.15 + Pn * 0.45);
+  const moisture = {
+    sweatProne: +sweatProne.toFixed(2),
+    sweat: br.chance(0.12 + sweatProne * 0.2) ? +br.float(0.25, 0.7).toFixed(2) : 0, // a long, hot walk
+    fear: +fear0.toFixed(2),
+    soilProne,
+    // only someone already terrified arrives like that
+    soil: soilProne && fear0 >= 0.7 && br.chance(0.3) ? +br.float(0.55, 0.9).toFixed(2) : 0,
+  };
+  // how they feel about their own underwear: usually what it typically says, sometimes their own view
+  const ur = new RNG((seed ^ 0x0f3e) >>> 0);
+  const feel = {};
+  const own = (typical) => {
+    if (!ur.chance(0.25)) return typical;
+    const lean = { shy: 'embarrassing', nervous: 'embarrassing', proud: 'sexy', cheerful: 'cute', chatty: 'silly', grumpy: 'plain', stoic: 'plain', weary: 'plain', polite: 'elegant' }[personality];
+    return lean && ur.chance(0.5) ? lean : ur.pick(IMPRESSIONS.map(([v]) => v));
+  };
+  for (const part of ['bottom', 'bra']) {
+    const u = underwear[part];
+    if (!u) continue;
+    let typical = impressionOf(part === 'bra' ? 'bras' : 'bottoms', findUnderwear(part === 'bra' ? 'bras' : 'bottoms', u.name || u.file), sex);
+    if (u.print) { const pi = impressionOf('prints', findUnderwear('prints', u.print.file), sex); if (pi && pi !== 'none') typical = pi; }
+    feel[part] = { typical, own: own(typical) };
+  }
+
   return {
-    id: 'v' + seed.toString(36), seed, modelId: M.entry.id, sex, age: cfg.age, scale, heightCm, look, underwear,
+    id: 'v' + seed.toString(36), seed, modelId: M.entry.id, sex, age: cfg.age, scale, heightCm, look, underwear, moisture, uwFeel: feel,
     identity, card, answers, details, problems: [...problems], pockets, clothing, body,
     interrogation: idLie.length ? { dangerous, motive } : null,
     // everyone has a personality; premade characters keep the one they were given
     personality,
     premade: pm ? { id: pm.id, personality: pm.personality, voice: pm.voice, hidden: pm.hidden || [], say: pm.say || null } : null,
-    cureDays, nervous: idLie.length || problems.has('weapon') || problems.has('substance') || (infected && rng.chance(0.6)) ? rng.float(0.3, 0.9) : rng.float(0, 0.2),
+    cureDays, nervous,
   };
 }
 
@@ -424,6 +468,7 @@ export async function buildVisitorCharacter(spec, modelsById, { lowRes = false, 
   await paintBody(ch, spec);
   await paintClothing(ch, spec, { washed: !!spec.cured });
   if (spec.cured) await cureCharacter(ch, spec);
+  attachBodyExtras(ch, spec);
   ch.spec = spec;
   const PT = PERSONALITIES[spec.personality || spec.premade?.personality];
   ch.animator.setPersonality(new RNG((spec.seed ^ 0xa11) >>> 0), Math.max(spec.nervous || 0, PT?.nervous || 0));

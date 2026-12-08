@@ -5,7 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { el, hex, fromHex } from './util.js';
 import { pickImageFiles } from './platform.js';
 import { Character } from './vrm/character.js';
-import { getManifest, composeUnderwear, isEnabled, setEnabled, wornBy, importUnderwear, updateCustomUnderwear, removeCustomUnderwear, urlOf } from './vrm/underwear.js';
+import { getManifest, composeUnderwear, isEnabled, setEnabled, wornBy, importUnderwear, updateCustomUnderwear, removeCustomUnderwear, urlOf, IMPRESSIONS, PRINT_IMPRESSIONS, impressionOf, setImpression } from './vrm/underwear.js';
 
 const KINDS = [['bottoms', 'Bottoms'], ['bras', 'Bras'], ['prints', 'Prints']];
 
@@ -136,7 +136,10 @@ export class UnderwearStudio {
     if (this.kind === 'prints') L.append(el('div', { class: 'ws-model' + (!this.sel.prints ? ' active' : ''), onclick: () => { this.sel.prints = null; this.renderList(); this.renderPanel(); this.refresh(); } }, 'No print', el('small', {}, 'plain colour')));
     for (const e of m[this.kind]) {
       const active = this.sel[this.kind] === e;
-      const sub = this.kind === 'prints' ? (e.custom ? 'imported mask' : 'built-in mask') : `${e.custom ? 'imported' : 'built-in'} · ${e.recolor ? 'recolourable' : 'fixed colours'} · ${({ both: 'everyone', female: 'women', male: 'men' })[wornBy(this.kind, e)]}`;
+      const impL = (sx) => (IMPRESSIONS.find(([v]) => v === impressionOf(this.kind, e, sx)) || [0, 'No change'])[1].toLowerCase();
+      const w = this.kind === 'prints' ? 'both' : wornBy(this.kind, e);
+      const feel = this.kind === 'prints' ? impL('female') : w === 'both' ? `${impL('female')} / ${impL('male')}` : impL(w);
+      const sub = this.kind === 'prints' ? `${e.custom ? 'imported mask' : 'built-in mask'} · ${feel}` : `${e.custom ? 'imported' : 'built-in'} · ${e.recolor ? 'recolourable' : 'fixed colours'} · ${({ both: 'everyone', female: 'women', male: 'men' })[w]} · ${feel}`;
       L.append(el('div', { class: 'ws-model' + (active ? ' active' : '') + (isEnabled(e) ? '' : ' off'), onclick: () => { this.sel[this.kind] = e; this.renderList(); this.renderPanel(); this.refresh(); } },
         e.label || e.name, el('small', {}, sub + (isEnabled(e) ? '' : ' · disabled'))));
     }
@@ -156,6 +159,15 @@ export class UnderwearStudio {
     P.append(el('h3', {}, e.label || e.name));
     if (kind === 'prints') P.append(el('img', { src: urlOf('prints', e), style: { width: '100%', background: '#000', borderRadius: '4px' } }));
     P.append(field('Appears on visitors', el('label', {}, el('input', { type: 'checkbox', checked: isEnabled(e), onchange: async (ev) => { await setEnabled(e, ev.target.checked); this.renderList(); } }), ' enabled')));
+    // how wearing it typically feels when it's seen (sets the visitor's reaction when it's exposed)
+    const who = kind === 'prints' ? 'both' : wornBy(kind, e);
+    const opts = kind === 'prints' ? PRINT_IMPRESSIONS : IMPRESSIONS;
+    const imp = (sex, label) => field(label, el('select', { onchange: async (ev) => { await setImpression(kind, e, sex, ev.target.value); this.renderList(); } },
+      opts.map(([v, l]) => el('option', { value: v, selected: impressionOf(kind, e, sex === 'male' ? 'male' : 'female') === v }, l))));
+    P.append(el('h3', {}, 'Impression'));
+    if (who === 'both' && kind !== 'prints') { P.append(imp('female', 'On women')); P.append(imp('male', 'On men')); }
+    else P.append(imp(who === 'male' ? 'male' : kind === 'prints' ? 'any' : 'female', kind === 'prints' ? 'Makes a piece feel' : 'Typically feels'));
+    P.append(el('p', { class: 'muted', style: { fontSize: '12px' } }, 'How wearers usually feel when this is seen: it shapes their emotions and what they say when it\'s exposed, depending on their personality. Some visitors have their own opinion of what they\'re wearing.'));
     if (e.custom) {
       P.append(field('Name', el('input', { value: e.label, oninput: (ev) => { clearTimeout(this._nt); this._nt = setTimeout(async () => { await updateCustomUnderwear(kind, e, { label: ev.target.value || 'Untitled' }); this.renderList(); }, 400); } })));
       if (kind !== 'prints') {

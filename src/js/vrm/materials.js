@@ -83,6 +83,7 @@ float hvConeIn(vec3 p, vec3 dir, float cosA){ vec3 v = vHvWorld - p; return smoo
       decl += `
 uniform sampler2D hvFx; uniform sampler2D hvCond; uniform sampler2D hvGlow;
 uniform float hvFxOn; uniform float hvCondOn; uniform vec3 hvMakeup; uniform float hvWetAll;
+uniform sampler2D hvDamp; uniform float hvSweat; uniform float hvSoil; uniform float hvBlush;
 ${u.hvUw ? 'uniform sampler2D hvUw; uniform float hvUwOn;' : ''}
 ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
 `;
@@ -102,6 +103,13 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
   float hvRinse = max(smoothstep(hvWashLine + 0.05, hvWashLine + 0.3, vHvWorld.y), smoothstep(hvBathLevel - 0.02, hvBathLevel - 0.15, vHvWorld.y));
   hvF.rgb *= 1.0 - hvRinse;
   float hvWet = max(max(hvF.a, hvWetAll), max(smoothstep(hvWashLine - 0.03, hvWashLine + 0.06, vHvWorld.y), step(vHvWorld.y, hvBathLevel)));
+  // sweat and soiling soak outward from their regions as the levels rise (see damp.js)
+  vec4 hvD = texture2D(hvDamp, hvUv);
+  float hvSw = smoothstep(1.0 - hvSweat, 1.07 - hvSweat, hvD.r) * step(0.002, hvSweat);
+  float hvSo = smoothstep(1.0 - hvSoil, 1.07 - hvSoil, hvD.g) * step(0.002, hvSoil);
+  hvWet = max(hvWet, hvSw * 0.8);
+  // embarrassment: the cheeks flush
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.02, 0.66, 0.64), clamp(hvD.b * hvBlush, 0.0, 1.0) * 0.75);
   diffuseColor.rgb = mix(diffuseColor.rgb, hvMakeup * mix(1.0, hvTexL, 0.7), clamp(hvF.b * 1.15, 0.0, 1.0));
   float hvUwMask = 0.0;
   ${u.hvUw ? `
@@ -111,7 +119,10 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
   float hvUA = hvU.a * (1.0 - hvWet * hvSheer * 0.78);
   vec3 hvUC = hvU.rgb * (1.0 - hvWet * (1.0 - hvSheer) * 0.42) * mix(1.0, hvTexL, 0.55);
   diffuseColor.rgb = mix(diffuseColor.rgb, hvUC, hvUA);
+  // soiled underwear: darker with a yellowish stain, but it doesn't turn see-through
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.86, 0.78, 0.52), hvSo * hvU.a * 0.75);
   hvUwMask = hvU.a;` : ''}
+  hvWet = max(hvWet, hvSo);
   float hvN = hvNoise(hvUv * 420.0) * 0.6 + hvNoise(hvUv * 90.0) * 0.4;
   vec3 hvDirtC = mix(vec3(0.26, 0.2, 0.14), vec3(0.11, 0.09, 0.07), hvN);
   diffuseColor.rgb = mix(diffuseColor.rgb, hvDirtC, clamp(hvF.r * (0.7 + 0.6 * hvN), 0.0, 1.0));
@@ -142,7 +153,7 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
   diffuseColor.rgb *= 1.0 - hvHW * 0.38;`;
       roughCode = 'roughnessFactor = mix(roughnessFactor, 0.22, hvHW);';
     } else if (kind === 'cloth') {
-      decl += 'uniform sampler2D hvOverlay; uniform sampler2D hvGlow; uniform float hvOverlayOn; uniform float hvHighlight; uniform float hvClothWet; uniform float hvWetDark; uniform float hvWetSheer;';
+      decl += 'uniform sampler2D hvOverlay; uniform sampler2D hvGlow; uniform float hvOverlayOn; uniform float hvHighlight; uniform float hvClothWet; uniform float hvWetDark; uniform float hvWetSheer; uniform sampler2D hvDamp; uniform float hvSweat; uniform float hvSoil;';
       colorCode = `
   ${xrayCut}
   #ifdef USE_NORMALMAP
@@ -156,8 +167,15 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
   float hvCL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
   diffuseColor.a *= 1.0 - hvClothWet * hvWetSheer * smoothstep(0.4, 0.85, hvCL) * 0.62;
   diffuseColor.rgb *= 1.0 - hvClothWet * hvWetDark * 0.36;
+  // sweat patches and soiling soaked through from the skin (fabrics only; leather and metal stay dry)
+  vec4 hvD = texture2D(hvDamp, vMapUv);
+  float hvSw = smoothstep(1.0 - hvSweat, 1.07 - hvSweat, hvD.r) * step(0.002, hvSweat) * hvWetDark;
+  float hvSo = smoothstep(1.0 - hvSoil, 1.07 - hvSoil, hvD.g) * step(0.002, hvSoil) * hvWetDark;
+  diffuseColor.rgb *= 1.0 - hvSw * (1.0 - hvClothWet) * 0.4;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.72, 0.5), hvSo * 0.85);
+  float hvDampW = max(hvSw, hvSo);
 `;
-      roughCode = 'roughnessFactor = mix(roughnessFactor, 0.35, step(0.5, hvO.a) * hvO.a * 0.6); roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.55, hvClothWet * hvWetDark);';
+      roughCode = 'roughnessFactor = mix(roughnessFactor, 0.35, step(0.5, hvO.a) * hvO.a * 0.6); roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.55, max(hvClothWet * hvWetDark, hvDampW));';
       emissiveCode = `
   float hvGl = texture2D(hvGlow, vMapUv).r * hvUvSpot() * hvOverlayOn;
   totalEmissiveRadiance += hvGlowColor * hvGl * 3.0;

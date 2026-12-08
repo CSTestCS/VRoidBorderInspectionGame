@@ -6,6 +6,8 @@ import { applyExpressionConfig } from './expressions.js';
 import { uvDensity } from './fabricTextures.js';
 import { cleanBodyTexture } from './underwear.js';
 import { Surface } from './fx.js';
+import { paintDamp } from './damp.js';
+import { applyBodyShape } from './shape.js';
 import { Animator, Face } from './pose.js';
 
 // skin detail layer (body UVs), drawn between the skin and the underwear
@@ -91,9 +93,14 @@ export class Character {
     this.clothSurf = new Map();
     this.skinMats = [];
     this.hairMats = [];
+    this.hairMeshes = [];
     // shared by all of this character's materials: shower line / bath level, skin radiation glow
     this.waterU = { hvWashLine: { value: 100 }, hvBathLevel: { value: -100 } };
     this.skinRad = { value: 0 };
+    // sweat / soiling levels (0..1) and blush, shared by this character's skin and cloth materials
+    this.dampSkin = { hvSweat: { value: 0 }, hvSoil: { value: 0 }, hvBlush: { value: 0 } };
+    this.dampCloth = { hvSweat: { value: 0 }, hvSoil: { value: 0 } };
+    this.wetAll = 0;
     this.irisMats = [];
     this.scleraMats = [];
     this.browMats = [];
@@ -117,6 +124,8 @@ export class Character {
       return n ? humanOf.get(n) : null;
     }) : null;
 
+    // this visitor's build (hips / bust / biceps), baked into the bind pose of every mesh
+    if (look.shape) applyBodyShape(this.vrm, loaded.parts, look.shape, this.analysis.height);
     const fxOn = opts.fx !== false;
     let t0 = performance.now();
     for (const part of loaded.parts) {
@@ -149,7 +158,7 @@ export class Character {
           hvFxOn: { value: fxOn ? 1 : 0 }, hvCondOn: { value: 1 }, hvMakeup: { value: new THREE.Color(1, 0.85, 0.75) }, hvWetAll: { value: 0 },
         };
         if (big) { u.hvUw = { value: opts.uwTexture || BLANK_TEXTURE }; u.hvUwOn = { value: opts.uwTexture ? 1 : 0 }; u.hvSkinLayer = { value: skinLayer() }; }
-        Object.assign(u, this.waterU, { hvRad: this.skinRad });
+        Object.assign(u, this.waterU, { hvRad: this.skinRad, hvDamp: { value: BLANK_TEXTURE } }, this.dampSkin);
         patchMaterial(mat, 'skin', u);
         this.skinMats.push(mat);
         if (big) this.surfBody = surf; else this.surfFace = surf;
@@ -157,6 +166,7 @@ export class Character {
       } else if (role === 'hair') {
         patchMaterial(mat, 'hair', { hvHairWet: { value: 0 }, ...this.waterU });
         this.hairMats.push(mat);
+        this.hairMeshes.push(mesh);
       } else if (role === 'eyeIris') {
         this.irisMats.push(mat);
         const e = irisLayout(mesh.geometry);
@@ -219,7 +229,9 @@ export class Character {
       const mat = baseMat.clone();
       mat.userData = { ...baseMat.userData, uvDensity: uvDensity(src, g.tris) };
       applyFabric(mat, g.fabric);
-      patchMaterial(mat, 'cloth', { hvOverlay: { value: surf.layers.ov.tex }, hvGlow: { value: surf.layers.glow.tex }, hvOverlayOn: { value: 1 }, hvHighlight: { value: 0 }, hvClothWet: { value: 0 }, hvWetDark: { value: 0 }, hvWetSheer: { value: 0 }, ...this.waterU, hvRad: { value: 0 } });
+      patchMaterial(mat, 'cloth', { hvOverlay: { value: surf.layers.ov.tex }, hvGlow: { value: surf.layers.glow.tex }, hvOverlayOn: { value: 1 }, hvHighlight: { value: 0 }, hvClothWet: { value: 0 }, hvWetDark: { value: 0 }, hvWetSheer: { value: 0 }, ...this.waterU, hvRad: { value: 0 }, hvDamp: { value: BLANK_TEXTURE }, hvSweat: this.dampCloth.hvSweat, hvSoil: this.dampCloth.hvSoil });
+      // which fabrics show wet patches (sweat / soaking) at all
+      mat.userData.hv.hvWetDark.value = ['cotton', 'knit', 'denim', 'silk', 'sheer'].includes(g.fabric) ? 1 : 0;
       const sm = new THREE.SkinnedMesh(geom, mat);
       sm.bind(mesh.skeleton, mesh.bindMatrix);
       sm.morphTargetInfluences = mesh.morphTargetInfluences;
@@ -350,7 +362,34 @@ export class Character {
   setWashLine(y) { this.waterU.hvWashLine.value = y; }
   setBathLevel(y) { this.waterU.hvBathLevel.value = y; }
 
-  setWetAll(v) { for (const m of this.skinMats) m.userData.hv.hvWetAll.value = v; }
+  setWetAll(v) { this.wetAll = v; for (const m of this.skinMats) m.userData.hv.hvWetAll.value = v; }
+
+  // ---- sweat, soiling, blush (painted lazily the first time any of them is needed) ----
+  ensureDamp() {
+    if (this._damp || !this.surfBody) return;
+    this._damp = true;
+    const q = this.opts.lowRes ? 0.5 : 1;
+    for (const S of [this.surfBody, this.surfFace]) {
+      if (!S) continue;
+      S.addLayer('damp', Math.round((S === this.surfBody ? 256 : 128) * q));
+      paintDamp(this, S, { face: S === this.surfFace });
+    }
+    for (const m of this.skinMats) {
+      const S = m === this.surfBody.mesh.material ? this.surfBody : m === this.surfFace?.mesh.material ? this.surfFace : null;
+      if (S) m.userData.hv.hvDamp.value = S.layers.damp.tex;
+    }
+    for (const [key, S] of this.clothSurf) {
+      S.addLayer('damp', Math.round(256 * q));
+      paintDamp(this, S, { cloth: true });
+      for (const it of this.items.values()) for (const mm of it.meshes) if (mm.userData.matKey === key && mm.material.userData.hv?.hvDamp) mm.material.userData.hv.hvDamp.value = S.layers.damp.tex;
+    }
+  }
+  // skin and clothes soak separately (washing clears the skin, laundering the clothes)
+  setSweat(skin, cloth = skin) { if (skin > 0 || cloth > 0) this.ensureDamp(); this.dampSkin.hvSweat.value = skin; this.dampCloth.hvSweat.value = cloth; }
+  setSoil(skin, cloth = skin) { if (skin > 0 || cloth > 0) this.ensureDamp(); this.dampSkin.hvSoil.value = skin; this.dampCloth.hvSoil.value = cloth; }
+  setBlush(v) { if (v > 0) this.ensureDamp(); this.dampSkin.hvBlush.value = v; }
+  get sweat() { return this.dampSkin.hvSweat.value; }
+  get soil() { return this.dampSkin.hvSoil.value; }
   setHairWet(w) {
     this.hairWet = w;
     for (const m of this.hairMats) m.userData.hv.hvHairWet.value = w;

@@ -1,0 +1,129 @@
+// Body moisture: sweat and soiling soak outward from the skin, region by region, and a blush
+// mask for embarrassment. Each skin/cloth surface gets a small "damp" layer painted once with
+// propensities (R = sweat, G = soil, B = cheek blush; 1 = the first place to get wet). The
+// shaders threshold it against the character's current levels, so soaking spreads smoothly
+// over time with no repainting. The same propensities, evaluated per vertex, pick where drips
+// fall from.
+import * as THREE from 'three';
+import { fbm } from '../util.js';
+
+const _m = new THREE.Matrix4();
+
+// humanoid bone position in the body mesh's geometry space (the space Surface paints in)
+function bindBone(ch, name) {
+  const node = ch.vrm.humanoid.getRawBoneNode(name);
+  if (!node) return null;
+  // eye bones usually only exist in the face mesh's skeleton
+  for (const mesh of [ch.surfBody?.mesh, ch.surfFace?.mesh]) {
+    const i = mesh?.skeleton ? mesh.skeleton.bones.indexOf(node) : -1;
+    if (i < 0) continue;
+    const p = new THREE.Vector3().setFromMatrixPosition(_m.copy(mesh.skeleton.boneInverses[i]).invert());
+    return p.applyMatrix4(_m.copy(mesh.bindMatrix).invert());
+  }
+  return null;
+}
+
+// regions: { c: centre, r: radius, w: how early it soaks (1 first), ch: 0 sweat / 1 soil / 2 blush,
+//            face: only on the face, n: must face this way, sx: horizontal stretch }
+export function dampRegions(ch) {
+  if (ch._dampRegions) return ch._dampRegions;
+  const B = (n) => bindBone(ch, n);
+  const hips = B('hips'), spine = B('spine') || hips, chest = B('chest') || spine, upper = B('upperChest') || chest;
+  const neck = B('neck') || upper, head = B('head') || neck;
+  const lUp = B('leftUpperLeg'), rUp = B('rightUpperLeg'), lKnee = B('leftLowerLeg'), rKnee = B('rightLowerLeg');
+  const lFoot = B('leftFoot'), rFoot = B('rightFoot');
+  const lArm = B('leftUpperArm'), rArm = B('rightUpperArm');
+  const lEye = B('leftEye'), rEye = B('rightEye');
+  const H = ch.analysis.height || 1.6, k = H / 1.6;
+  // which way the body faces in geometry space (eyes sit in front of the head bone)
+  let fz = 1;
+  if (lEye && rEye && head) fz = Math.sign((lEye.z + rEye.z) / 2 - head.z) || 1;
+  else if (lFoot && B('leftToes')) fz = Math.sign(B('leftToes').z - lFoot.z) || 1;
+  const F = new THREE.Vector3(0, 0, fz), up = new THREE.Vector3(0, 1, 0);
+  const depth = (ch.chestDepth || 0.2 * k) * 0.5;
+  const R = [];
+  const add = (c, r, w, chn, extra = {}) => { if (c) R.push({ c: c.clone(), r: r * k, w, ch: chn, ...extra }); };
+  // --- sweat ---
+  for (const arm of [lArm, rArm]) if (arm) {
+    // armpit: just below the shoulder joint, slightly inward
+    add(arm.clone().lerp(new THREE.Vector3(0, arm.y, arm.z), 0.18).addScaledVector(up, -0.07 * k), 0.085, 1, 0);
+  }
+  add(upper.clone().lerp(neck, 0.35).addScaledVector(F, depth * 0.9), 0.08, 0.92, 0, { n: F });
+  add(chest.clone().addScaledVector(F, depth).addScaledVector(up, -0.06 * k), 0.11, 0.8, 0, { n: F });
+  add(upper.clone().addScaledVector(F, -depth * 0.8), 0.15, 0.88, 0, { n: F.clone().negate() });
+  add(spine.clone().addScaledVector(F, -depth * 0.7), 0.1, 0.6, 0, { n: F.clone().negate() });
+  add(neck, 0.07, 0.55, 0);
+  if (lEye && rEye) add(lEye.clone().lerp(rEye, 0.5).addScaledVector(up, 0.05 * k).addScaledVector(F, 0.02 * k), 0.06, 0.75, 0, { face: true, n: F, sx: 1.6 });
+  else add(head.clone().addScaledVector(up, 0.12 * k).addScaledVector(F, 0.08 * k), 0.06, 0.75, 0, { face: true, n: F, sx: 1.6 });
+  // the whole torso, last
+  add(chest, 0.3, 0.32, 0);
+  // --- soiling: from the crotch out, down the inside of the thighs ---
+  if (lUp && rUp) {
+    const mid = lUp.clone().lerp(rUp, 0.5);
+    const crotch = mid.clone().addScaledVector(up, -0.075 * k);
+    add(crotch, 0.085, 1, 1);
+    add(crotch.clone().addScaledVector(F, -0.06 * k).addScaledVector(up, 0.025 * k), 0.1, 0.78, 1);
+    add(crotch.clone().addScaledVector(F, 0.05 * k).addScaledVector(up, 0.03 * k), 0.07, 0.72, 1);
+    for (const [hip, knee, foot] of [[lUp, lKnee, lFoot], [rUp, rKnee, rFoot]]) {
+      if (!knee) continue;
+      const inward = new THREE.Vector3(mid.x - hip.x, 0, 0).normalize().multiplyScalar(0.045 * k);
+      for (let s = 0.15; s <= 1.01; s += 0.17) add(hip.clone().lerp(knee, s).add(inward), 0.06, 0.92 - s * 0.55, 1);
+      // a trickle down the inner calf, for the worst of it
+      if (foot) for (let s = 0.2; s <= 0.9; s += 0.23) add(knee.clone().lerp(foot, s).add(inward.clone().multiplyScalar(0.7)), 0.04, 0.3 - s * 0.22, 1);
+    }
+  }
+  // --- blush across the cheeks ---
+  if (lEye && rEye) for (const e of [lEye, rEye]) add(e.clone().addScaledVector(up, -0.032 * k).addScaledVector(F, 0.03 * k).add(new THREE.Vector3(e.x * 0.25, 0, 0)), 0.042, 1, 2, { face: true, n: F, sx: 1.3 });
+  ch._dampRegions = R;
+  return R;
+}
+
+// propensity of one point (no noise; used for picking drip sources)
+export function propAt(R, x, y, z, chn) {
+  let best = 0;
+  for (const g of R) {
+    if (g.ch !== chn) continue;
+    const dx = (x - g.c.x) / (g.sx || 1), dy = y - g.c.y, dz = z - g.c.z;
+    const t = Math.sqrt(dx * dx + dy * dy + dz * dz) / g.r;
+    if (t < 1) best = Math.max(best, g.w * Math.pow(1 - t, 0.7));
+  }
+  return best;
+}
+
+// paint a surface's damp layer (cloth soaks a little later than the skin under it)
+export function paintDamp(ch, surf, { cloth = false, face = false } = {}) {
+  const R = dampRegions(ch);
+  const L = surf.layers.damp;
+  const d = L.data;
+  const seed = (ch.model?.id?.length || 3) * 7.3;
+  for (const g of R) {
+    if (g.face && !face) continue;
+    if (g.ch === 2 && cloth) continue;
+    const scale = cloth ? (g.ch === 1 ? 0.95 : 0.85) : 1;
+    surf.paint('damp', g.c, g.r * (g.sx || 1), (i, t, dx, dy, dz) => {
+      const tt = g.sx ? Math.hypot(dx / g.sx, dy, dz) / g.r : t;
+      if (tt >= 1) return;
+      const nz = fbm(dx * 28 + dz * 17 + seed, dy * 28 - seed, 3, 5 + g.ch);
+      const v = Math.min(1, g.w * scale * Math.pow(1 - tt, 0.7) * (0.8 + 0.4 * nz));
+      const x = v * 255;
+      if (x > d[i + g.ch]) d[i + g.ch] = x;
+    }, g.n ? { normal: g.n, minFacing: -0.15 } : {});
+  }
+  L.dirty = true;
+  surf.flush();
+}
+
+// per-vertex propensities for a mesh's geometry (bind positions), cached on the geometry
+export function vertexProps(ch, geometry) {
+  if (geometry.userData.hvDampProps) return geometry.userData.hvDampProps;
+  const R = dampRegions(ch);
+  const pos = geometry.attributes.position, n = pos.count;
+  const sweat = new Float32Array(n), soil = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    sweat[i] = propAt(R, x, y, z, 0);
+    soil[i] = propAt(R, x, y, z, 1);
+  }
+  geometry.userData.hvDampProps = { sweat, soil };
+  return geometry.userData.hvDampProps;
+}

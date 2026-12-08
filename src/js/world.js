@@ -581,11 +581,12 @@ export class World {
     this.interroLight = this.spot(-11.3, 2.85, 19, -11.6, 0, 19, 14, 0.7, 0xffe2b0, true, 6);
     const bulb = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.18, 24, 1, true), M.darkMetal); bulb.position.set(-11.3, 2.55, 19); this.group.add(bulb);
     this.ceilingLight(-7.5, 2.9, 19, 0.3, 1.0, 1.5, 0xccd8ff);
-    this.box(0.5, 1.05, 0.5, M.darkMetal, -8.6, 0.525, 16.6, { collide: true });
+    // recording console right in front of the observation window, screen tilted up toward the officer
+    this.box(0.42, 0.82, 0.7, M.darkMetal, -8.68, 0.41, 19, { collide: true });
     this.interroConsoleScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.3), new THREE.MeshStandardMaterial({ color: 0x100800, emissive: 0xffaa33, emissiveIntensity: 0.35, emissiveMap: signTexture(['INTERROGATION', 'RECORD'], { bg: '#100800', fg: '#ffbb55', border: '#ffbb55', h: 320 }) }));
-    this.interroConsoleScreen.position.set(-8.6, 1.2, 16.86); this.interroConsoleScreen.rotation.y = 0;
+    this.interroConsoleScreen.position.set(-8.5, 0.86, 19); this.interroConsoleScreen.rotation.set(-Math.PI / 2 + 0.55, Math.PI / 2, 0, 'YXZ');
     this.group.add(this.interroConsoleScreen);
-    this.interact.interroConsole = this.box(0.6, 0.8, 0.6, new THREE.MeshBasicMaterial({ visible: false }), -8.6, 1.0, 16.6, { cast: false });
+    this.interact.interroConsole = this.box(0.5, 0.6, 0.8, new THREE.MeshBasicMaterial({ visible: false }), -8.6, 0.8, 19, { cast: false });
 
     // global ambient
     const hemi = this.hemi = new THREE.HemisphereLight(0xb8c4d0, 0x2a2420, 0.35);

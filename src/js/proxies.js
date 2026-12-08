@@ -147,6 +147,7 @@ export class Proxies {
       }
       if (hit.data.kind !== 'skin') continue;
       res.hitSkin = true;
+      ch.fxWet = 1;
       const surf = hit.data.surf;
       if (surf === ch.surfFace) res.hitFace = true;
       const fx = surf.layers.fx.data;

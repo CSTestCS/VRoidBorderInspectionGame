@@ -53,6 +53,46 @@ function addToManifest(c) {
   list.push({ file: c.id, name: c.id, label: c.label, custom: true, bbox: c.bbox, baseLum: c.baseLum, recolor: c.recolor, sexes: c.sexes || 'both', url: URL.createObjectURL(c.blob), blob: c.blob });
 }
 export const isEnabled = (e) => !prefs.disabled.includes(e.name);
+
+// ---- impressions: the feeling a piece typically gives its wearer when someone sees it ----------
+export const IMPRESSIONS = [
+  ['plain', 'Plain'], ['cute', 'Cute'], ['sexy', 'Sexy'], ['sporty', 'Sporty'],
+  ['elegant', 'Elegant'], ['embarrassing', 'Embarrassing'], ['silly', 'Silly'],
+];
+// a print can change how a piece comes across ('none' leaves the piece's own impression)
+export const PRINT_IMPRESSIONS = [['none', 'No change'], ...IMPRESSIONS];
+function guessImpression(kind, name, sex) {
+  const n = name.toLowerCase();
+  if (kind === 'prints') return { floral: 'cute', lace: 'sexy', regalfloral: 'elegant', stripes: 'cute' }[n] || 'none';
+  if (sex === 'male') {
+    if (/bikini|tanga|thong|string|cheeky/.test(n)) return 'embarrassing';
+    if (/shaping|erihigh/.test(n)) return 'embarrassing';
+    return 'plain';
+  }
+  if (/floral|cute/.test(n)) return 'cute';
+  if (/sports|racerback|boyshort/.test(n)) return 'sporty';
+  if (/thong|tanga|string|lace|plunge|balconette|halfcup|adhesive|triangle|brazilian|cheeky|nier|highcut/.test(n)) return 'sexy';
+  if (/shaping|fullbrief|eorzean/.test(n)) return 'embarrassing';
+  if (/frenchcut|highrise|strapless/.test(n)) return 'elegant';
+  return 'plain';
+}
+// the impression a piece gives a wearer of this sex (player setting, else a guess from its name)
+export function impressionOf(kind, e, sex) {
+  if (!e) return kind === 'prints' ? 'none' : 'plain';
+  const set = prefs.impressions?.[e.name];
+  const key = sex === 'male' ? 'male' : 'female';
+  return set?.[key] || set?.any || guessImpression(kind, e.label || e.name, key);
+}
+export async function setImpression(kind, e, sex, value) {
+  prefs.impressions = prefs.impressions || {};
+  const cur = prefs.impressions[e.name] || {};
+  if (sex === 'any') prefs.impressions[e.name] = { any: value };
+  else prefs.impressions[e.name] = { ...cur, [sex]: value };
+  await storeSet('underwearPrefs', prefs);
+}
+export function findUnderwear(kind, fileOrName) {
+  return manifest?.[kind]?.find((x) => x.file === fileOrName || x.name === fileOrName) || null;
+}
 export async function setEnabled(e, on) {
   prefs.disabled = prefs.disabled.filter((n) => n !== e.name);
   if (!on) prefs.disabled.push(e.name);
@@ -141,7 +181,7 @@ export function chooseUnderwear(rng, sex) {
   const pool = (kind) => { const ok = m[kind].filter((e) => isEnabled(e) && (wornBy(kind, e) === 'both' || wornBy(kind, e) === sex)); return ok.length ? ok : m[kind]; };
   const names = (kind) => pool(kind).map((e) => e.name);
   const fileOf = (name) => m.bottoms.concat(m.bras).find((e) => e.name === name)?.file || name + '.png';
-  const mk = (name, color, print) => ({ file: fileOf(name), color, print });
+  const mk = (name, color, print) => ({ file: fileOf(name), name, color, print });
   const randPrint = (p, base) => (rng.chance(p) ? { file: rng.pick(pool('prints')).file, color: printColorFor(rng, base) } : null);
   if (sex === 'male') {
     const ok = new Set(names('bottoms'));
@@ -153,7 +193,8 @@ export function chooseUnderwear(rng, sex) {
   const recolorBottoms = pool('bottoms').filter((e) => e.recolor).map((e) => e.name);
   const recolorBras = pool('bras').filter((e) => e.recolor).map((e) => e.name);
   const hasBra = rng.chance(0.96);
-  const matching = hasBra && rng.chance(0.7);
+  // 30% of women wear a matching set; the rest mix pieces
+  const matching = hasBra && rng.chance(0.3);
   if (matching && recolorBottoms.length && recolorBras.length) {
     if (rng.chance(0.1) && FIXED_SETS.every((s2) => names('bras').includes(s2.bra) && names('bottoms').includes(s2.bottom))) {
       const s = rng.pick(FIXED_SETS);
@@ -170,6 +211,8 @@ export function chooseUnderwear(rng, sex) {
   if (hasBra) {
     const rName = rng.pick(names('bras'));
     let rColor = jitter(rng, rng.weighted(FEMALE_COLORS));
+    // a mismatched bra shouldn't accidentally come out the same colour as the bottoms
+    for (let k = 0; k < 4 && Math.hypot(rColor[0] - bColor[0], rColor[1] - bColor[1], rColor[2] - bColor[2]) < 0.18; k++) rColor = jitter(rng, rng.weighted(FEMALE_COLORS));
     bra = mk(rName, rColor, underwearIsFixedColor(rName) ? null : randPrint(0.2, rColor));
   }
   return { bottom, bra, matching: false };
