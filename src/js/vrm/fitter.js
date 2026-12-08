@@ -79,8 +79,11 @@ function barycentric(p, a, b, c) {
   const v0 = b.clone().sub(a), v1 = c.clone().sub(a), v2 = p.clone().sub(a);
   const d00 = v0.dot(v0), d01 = v0.dot(v1), d11 = v1.dot(v1), d20 = v2.dot(v0), d21 = v2.dot(v1);
   const den = d00 * d11 - d01 * d01 || 1e-12;
-  const v = (d11 * d20 - d01 * d21) / den, w = (d00 * d21 - d01 * d20) / den;
-  return [1 - v - w, v, w];
+  let v = (d11 * d20 - d01 * d21) / den, w = (d00 * d21 - d01 * d20) / den, u = 1 - v - w;
+  // the closest point can sit a hair outside the triangle; keep weights valid
+  u = Math.max(0, u); v = Math.max(0, v); w = Math.max(0, w);
+  const s = u + v + w || 1;
+  return [u / s, v / s, w / s];
 }
 
 // source triangle -> matching target triangle (by position on the shared skin texture layout)
@@ -205,8 +208,10 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
           for (let j = 0; j < 4; j++) { const w = T.sw.getComponent(tv, j) * bc[k]; if (w > 0) { const b = T.si.getComponent(tv, j); acc.set(b, (acc.get(b) || 0) + w); } }
         }
         const top = [...acc].sort((x, y) => y[1] - x[1]).slice(0, 4);
-        const sum = top.reduce((s2, x) => s2 + x[1], 0) || 1;
-        top.forEach(([b, w], j) => { skI[i * 4 + j] = b; skW[i * 4 + j] = w / sum; });
+        const sum = top.reduce((s2, x) => s2 + x[1], 0);
+        // never leave a vertex unweighted (it would collapse to the model's origin)
+        if (sum > 1e-6) top.forEach(([b, w], j) => { skI[i * 4 + j] = b; skW[i * 4 + j] = w / sum; });
+        else { skI[i * 4] = tBoneIdx; skW[i * 4] = 1; }
       }
       // smooth the displacement (not the shape) across the garment, so neighbouring vertices that
       // pinned to different skin patches don't kink apart
@@ -231,6 +236,7 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
       for (let k = 0; k < N * 3; k++) dst[k] = src[k] + disp[k];
       // keep fabric outside the new skin
       let inside = 0;
+      const moved = new Uint8Array(N);
       if (!rigidItem) for (let i = 0; i < N; i++) {
         if (rigidV[i]) continue;
         _p.fromArray(dst, i * 3);
@@ -240,8 +246,35 @@ export function fitOutfit(srcCh, dstCh, { items = null } = {}) {
         frame(T, triT, f1);
         const s = _p.clone().sub(r.point).dot(f1.n);
         const want = Math.max(0.002, Math.min(0.006, offN[i] * 0.5));
-        if (s < want && r.distance < 0.15) { inside++; const q = r.point.clone().addScaledVector(f1.n, want); dst.set([q.x, q.y, q.z], i * 3); }
+        if (s < want && r.distance < 0.15) { moved[i] = 1; const q = r.point.clone().addScaledVector(f1.n, want); dst.set([q.x, q.y, q.z], i * 3); }
       }
+      // a flat fabric triangle over a curved body (a man's shirt on a woman's chest) can cut through
+      // the skin between its corners even when every corner is outside: test the middle of each
+      // triangle and lift its corners until the whole triangle clears the skin
+      if (!rigidItem) for (let iter = 0; iter < 3; iter++) {
+        const lift = new Float32Array(N * 3), liftAmt = new Float32Array(N);
+        const c = new THREE.Vector3();
+        let any = false;
+        for (let k = 0; k < lidx.length; k += 3) {
+          const a0 = lidx[k], b0 = lidx[k + 1], c0 = lidx[k + 2];
+          if (rigidV[a0] && rigidV[b0] && rigidV[c0]) continue;
+          for (const [wa, wb, wc] of [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]]) {
+            c.set(dst[a0 * 3] * wa + dst[b0 * 3] * wb + dst[c0 * 3] * wc, dst[a0 * 3 + 1] * wa + dst[b0 * 3 + 1] * wb + dst[c0 * 3 + 1] * wc, dst[a0 * 3 + 2] * wa + dst[b0 * 3 + 2] * wb + dst[c0 * 3 + 2] * wc);
+            const r = T.all.bvh.closestPointToPoint(c, {});
+            if (!r || r.distance > 0.15) continue;
+            const triT = T.all.geo.attributes.triId.getX(T.all.geo.index ? T.all.geo.index.getX(r.faceIndex * 3) : r.faceIndex * 3);
+            frame(T, triT, f1);
+            const sgn = c.clone().sub(r.point).dot(f1.n);
+            const deficit = 0.003 - sgn;
+            if (deficit <= 0) continue;
+            any = true;
+            for (const vv of [a0, b0, c0]) if (!rigidV[vv] && deficit > liftAmt[vv]) { liftAmt[vv] = deficit; lift.set([f1.n.x, f1.n.y, f1.n.z], vv * 3); }
+          }
+        }
+        if (!any) break;
+        for (let i = 0; i < N; i++) if (liftAmt[i] > 0) { moved[i] = 1; dst[i * 3] += lift[i * 3] * liftAmt[i]; dst[i * 3 + 1] += lift[i * 3 + 1] * liftAmt[i]; dst[i * 3 + 2] += lift[i * 3 + 2] * liftAmt[i]; }
+      }
+      for (let i = 0; i < N; i++) inside += moved[i];
       // re-join vertices that share a position (texture seams) so seams never open
       for (const list of posKey.values()) if (list.length > 1) {
         let x = 0, y = 0, z = 0; for (const i of list) { x += dst[i * 3]; y += dst[i * 3 + 1]; z += dst[i * 3 + 2]; }
