@@ -12,6 +12,7 @@ import { Game } from './game.js';
 import { Tutorial, makeTutorialVisitor } from './tutorial.js';
 import { Workshop } from './workshop.js';
 import { CharacterCreator, loadPremades } from './creator.js';
+import { UnderwearStudio } from './underwearStudio.js';
 import { loadPron } from './pron.js';
 import { MAX_LEVELS } from './upgrades.js';
 import { openPronunciation } from './pronEditor.js';
@@ -93,6 +94,7 @@ class App {
       el('button', { class: save ? '' : 'primary', onclick: () => this.newGame(!!save) }, 'New Game'),
       el('button', { onclick: () => this.openWorkshop() }, 'Model Workshop (import .vrm)'),
       el('button', { onclick: () => this.openCreator() }, 'Premade Characters'),
+      el('button', { onclick: () => this.openUnderwear() }, 'Underwear Studio'),
       el('button', { onclick: () => openPronunciation(this.ui) }, 'Pronunciation & Emphasis'),
       el('button', { onclick: () => openRulebook(this.ui) }, 'Procedures Manual'),
       el('button', { onclick: () => this.openSettings() }, 'Settings'),
@@ -231,6 +233,13 @@ class App {
         el('button', { onclick: () => { setKeys({}); s.keys = {}; storeSet('settings', s); draw(); } }, 'Reset to defaults'),
         el('button', { class: 'primary', onclick: () => m.close() }, 'Done'))),
       { title: 'Key Bindings', onClose: () => window.removeEventListener('keydown', onKey, true) });
+  }
+
+  async openUnderwear() {
+    if (!this.activeModels().length) { this.ui.toast('No visitor models are enabled. Open the Model Workshop.', 'bad'); return; }
+    this.ui.screen(null);
+    this.underwear = new UnderwearStudio(this);
+    await this.underwear.open();
   }
 
   async openCreator() {

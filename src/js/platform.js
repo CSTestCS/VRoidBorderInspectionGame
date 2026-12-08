@@ -13,27 +13,44 @@ export const BUILTIN_MODELS = [
 // ---- IndexedDB (browser fallback for imported models) ----------------------
 function idb() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('haven-checkpoint', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('models', { keyPath: 'id' });
+    const r = indexedDB.open('haven-checkpoint', 2);
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      if (!db.objectStoreNames.contains('models')) db.createObjectStore('models', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('underwear')) db.createObjectStore('underwear', { keyPath: 'id' });
+    };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });
 }
-async function idbAll() {
+async function idbAll(store = 'models') {
   const db = await idb();
   return new Promise((res) => {
-    const q = db.transaction('models').objectStore('models').getAll();
+    const q = db.transaction(store).objectStore(store).getAll();
     q.onsuccess = () => res(q.result || []);
     q.onerror = () => res([]);
   });
 }
-async function idbPut(v) {
+async function idbPut(v, store = 'models') {
   const db = await idb();
-  return new Promise((res) => { const t = db.transaction('models', 'readwrite'); t.objectStore('models').put(v); t.oncomplete = () => res(); });
+  return new Promise((res) => { const t = db.transaction(store, 'readwrite'); t.objectStore(store).put(v); t.oncomplete = () => res(); });
 }
-async function idbDel(id) {
+async function idbDel(id, store = 'models') {
   const db = await idb();
-  return new Promise((res) => { const t = db.transaction('models', 'readwrite'); t.objectStore('models').delete(id); t.oncomplete = () => res(); });
+  return new Promise((res) => { const t = db.transaction(store, 'readwrite'); t.objectStore(store).delete(id); t.oncomplete = () => res(); });
+}
+
+// ---- custom underwear textures (IndexedDB in both the app and a browser) --------
+export async function listCustomUnderwear() { try { return await idbAll('underwear'); } catch { return []; } }
+export async function saveCustomUnderwear(entry) { return idbPut(entry, 'underwear'); }
+export async function deleteCustomUnderwear(id) { return idbDel(id, 'underwear'); }
+export function pickImageFiles() {
+  return new Promise((resolve) => {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/png,image/webp'; inp.multiple = true;
+    inp.onchange = () => resolve([...inp.files]);
+    inp.click();
+  });
 }
 
 const blobUrls = new Map();

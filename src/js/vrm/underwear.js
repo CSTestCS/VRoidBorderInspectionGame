@@ -1,6 +1,7 @@
 // Underwear catalogue, random selection, compositing and built-in underwear
 // removal. All textures are 2048px and already mapped to the VRoid body UVs.
 import { RNG, luminance, hsl } from '../util.js';
+import { listCustomUnderwear, saveCustomUnderwear, deleteCustomUnderwear, storeGet, storeSet } from '../platform.js';
 
 const BASE = '../assets/underwear/';
 let manifest = null;
@@ -25,9 +26,16 @@ function canvas(w, h) {
   return c;
 }
 
+// player settings for built-in pieces: { disabled: [name...] }
+let prefs = { disabled: [] };
+export const urlOf = (kind, e) => e.url || BASE + kind + '/' + e.file;
+
 export async function initUnderwear() {
   if (manifest) return manifest;
   manifest = await (await fetch(BASE + 'manifest.json')).json();
+  try { prefs = { disabled: [], ...((await storeGet('underwearPrefs')) || {}) }; } catch {}
+  // the player's imported pieces join the catalogue
+  for (const c of await listCustomUnderwear()) addToManifest(c);
   const img = await loadImage(BASE + 'region-mask.png');
   const c = canvas(1024, 1024);
   const g = c.getContext('2d', { willReadFrequently: true });
@@ -38,6 +46,62 @@ export async function initUnderwear() {
   return manifest;
 }
 export const getManifest = () => manifest;
+
+function addToManifest(c) {
+  const list = manifest[c.kind];
+  if (!list || list.some((e) => e.name === c.id)) return;
+  list.push({ file: c.id, name: c.id, label: c.label, custom: true, bbox: c.bbox, baseLum: c.baseLum, recolor: c.recolor, sexes: c.sexes || 'both', url: URL.createObjectURL(c.blob), blob: c.blob });
+}
+export const isEnabled = (e) => !prefs.disabled.includes(e.name);
+export async function setEnabled(e, on) {
+  prefs.disabled = prefs.disabled.filter((n) => n !== e.name);
+  if (!on) prefs.disabled.push(e.name);
+  await storeSet('underwearPrefs', prefs);
+}
+// who may be dressed in a piece: built-in bras/most bottoms are women's; men's briefs are both
+export function wornBy(kind, e) {
+  if (e.custom) return e.sexes || 'both';
+  if (kind === 'bras') return 'female';
+  return MALE_MAIN.includes(e.name) || MALE_EXTRA.includes(e.name) ? 'both' : 'female';
+}
+
+// Analyse an imported texture (any size; read as a 2048px body-UV map): where it is, its base shade,
+// and whether it looks like a plain dark base that can be recoloured.
+export async function importUnderwear(kind, file) {
+  const url = URL.createObjectURL(file);
+  const img = await loadImage(url);
+  const c = canvas(2048, 2048);
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0, 2048, 2048);
+  const d = g.getImageData(0, 0, 2048, 2048).data;
+  let x0 = 2048, y0 = 2048, x1 = 0, y1 = 0, sat = 0, n = 0;
+  const hist = new Uint32Array(256);
+  for (let y = 0; y < 2048; y += 2) for (let x = 0; x < 2048; x += 2) {
+    const i = (y * 2048 + x) * 4;
+    if (d[i + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (d[i + 3] > 200) { hist[Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2])]++; sat += Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]); n++; }
+  }
+  if (kind !== 'prints' && x1 < x0) throw new Error('the image is completely transparent');
+  let baseLum = 0; for (let k = 1; k < 256; k++) if (hist[k] > hist[baseLum]) baseLum = k;
+  const label = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+  const entry = {
+    id: 'uw_' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), kind, label, blob: file,
+    bbox: kind === 'prints' ? null : [Math.max(0, x0 - 2), Math.max(0, y0 - 2), Math.min(2048, x1 + 3), Math.min(2048, y1 + 3)],
+    baseLum: Math.max(1, baseLum), recolor: kind !== 'prints' && n > 0 && sat / n < 60 && baseLum < 110, sexes: kind === 'bras' ? 'female' : 'both',
+  };
+  URL.revokeObjectURL(url);
+  await saveCustomUnderwear(entry);
+  addToManifest(entry);
+  return manifest[kind].find((e) => e.name === entry.id);
+}
+export async function updateCustomUnderwear(kind, e, changes) {
+  Object.assign(e, changes);
+  await saveCustomUnderwear({ id: e.name, kind, label: e.label, blob: e.blob, bbox: e.bbox, baseLum: e.baseLum, recolor: e.recolor, sexes: e.sexes });
+}
+export async function removeCustomUnderwear(kind, e) {
+  manifest[kind] = manifest[kind].filter((x) => x !== e);
+  await deleteCustomUnderwear(e.name);
+}
 
 // ---- selection --------------------------------------------------------------
 const MALE_MAIN = ['BoyshortLegoBlack', 'HipstersLegoBlack', 'BriefsLegoBlack', 'TrimmedBriefsLegoBlack', 'TrimmedFullBriefLegoBlack'];
@@ -73,20 +137,25 @@ export function underwearIsFixedColor(file) {
 
 export function chooseUnderwear(rng, sex) {
   const m = manifest;
-  const names = (kind) => m[kind].map((e) => e.name);
-  const mk = (name, color, print) => ({ file: name + '.png', color, print });
-  const randPrint = (p, base) => (rng.chance(p) ? { file: rng.pick(m.prints).file, color: printColorFor(rng, base) } : null);
+  // what this visitor may wear: enabled pieces meant for their sex (fall back to everything if none)
+  const pool = (kind) => { const ok = m[kind].filter((e) => isEnabled(e) && (wornBy(kind, e) === 'both' || wornBy(kind, e) === sex)); return ok.length ? ok : m[kind]; };
+  const names = (kind) => pool(kind).map((e) => e.name);
+  const fileOf = (name) => m.bottoms.concat(m.bras).find((e) => e.name === name)?.file || name + '.png';
+  const mk = (name, color, print) => ({ file: fileOf(name), color, print });
+  const randPrint = (p, base) => (rng.chance(p) ? { file: rng.pick(pool('prints')).file, color: printColorFor(rng, base) } : null);
   if (sex === 'male') {
-    const name = rng.chance(0.9) ? rng.pick(MALE_MAIN) : rng.pick(MALE_EXTRA);
+    const ok = new Set(names('bottoms'));
+    const main = MALE_MAIN.filter((n) => ok.has(n)), extra = [...MALE_EXTRA.filter((n) => ok.has(n)), ...pool('bottoms').filter((e) => e.custom).map((e) => e.name)];
+    const name = (rng.chance(0.9) && main.length) || !extra.length ? rng.pick(main.length ? main : [...ok]) : rng.pick(extra);
     const color = jitter(rng, rng.weighted(MALE_COLORS));
     return { bottom: mk(name, color, randPrint(0.01, color)), bra: null, matching: false };
   }
-  const recolorBottoms = m.bottoms.filter((e) => e.recolor).map((e) => e.name);
-  const recolorBras = m.bras.filter((e) => e.recolor).map((e) => e.name);
+  const recolorBottoms = pool('bottoms').filter((e) => e.recolor).map((e) => e.name);
+  const recolorBras = pool('bras').filter((e) => e.recolor).map((e) => e.name);
   const hasBra = rng.chance(0.96);
   const matching = hasBra && rng.chance(0.7);
-  if (matching) {
-    if (rng.chance(0.1)) {
+  if (matching && recolorBottoms.length && recolorBras.length) {
+    if (rng.chance(0.1) && FIXED_SETS.every((s2) => names('bras').includes(s2.bra) && names('bottoms').includes(s2.bottom))) {
       const s = rng.pick(FIXED_SETS);
       return { bottom: mk(s.bottom, [1, 1, 1], null), bra: mk(s.bra, [1, 1, 1], null), matching: true };
     }
@@ -110,20 +179,21 @@ export function chooseUnderwear(rng, sex) {
 async function drawLayer(ctx, kind, layer, size) {
   const e = manifest[kind].find((x) => x.file === layer.file);
   if (!e) return;
-  const img = await loadImage(BASE + kind + '/' + e.file);
+  const img = await loadImage(urlOf(kind, e));
   const [x0, y0, x1, y1] = e.bbox;
   const w = x1 - x0, h = y1 - y0;
   const c = canvas(w, h);
   const g = c.getContext('2d', { willReadFrequently: true });
-  g.drawImage(img, -x0, -y0);
+  g.drawImage(img, -x0, -y0, 2048, 2048);
   const d = g.getImageData(0, 0, w, h);
   const px = d.data;
   let pm = null;
   if (layer.print && e.recolor) {
-    const pimg = await loadImage(BASE + 'prints/' + layer.print.file);
+    const pe = manifest.prints.find((x) => x.file === layer.print.file);
+    const pimg = await loadImage(pe ? urlOf('prints', pe) : BASE + 'prints/' + layer.print.file);
     const pc = canvas(w, h);
     const pg = pc.getContext('2d', { willReadFrequently: true });
-    pg.drawImage(pimg, -x0, -y0);
+    pg.drawImage(pimg, -x0, -y0, 2048, 2048);
     pm = pg.getImageData(0, 0, w, h).data;
   }
   if (e.recolor) {

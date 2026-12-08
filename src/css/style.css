@@ -142,3 +142,4 @@ kbd { background: #2a3237; border: 1px solid #44525b; border-bottom-width: 2px; 
 .held-card canvas { width: 100%; border-radius: 12px; display: block; }
 .scan-out { min-height: 1.4em; font-weight: bold; margin-top: 6px; font-family: Consolas, monospace; }
 .search-bar { height: 12px; background: #222; border-radius: 3px; overflow: hidden; } .search-bar > div { height: 100%; width: 0; background: var(--accent); transition: width .12s linear; }
+.ws-model.off { opacity: 0.5; }
