@@ -5,7 +5,7 @@ import { convertMaterial, patchMaterial, BLANK_TEXTURE, applyFabric, defaultFabr
 import { applyExpressionConfig } from './expressions.js';
 import { uvDensity } from './fabricTextures.js';
 import { cleanBodyTexture } from './underwear.js';
-import { Surface, makeLayer } from './fx.js';
+import { Surface } from './fx.js';
 import { Animator, Face } from './pose.js';
 
 // skin detail layer (body UVs), drawn between the skin and the underwear
@@ -295,9 +295,6 @@ export class Character {
     if (!it) return;
     for (const m of it.meshes) m.visible = v;
     it.removed = !v;
-  }
-  setItemHighlight(id, v) {
-    for (const it of this.items.values()) for (const m of it.meshes) m.material.userData.hv.hvHighlight.value = it.id === id && v ? 1 : 0;
   }
   setLayers({ cond, fx, uw, overlay } = {}) {
     for (const m of this.skinMats) {

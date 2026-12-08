@@ -1,6 +1,6 @@
 // Underwear catalogue, random selection, compositing and built-in underwear
 // removal. All textures are 2048px and already mapped to the VRoid body UVs.
-import { RNG, luminance, hsl } from '../util.js';
+import { luminance, hsl } from '../util.js';
 import { listCustomUnderwear, saveCustomUnderwear, deleteCustomUnderwear, storeGet, storeSet } from '../platform.js';
 
 const BASE = '../assets/underwear/';

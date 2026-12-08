@@ -18,7 +18,7 @@ import { MAX_LEVELS } from './upgrades.js';
 import { openPronunciation } from './pronEditor.js';
 import { openRulebook } from './rulebook.js';
 import { audio } from './audio.js';
-import { ACTIONS, DEFAULT_KEYS, keys as KB, setKeys, keyName } from './keys.js';
+import { ACTIONS, keys as KB, setKeys, keyName } from './keys.js';
 
 class App {
   constructor() {

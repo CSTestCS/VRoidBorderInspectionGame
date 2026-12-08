@@ -1,7 +1,53 @@
 // The checkpoint facility: geometry, lights, props, doors, interactables.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeMaterial } from './textures.js';
+
+// Merge the static meshes under `container` that share a material (and shadow flags) into one mesh
+// each: far fewer draw calls, identical pixels. Anything in `keep` (and everything under it) is left
+// as it is, so objects the game moves, hides or recolours keep working.
+function mergeStatic(container, keep) {
+  container.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(container.matrixWorld).invert();
+  const groups = new Map();
+  const kept = (o) => { for (let p = o; p && p !== container; p = p.parent) if (keep.has(p)) return true; return false; };
+  container.traverse((m) => {
+    if (!m.isMesh || m.isInstancedMesh || m.isSkinnedMesh || Array.isArray(m.material) || !m.visible) return;
+    const mat = m.material;
+    if (mat.transparent || mat.visible === false || m.morphTargetInfluences || m.renderOrder || kept(m)) return;
+    const g = m.geometry;
+    const sig = Object.keys(g.attributes).sort().join(',') + (g.index ? ':i' : ':n');
+    const key = `${mat.uuid}|${m.castShadow ? 1 : 0}${m.receiveShadow ? 1 : 0}|${sig}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  });
+  let removed = 0;
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const geos = list.map((m) => m.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)));
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, list[0].material);
+    mesh.castShadow = list[0].castShadow; mesh.receiveShadow = list[0].receiveShadow;
+    mesh.name = 'merged';
+    container.add(mesh);
+    for (const m of list) { m.removeFromParent(); m.geometry.dispose(); removed++; }
+  }
+  return removed;
+}
+// Static subtrees stop recomputing their matrices every frame (kept objects stay live).
+function freezeStatic(container, keep) {
+  const hasKept = (o) => { let f = false; o.traverse((c) => { if (keep.has(c)) f = true; }); return f; };
+  container.updateMatrixWorld(true);
+  for (const c of container.children) {
+    if (hasKept(c)) continue;
+    c.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); });
+    c.updateMatrixWorld(true);
+    c.matrixWorldAutoUpdate = false;
+  }
+}
 
 export const SPOTS = {
   playerStart: new THREE.Vector3(0, 0, 2.2),
@@ -545,6 +591,7 @@ export class World {
     const hemi = this.hemi = new THREE.HemisphereLight(0xb8c4d0, 0x2a2420, 0.35);
     this.group.add(hemi);
     this.ambientK = 1;
+    this.optimizeStatic();
   }
 
   // Show / hide upgrade equipment and set the decontamination room's lighting.
@@ -574,6 +621,25 @@ export class World {
     for (const { l, base } of this.deconLights || []) l.intensity = base * k;
     for (const { m, base } of this.deconPanels || []) m.emissiveIntensity = base * (this.uvMode ? 0.05 : k);
     this.uvFlood.intensity = this.uvMode ? 6 : 0;
+  }
+
+  // every object the game keeps a handle on (doors, props it toggles, screens, interactables)
+  dynamicObjects() {
+    const keep = new Set();
+    const visit = (v, depth) => {
+      if (!v || depth > 3) return;
+      if (v.isObject3D) { keep.add(v); return; }
+      if (Array.isArray(v)) { for (const x of v) visit(x, depth + 1); return; }
+      if (typeof v === 'object' && !(v instanceof THREE.Material) && !(v instanceof THREE.Texture) && !ArrayBuffer.isView(v)) for (const x of Object.values(v)) visit(x, depth + 1);
+    };
+    for (const [k, v] of Object.entries(this)) if (!['group', 'scene', 'M', 'colliders', 'wardColliders', 'lights'].includes(k)) visit(v, 0);
+    return keep;
+  }
+  optimizeStatic() {
+    const keep = this.dynamicObjects();
+    keep.add(this.wardGroup);
+    this.mergedCount = mergeStatic(this.group, keep);
+    freezeStatic(this.group, keep);
   }
 
   // Medical ward layout: 10 columns of beds on each side of a central aisle. Each cure tank
@@ -631,6 +697,11 @@ export class World {
       this.beds.push({ kind: 'cot', x, z, side, group: g, screen: scr, aisle: new THREE.Vector3(x, 0, WARD_AISLE_Z), pos: new THREE.Vector3(x, 0.74, side ? z - 0.88 : z + 0.88), ry: side ? Math.PI : 0 });
     }
     for (const l of this.wardFill) l.intensity = nTanks ? 0.6 + nTanks * 0.18 : 0;
+    // cot frames, mattresses, tank bases...: one mesh per material for the whole ward
+    const keep = new Set();
+    for (const b of this.beds) { keep.add(b.screen); if (b.liquid) keep.add(b.liquid); }
+    for (const [k, v] of Object.entries(this.interact)) if (k.startsWith('bed')) keep.add(v);
+    mergeStatic(this.wardGroup, keep);
   }
 
   // walkable surface height (the decon platform is a raised grate)
@@ -647,6 +718,11 @@ export class World {
 
   update(dt, playerPos, extra) {
     this.updateDoors(dt, playerPos, extra);
+    // shadow maps are only re-rendered for lights near the player (far ones keep their last map)
+    if (playerPos) {
+      if (!this.shadowLights) { this.shadowLights = []; this.group.traverse((o) => { if (o.isLight && o.castShadow) this.shadowLights.push({ l: o, p: o.getWorldPosition(new THREE.Vector3()) }); }); }
+      for (const { l, p } of this.shadowLights) l.shadow.autoUpdate = Math.hypot(p.x - playerPos.x, p.z - playerPos.z) < 11;
+    }
     // ambient/environment light follows the room the player is in: decon is dim without the
     // lighting upgrade, and almost dark in UV mode
     if (playerPos && this.scene) {

@@ -1,7 +1,6 @@
 // Guided tutorial shift. Steps advance on game events or polled conditions.
 import { generateVisitor } from './visitor.js';
 import { removableItems } from './vrm/modelConfig.js';
-import { fmtDate } from './idcard.js';
 import { K } from './keys.js';
 
 export function makeTutorialVisitor(models) {

@@ -37,7 +37,6 @@ export class RNG {
     const u = 1 - this.next(), v = this.next();
     return mean + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
   }
-  fork() { return new RNG((this.next() * 2 ** 32) >>> 0); }
 }
 
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -63,7 +62,6 @@ export function fromHex(h) {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 export const luminance = (rgb) => 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
-export const mixRGB = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
 // ---- value noise ---------------------------------------------------------
 function hash2(x, y, seed) {
@@ -118,5 +116,3 @@ export function el(tag, attrs = {}, ...children) {
 }
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-export const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
-export function uid(prefix = 'id') { return prefix + '_' + Math.random().toString(36).slice(2, 10); }

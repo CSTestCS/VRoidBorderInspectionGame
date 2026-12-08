@@ -18,7 +18,7 @@ import { REACT, GREETINGS, HANDOVER, NAME_HESITATE, NO_CONTRABAND, NO_CONTRABAND
 import { spokenDate } from './pron.js';
 import { drawCardFront as drawFront, drawCardUV as drawUV } from './idcard.js';
 import { storeSet } from './platform.js';
-import { PERSONALITIES, personalityOf } from './personality.js';
+import { personalityOf } from './personality.js';
 import { enterBed, exitBed, placeAtRest, restingUpdate } from './beds.js';
 import { CATEGORY_LABEL } from './vrm/modelConfig.js';
 import { Proxies } from './proxies.js';
@@ -522,20 +522,6 @@ export class Game {
     for (const p of points) await this.walkTo(ch, p, speed);
     this.walkers.delete(ch);
   }
-  // smooth non-walking move (climbing into / out of a tank)
-  moveSmooth(ch, to, ry, seconds) {
-    const from = ch.root.position.clone(), r0 = ch.root.rotation.y;
-    let t = 0;
-    return new Promise((res) => {
-      ch.glide = (dt) => {
-        t = Math.min(1, t + dt / seconds);
-        const k = t * t * (3 - 2 * t);
-        ch.root.position.lerpVectors(from, to, k);
-        ch.root.rotation.y = r0 + (ry - r0) * k;
-        if (t >= 1) { ch.glide = null; res(); }
-      };
-    });
-  }
 
   walkTo(ch, target, speed = WALK) {
     if (ch.spec) { ch.animator.clipName = ch.spec.sex === 'male' ? 'male' : 'female'; speed *= ch.animator.personality.pace || 1; }
@@ -558,7 +544,6 @@ export class Game {
     p.x += (dx / dist) * step; p.z += (dz / dist) * step;
     p.y += (this.world.floorAt(p.x, p.z) - p.y) * Math.min(1, dt * 14); // step up onto the grate
   }
-  turnTo(ch, ry) { ch.turnTarget = ry; }
 
   async fade(fn) {
     this.busy = true;
@@ -1922,6 +1907,20 @@ export class Game {
     for (const t of this.tanks) if (t?.ch) set.add(t.ch);
     for (const w of this.walkers) set.add(w);
     const chars = [...set];
+    // ward patients outside the view are neither drawn nor animated (skinned meshes skip the
+    // renderer's own culling); everyone else is always live
+    const cam = this.engine.camera;
+    cam.updateMatrixWorld();
+    this._frustum = this._frustum || new THREE.Frustum();
+    this._projM = this._projM || new THREE.Matrix4();
+    this._frustum.setFromProjectionMatrix(this._projM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    this._sphere = this._sphere || new THREE.Sphere();
+    for (const t of this.tanks) {
+      const ch = t?.ch;
+      if (!ch || t.arriving || this.walkers.has(ch)) continue;
+      this._sphere.center.copy(ch.root.position).y += 0.4; this._sphere.radius = 1.3;
+      ch.root.visible = this._frustum.intersectsSphere(this._sphere);
+    }
     this.world.update(dt, this.player.pos, chars.filter((c) => c.walk || c.glide || c === this.run?.ch).map((c) => c.root.position));
     for (const ch of chars) {
       if (ch.glide) ch.glide(dt);
@@ -1935,9 +1934,9 @@ export class Game {
       // patients and bathers doze, fidget or stay alert by personality
       if (!ch.glide && (ch === this.run?.ch ? this.run.inBath : this.tanks.some((t) => t?.ch === ch && !t.arriving))) restingUpdate(ch, dt);
       // only animate distant tank patients at a low rate
-      const far = this.player.pos.distanceTo(ch.root.position) > 12;
+      const far = !ch.root.visible || this.player.pos.distanceTo(ch.root.position) > 12;
       ch._acc = (ch._acc || 0) + dt;
-      if (!far || ch._acc > 0.2) { ch.update(ch._acc); ch._acc = 0; }
+      if (!far || ch._acc > (ch.root.visible ? 0.2 : 1)) { ch.update(Math.min(ch._acc, 0.25)); ch._acc = 0; }
     }
     const run = this.run;
     if (run?.ch) {

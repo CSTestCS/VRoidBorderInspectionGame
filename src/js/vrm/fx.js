@@ -92,15 +92,6 @@ export class Surface {
     return null;
   }
 
-  sampleFromTris(rng, tris) {
-    const t = tris[Math.floor(rng.next() * tris.length)];
-    const v = this.vi(t, Math.floor(rng.next() * 3));
-    return {
-      v,
-      p: new THREE.Vector3(this.bindPos[v * 3], this.bindPos[v * 3 + 1], this.bindPos[v * 3 + 2]),
-      n: new THREE.Vector3(this.normals[v * 3], this.normals[v * 3 + 1], this.normals[v * 3 + 2]),
-    };
-  }
 
   // Core rasteriser. cb(i4, t, dx, dy, dz, facing) where t = distance/radius.
   paint(layerName, center, radius, cb, opts = {}) {

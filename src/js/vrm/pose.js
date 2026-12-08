@@ -621,7 +621,6 @@ export class Face {
     this.talkUntil = Math.max(this.talkUntil, this.time + seconds);
     this.speech = syllables && syllables.length ? { start: this.time + 0.03, syl: syllables } : null;
   }
-  stopTalking() { this.talkUntil = 0; this.speech = null; }
 
   update(dt) {
     if (!this.em) return;

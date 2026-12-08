@@ -70,6 +70,3 @@ export const LEGACY_LEVELS = { light: 3, geiger: 2, id: 1, wash: 1, search: 1, c
 // everything (tutorial)
 export const MAX_LEVELS = Object.fromEntries(Object.entries(TRACKS).map(([k, t]) => [k, t.levels.length - 1]));
 
-// ward layout helpers
-export const wardTanks = (lv) => Math.min(10, lv.cure);
-export const wardFast = (lv) => lv.cure >= 11;
