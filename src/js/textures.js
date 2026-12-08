@@ -125,4 +125,46 @@ const GENERATORS = {
     const g = 0.2 + n * 0.05 + fine * 0.03;
     return { c: [g, g * 0.78, g * 0.6], r: 0.45 + fine * 0.15, h: fine * 0.1 };
   }, 1), params: { metalness: 0 } }),
+
+  // ---- the Haven: streets, old buildings, the canteen ----
+  cobble: () => ({ ...build(512, (u, v) => {
+    // staggered rows of rounded setts
+    const R = 10, row = Math.floor(v * R), off = row % 2 ? 0.5 : 0;
+    const cu = u * R * 0.8 + off, cv = v * R;
+    const fu = cu - Math.floor(cu), fv = cv - Math.floor(cv);
+    const id = Math.floor(cu) * 13 + row * 7;
+    const ex = Math.min(fu, 1 - fu) * 1.6, ey = Math.min(fv, 1 - fv) * 2;
+    const e = Math.min(ex, ey);
+    const dome = Math.min(1, e * 5);
+    const n = tileFbm(u * 16, v * 16, 16, 4, 51);
+    const tone = 0.33 + tileNoise(id * 1.7, row * 2.3, 997, 52) * 0.12 + (n - 0.5) * 0.08;
+    if (e < 0.06) { const g = 0.12 + n * 0.06; return { c: [g, g * 0.97, g * 0.9], r: 0.98, h: 0 }; }
+    return { c: [tone, tone * 0.97, tone * 0.93], r: 0.62 + (n - 0.5) * 0.3, h: dome * 0.8 + n * 0.2 };
+  }, 4), params: { metalness: 0 } }),
+  brick: () => ({ ...build(512, (u, v) => {
+    const R = 16, row = Math.floor(v * R), off = row % 2 ? 0.5 : 0;
+    const bu = u * 8 + off, fu = bu - Math.floor(bu), fv = v * R - row;
+    const mortar = fu < 0.04 || fv < 0.1;
+    const n = tileFbm(u * 12, v * 12, 12, 4, 61);
+    if (mortar) { const g = 0.52 + n * 0.1; return { c: [g, g * 0.96, g * 0.88], r: 0.95, h: 0 }; }
+    const t = tileNoise(Math.floor(bu) * 3.1, row * 5.7, 991, 62);
+    const r0 = 0.42 + t * 0.14 + (n - 0.5) * 0.1;
+    return { c: [r0, r0 * 0.5, r0 * 0.38], r: 0.85, h: 0.7 + n * 0.3 };
+  }, 3), params: { metalness: 0 } }),
+  plaster: () => ({ ...build(512, (u, v) => {
+    const n = tileFbm(u * 6, v * 6, 6, 5, 71), m = tileFbm(u * 40, v * 40, 40, 3, 72);
+    const stain = Math.max(0, tileFbm(u * 2, v * 4, 2, 4, 73) - 0.58) * 0.5;
+    const g = 0.78 + (n - 0.5) * 0.1 - stain;
+    return { c: [g, g * 0.95, g * 0.86], r: 0.9, h: n * 0.4 + m * 0.2 };
+  }, 1.5), params: { metalness: 0 } }),
+  planks: () => ({ ...build(512, (u, v) => {
+    const N = 6, pu = u * N, plank = Math.floor(pu), fu = pu - plank;
+    const shift = tileNoise(plank * 9.1, 0, 991, 81);
+    const pv = (v + shift) % 1;
+    const seam = fu < 0.03 || (pv < 0.006);
+    const grain = tileNoise(u * 6 * N, v * 96, 96 * N, 82) * 0.5 + tileFbm(u * N, v * 3, 3 * N, 3, 83) * 0.5;
+    const tone = 0.32 + tileNoise(plank * 3.3, 1, 991, 84) * 0.1 + (grain - 0.5) * 0.12;
+    if (seam) return { c: [0.08, 0.06, 0.04], r: 0.9, h: 0 };
+    return { c: [tone, tone * 0.74, tone * 0.52], r: 0.55 + grain * 0.2, h: 0.8 + grain * 0.2 };
+  }, 2), params: { metalness: 0 } }),
 };

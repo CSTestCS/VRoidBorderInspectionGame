@@ -395,6 +395,19 @@ export class Character {
     for (const m of this.hairMats) m.userData.hv.hvHairWet.value = w;
     this._applySprings();
   }
+  // wind (world-space x/z push, roughly 0..1.5): hair and skirts lean with it, on top of their usual settings
+  setWind(wx, wz) {
+    if (this.floating || !this.springBase.length) return;
+    const w = this.hairWet || 0;
+    for (const { j, s, hair } of this.springBase) {
+      const k = (hair ? 1 : 0.65) * (1 - w * 0.6);
+      const p = hair ? s.gravityPower + w * 1.3 : s.gravityPower;
+      const gx = s.gravityDir.x * p + wx * k, gy = s.gravityDir.y * p, gz = s.gravityDir.z * p + wz * k;
+      const len = Math.hypot(gx, gy, gz) || 1e-6;
+      j.settings.gravityDir.set(gx / len, gy / len, gz / len);
+      j.settings.gravityPower = len;
+    }
+  }
   setFloating(f) { this.floating = f; this.animator.floatMode = f; this._applySprings(); }
   _applySprings() {
     const w = this.hairWet;

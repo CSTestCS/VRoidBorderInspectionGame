@@ -25,6 +25,8 @@ import { enterBed, exitBed, placeAtRest, restingUpdate } from './beds.js';
 import { CATEGORY_LABEL } from './vrm/modelConfig.js';
 import { Proxies } from './proxies.js';
 import * as FX from './vrm/fx.js';
+import { makeResident } from './haven/residents.js';
+import { Haven } from './haven/haven.js';
 
 // visitors' walking pace (m/s)
 const WALK = 1.5;
@@ -50,6 +52,7 @@ export class Game {
     this.walkers = new Set(); // characters walking somewhere on their own
     this.idCompare = {};
     this.dayLog = [];
+    this.residents = []; // everyone let into the Haven (for days off)
     this.tutorial = null;
     this.paused = false;
     this.busy = false;
@@ -150,6 +153,7 @@ export class Game {
     this.interro?.run.ch?.dispose();
     this.run?.ch?.dispose();
     this.objectViewer?.dispose();
+    this.haven?.dispose();
     this.prepared?.done?.then((j) => j?.ch?.dispose()).catch(() => {});
     audio.loop('hose', false);
   }
@@ -1432,6 +1436,7 @@ export class Game {
     ch.turnTarget = null;
     if (choice === 'admit' || choice === 'deny') {
       this.favor(run, choice === 'admit' ? 25 : -50);
+      if (choice === 'admit') this.admitResident(run, 'admit');
       this.scare(run, choice === 'admit' ? -0.5 : 0.35);
       this.react(choice, choice === 'admit' ? 'happy' : 'sad', 1);
       ch.animator.play(choice === 'admit' ? 'nod' : 'shake');
@@ -1563,6 +1568,31 @@ export class Game {
     this.prepareNext();
     this.updateHUD();
     if (!this.interro) this.setObjective(this.queue.length ? 'Return to the booth and call the next visitor (<b>NEXT</b> button).' : 'All visitors processed. Check the tanks in the Medical Lab, then press <b>NEXT</b> in the booth to end your shift.');
+  }
+
+  // someone walks into the Haven: remember them for days off
+  admitResident(run, how) {
+    if (this.app.tutorial) return;
+    try {
+      const r = makeResident(this, run, how);
+      this.residents = this.residents.filter((x) => x.id !== r.id);
+      this.residents.push(r);
+    } catch (e) { console.warn('resident record', e); }
+  }
+
+  // ---- days off: every third shift, an optional day inside the Haven
+  dayOffDue() { return this.day % 3 === 0 && this.residents.length > 0 && !this.app.tutorial; }
+  async startDayOff() {
+    this.player.unlock();
+    this.ui.closeAll();
+    this.ui.subtitle('', '', 0.01);
+    this.haven = new Haven(this);
+    try { await this.haven.start(); } catch (e) { console.error(e); this.haven.dispose(); }
+    this.haven = null;
+    this.active = true;
+    this.player.teleport(SPOTS.playerStart, 0, -0.05);
+    await this.save(this.day + 1);
+    await this.nextDay();
   }
 
   recordResults(spec, results) {
@@ -1706,6 +1736,7 @@ export class Game {
     this.recordResults(run.spec, results);
     this.favor(run, choice === 'admit' ? 12 : -45);
     this.noteAttitude(run);
+    if (choice === 'admit') this.admitResident(run, 'interro');
     this.ui.toast(choice === 'admit' ? 'Visitor admitted after questioning.' : 'Visitor escorted back to the wasteland.', choice === 'admit' ? 'good' : 'warn');
     this.emit('interroResolved', choice);
     this.setObjective(this.queue.length ? 'Return to the booth and call the next visitor.' : 'All visitors processed. Press <b>NEXT</b> in the booth to end your shift.');
@@ -1837,6 +1868,7 @@ export class Game {
     const severe = s.cureDays >= 3 || ['discoloredSclera', 'discoloredSkin', 'biteMarks', 'radiation', 'fixedPupils'].filter((p) => s.problems.includes(p)).length >= 2;
     if (choice === 'admit' && severe && !run.early) { run.admire = true; this.favor(run, 100); this.react('admire', 'happy', 1, run); }
     else if (choice === 'admit') { this.favor(run, 20); this.react('admit', 'happy', 0.9, run); }
+    if (choice === 'admit') this.admitResident(run, 'cured');
     else if (choice === 'deny') { this.favor(run, -60); this.react('deny', 'sad', 1, run); }
     this.noteAttitude(run);
     if (choice === 'interro') { this.favor(run, -25); this.noteAttitude(run); this.react('interro', 'angry', 0.7, run); await this.sendToInterrogation(run); return; }
@@ -1870,7 +1902,8 @@ export class Game {
       el('p', {}, `Shift complete. Net credits today: `, el('b', { class: dayDelta >= 0 ? 'ok' : 'bad' }, String(dayDelta)), ` · Total: ${this.credits}`),
       majors ? el('p', { class: 'bad' }, `${majors} serious violation(s) recorded by Haven Security.`) : el('p', { class: 'ok' }, 'No serious violations. Good work, officer.'),
       el('table', {}, el('tr', {}, el('th', {}, 'Visitor / attitude'), el('th', {}, 'Findings'), el('th', {}, 'Credits')), rows),
-      el('div', { class: 'row' }, el('button', { class: 'primary', onclick: () => { m.close(); this.nextDay(); } }, 'Begin next day'), el('button', { onclick: () => this.openShop() }, 'Buy upgrades…'), el('button', { onclick: () => { m.close(); this.app.toMenu(); } }, 'Save & quit to menu')));
+      el('div', { class: 'row' }, this.dayOffDue() ? el('button', { class: 'primary', onclick: () => { m.close(); this.startDayOff(); } }, 'Take your day off in the Haven') : null,
+        el('button', { class: this.dayOffDue() ? '' : 'primary', onclick: () => { m.close(); this.nextDay(); } }, this.dayOffDue() ? 'Skip the day off' : 'Begin next day'), el('button', { onclick: () => this.openShop() }, 'Buy upgrades…'), el('button', { onclick: () => { m.close(); this.app.toMenu(); } }, 'Save & quit to menu')));
     const m = this.ui.modal(content, { title: `End of Day ${this.day}`, closable: false });
     this.advanceTanks();
     this.dayOver = true;
@@ -1925,7 +1958,7 @@ export class Game {
   async save(day = this.day, { midDay = false } = {}) {
     if (this.app.tutorial || this.noSave) return;
     const tank = (t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, washer: t.run?.washer || [], favor: t.run?.favor ?? 0, checkedToday: midDay ? !!t.checkedToday : false } : null);
-    const data = { version: 3, day, credits: this.credits, tanks: this.tanks.map(tank), premadeSeen: [...this.premadeSeen], upgrades: { ...this.owned } };
+    const data = { version: 3, day, credits: this.credits, residents: this.residents, tanks: this.tanks.map(tank), premadeSeen: [...this.premadeSeen], upgrades: { ...this.owned } };
     if (midDay) {
       const ir = this.interro?.run;
       // a visitor still being processed is put back at the front of the line;
@@ -1954,6 +1987,7 @@ export class Game {
   async load(data) {
     this.credits = data.credits || 0;
     this.premadeSeen = new Set(data.premadeSeen || []);
+    this.residents = data.residents || [];
     this.owned = { ...START_LEVELS, ...(data.upgrades || LEGACY_LEVELS) };
     this.tanks = (data.tanks || []).map((t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, checkedToday: !!t.checkedToday, run: { spec: t.spec, washer: t.washer, found: [], fate: {}, idStamp: t.idStamp, favor: t.favor ?? 0 } } : null));
     const md = data.midDay;
