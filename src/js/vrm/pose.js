@@ -174,6 +174,9 @@ const GESTURES = {
   rubArm: { dur: 3.4, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: s > 0 ? 'leftUpperArm' : 'rightUpperArm', off: [-0.02 * s, -0.08 + Math.sin(t * 7) * 0.05, 0.07], w: env(t, d, 0.5, 0.6), pole: [0.35, -0.9, 0.3], curl: 0.2 } }) },
   adjust: { dur: 1.8, ik: (t, s, d) => { const w = env(t, d, 0.4, 0.5); const y = Math.sin(t * 6) * 0.015; return { left: { bone: 'hips', off: [0.15, 0.05 + y, 0.05], w }, right: { bone: 'hips', off: [-0.15, 0.05 + y, 0.05], w } }; }, fk: (t, s, d) => ({ spine: [0.1 * env(t, d), 0, 0], head: [0.2 * env(t, d), 0, 0] }) },
   touchFace: { dur: 2.0, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'head', off: [0.03 * s, 0.0, 0.1], w: env(t, d, 0.35, 0.5), pole: [0.5, -0.8, 0.2], curl: 0.4 } }) },
+  // while lying down
+  restHand: { dur: 4.5, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'spine', off: [0.04 * s, 0.06, 0.14], w: env(t, d, 0.7, 0.9), pole: [0.6, 0.2, 0.6], curl: 0.35 } }) },
+  shiftLie: { dur: 2.6, fk: (t, s, d) => { const k = env(t, d, 0.5, 0.8); return { hips: [0, 0.06 * s * k, 0.04 * s * k], spine: [0, -0.05 * s * k, 0], head: [0, 0.2 * s * k, 0], leftUpperLeg: [-0.12 * k * (s > 0 ? 1 : 0), 0, 0], rightUpperLeg: [-0.12 * k * (s < 0 ? 1 : 0), 0, 0], leftLowerLeg: [0.25 * k * (s > 0 ? 1 : 0), 0, 0], rightLowerLeg: [0.25 * k * (s < 0 ? 1 : 0), 0, 0] }; } },
   // personality fidgets
   wave: { dur: 1.8, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'head', off: [0.32 * s, 0.02 + Math.sin(t * 9) * 0.01, 0.12 + Math.sin(t * 9) * 0.06], w: env(t, d, 0.35, 0.45), pole: [0.9, -0.3, -0.3], curl: 0.05 } }), fk: (t, s, d) => ({ head: [0, 0.08 * s * env(t, d), 0.05 * s * env(t, d)] }) },
   sigh: { dur: 2.4, fk: (t, s, d) => { const k = Math.sin(Math.min(1, t / d) * Math.PI); const out = Math.max(0, Math.sin((t / d) * Math.PI * 2 - 0.4)); return { chest: [-0.06 * k + 0.05 * out, 0, 0], spine: [0.03 * out, 0, 0], leftShoulder: [0, 0, 0.1 * k - 0.08 * out], rightShoulder: [0, 0, -0.1 * k + 0.08 * out], head: [0.12 * out - 0.06 * k, 0, 0] }; } },
@@ -308,14 +311,18 @@ export class Animator {
   get standing() { return ['idle', 'shy', 'armsUp', 'armsOut', 'handOver'].includes(this.pose) && !this.floatMode; }
 
   _idleScheduler(dt) {
-    if (!this.standing && this.pose !== 'sit') return;
+    const resting = this.pose === 'lie' || this.pose === 'float';
+    if (!this.standing && this.pose !== 'sit' && !resting) return;
+    if (this.still) return; // asleep, or held still by a scripted move
     if (this.walking || this.gestures.some((g) => GESTURES[g.name].ik)) return;
     this.nextIdle -= dt * (1 + this.personality.fidget * 4);
     if (this.nextIdle > 0) return;
     this.nextIdle = 3 + rnd() * 5;
     const sit = this.pose === 'sit';
     let pool;
-    if (sit) pool = [['lookDown', 3], ['glance', 3], ['footTap', 2], ['rubNeck', 1], ['touchFace', 1]];
+    // lying on a cot / in the bath, or floating in a tank: small movements only
+    if (resting) pool = this.pose === 'float' ? [['glance', 1], ['sigh', 2], ['shiftLie', 1]] : [['glance', 3], ['restHand', 3], ['sigh', 2], ['shiftLie', 2], ['lookAround', 1]];
+    else if (sit) pool = [['lookDown', 3], ['glance', 3], ['footTap', 2], ['rubNeck', 1], ['touchFace', 1]];
     else if (this.pose === 'armsUp') pool = [['glance', 2], ['lookDown', 1]];
     else if (this.mood === 'cold' || this.mood === 'wet') pool = [['rubArm', 4], ['glance', 2], ['lookDown', 3], ['shift', 3], ['touchFace', 1]];
     else pool = [['glance', 3], ['lookAround', 2], ['lookDown', 2], ['shift', 4], ['scratchHead', 1], ['rubNeck', 1], ['adjust', 1], ['footTap', 1], ['stretch', 0.5], ['style', 2]];
@@ -508,7 +515,7 @@ export class Animator {
 
   _legIK(dt) {
     const root = this.vrm.scene;
-    const ok = (this.standing || this.pose === 'sit') && !this.walking;
+    const ok = (this.standing || this.pose === 'sit') && !this.walking && !this.scripted;
     this.legIK = damp(this.legIK, ok && this.footAnchors ? 1 : 0, 4, dt);
     if (ok && !this.footAnchors) {
       this.anchorTimer -= dt;
@@ -562,11 +569,12 @@ export class Animator {
     const hips = this.bones.hips;
     if (hips) {
       let y = 0, x = 0;
-      if (this.pose === 'sit') y = -0.42 * (this.vrmScaleHint || 1);
+      // sitDrop: how far (metres) the hips sink when sitting, so they land on a cot edge or a tub floor
+      if (this.pose === 'sit') y = this.sitDrop != null ? -this.sitDrop / (this.vrm.scene.scale.x || 1) : -0.42 * (this.vrmScaleHint || 1);
       if (this.walking) y += Math.abs(Math.cos(this.walkPhase)) * 0.03 - 0.025;
       if (this.floatMode) y += Math.sin(this.time * 0.7) * 0.04;
       if (this.standing && !this.walking) { x = this.weightCur * 0.035; y -= Math.abs(this.weightCur) * 0.012 + (this.mood === 'cold' ? 0.01 : 0); }
-      this.hipsOffset.y = damp(this.hipsOffset.y, y, 6, dt);
+      this.hipsOffset.y = damp(this.hipsOffset.y, y, this.sitDrop != null ? 10 : 6, dt);
       this.hipsOffset.x = damp(this.hipsOffset.x, x, 3, dt);
       hips.position.copy(this.hipsRest).add(this.hipsOffset);
       if (clip && this.walkW > 0.001) {

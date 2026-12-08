@@ -19,6 +19,7 @@ import { spokenDate } from './pron.js';
 import { drawCardFront as drawFront, drawCardUV as drawUV } from './idcard.js';
 import { storeSet } from './platform.js';
 import { PERSONALITIES, personalityOf } from './personality.js';
+import { enterBed, exitBed, placeAtRest, restingUpdate } from './beds.js';
 import { CATEGORY_LABEL } from './vrm/modelConfig.js';
 import { Proxies } from './proxies.js';
 
@@ -264,24 +265,12 @@ export class Game {
   placeInTank(t, i) {
     const ch = t.ch, bed = this.world.beds[i];
     for (const it of ch.items.values()) if (!['underwear', 'fixed'].includes(it.category)) ch.setItemVisible(it.id, false);
-    ch.root.rotation.order = 'YXZ';
-    ch.root.position.copy(bed.pos);
-    ch.face.eyesClosed = 1;
     ch.face.setBase({ relaxed: 0.6 });
     ch.animator.lookTarget = null;
     ch.lookAt(null);
-    if (bed.kind === 'tank') {
-      ch.root.rotation.set(0, bed.ry, 0);
-      ch.animator.setPose('float');
-      ch.setFloating(true);
-      ch.setWetAll(1);
-      ch.setHairWet(1);
-    } else {
-      // on their back on a cot, with a cure drip
-      ch.root.rotation.set(-Math.PI / 2, bed.ry, 0);
-      ch.setFloating(false);
-      ch.animator.setPose('lie', true);
-    }
+    placeAtRest(ch, bed);
+    if (bed.kind === 'tank') { ch.setFloating(true); ch.setWetAll(1); ch.setHairWet(1); }
+    else ch.setFloating(false);
     ch.setLayers({ fx: 0.4 });
     ch.setRadiation(t.spec.body.rad > 0 && t.level > 0);
     this.scene.add(ch.root);
@@ -543,30 +532,6 @@ export class Game {
         const k = t * t * (3 - 2 * t);
         ch.root.position.lerpVectors(from, to, k);
         ch.root.rotation.y = r0 + (ry - r0) * k;
-        if (t >= 1) { ch.glide = null; res(); }
-      };
-    });
-  }
-
-  // climb into a bed (or back out of it): cots tip the patient onto their back, tanks lift them in
-  moveIntoBed(ch, bed, entering) {
-    ch.root.rotation.order = 'YXZ';
-    const from = entering ? bed.aisle.clone() : bed.pos.clone(), to = entering ? bed.pos.clone() : bed.aisle.clone();
-    const ry0 = entering ? ch.root.rotation.y : bed.ry, ry1 = entering ? bed.ry : bed.ry + Math.PI;
-    const tilt = bed.tilt ?? (bed.kind === 'cot' ? -Math.PI / 2 : 0);
-    const x0 = entering ? 0 : tilt, x1 = entering ? tilt : 0;
-    if (bed.kind === 'cot') ch.animator.setPose(entering ? 'lie' : 'idle');
-    let t = 0;
-    let dy = ry1 - ry0; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
-    return new Promise((res) => {
-      ch.glide = (dt) => {
-        t = Math.min(1, t + dt / 1.8);
-        const k = t * t * (3 - 2 * t);
-        // turn first, then move and tip over
-        const kt = Math.min(1, k * 2.2), km = Math.max(0, (k - 0.25) / 0.75);
-        ch.root.rotation.y = ry0 + dy * kt;
-        ch.root.position.lerpVectors(from, to, km);
-        ch.root.rotation.x = x0 + (x1 - x0) * km;
         if (t >= 1) { ch.glide = null; res(); }
       };
     });
@@ -891,11 +856,12 @@ export class Game {
     this.react(run.expects ? 'hoseExpect' : 'bathStart', 'relaxed', 0.6);
     if (run.armsUp) this.lowerArms(run);
     // flat on their back in the tub, feet toward the tap
-    const tub = { kind: 'cot', aisle: new THREE.Vector3(3.3, 0, 13.5), pos: new THREE.Vector3(4.15, 0.22, 12.4), ry: Math.PI / 2 };
+    const tub = { kind: 'bath', x: 3.3, z: 12.4, aisle: new THREE.Vector3(3.3, 0, 13.5), ry: Math.PI / 2 };
     ch.turnTarget = null;
     this.walkers.add(ch);
     await this.walkPath(ch, [new THREE.Vector3(1.6, 0, 13.7), tub.aisle], WALK * 0.8);
-    await this.moveIntoBed(ch, tub, true);
+    await enterBed(ch, tub);
+    run.inBath = true;
     ch.face.eyesClosed = 0.6;
     W.tubWater.visible = true;
     audio.loop('bath', true, { freq: 500, q: 0.4, gain: 0.05, bus: 'water' });
@@ -923,7 +889,8 @@ export class Game {
     ch.face.eyesClosed = 0;
     W.tubWater.visible = false; ch.setBathLevel(-100);
     await sleep(400);
-    await this.moveIntoBed(ch, tub, false);
+    run.inBath = false; ch._rest = null; ch.animator.still = false;
+    await exitBed(ch, tub);
     ch.animator.setPose('shy');
     await this.walkPath(ch, [new THREE.Vector3(1.6, 0, 13.7), new THREE.Vector3(0, 0, 15)], WALK * 0.8);
     this.walkers.delete(ch);
@@ -1248,7 +1215,7 @@ export class Game {
       run.phase = 'toTank';
       await this.walkPath(ch, [...PATHS.deconToLab, bed.aisle], WALK);
       this.walkers.add(ch);
-      await this.moveIntoBed(ch, bed, true);
+      await enterBed(ch, bed);
       this.walkers.delete(ch);
       patient.ch = ch; patient.arriving = false;
       this.placeInTank(patient, i);
@@ -1549,7 +1516,7 @@ export class Game {
       this.run = run;
       this.updateHUD();
       const bed = this.world.beds[i];
-      ch.setFloating(false); ch.face.eyesClosed = 0; ch.face.setBase({ relaxed: 0.3 });
+      ch.face.setBase({ relaxed: 0.3 });
       // a finished cure leaves no trace of the illness; the tank also scrubs the skin clean
       if (!early) { await cureCharacter(ch, t.spec); ch.setRadiation(false); }
       else { for (const S of [ch.surfBody, ch.surfFace]) { const d = S?.layers.fx?.data; if (d) { for (let k = 0; k < d.length; k += 4) { d[k] = d[k + 1] = d[k + 2] = 0; } S.layers.fx.dirty = true; S.flush(); } } }
@@ -1557,12 +1524,12 @@ export class Game {
       // their washed clothes wait in the decontamination room
       for (const S of ch.clothSurf.values()) { S.layers.ov.data.fill(0); S.layers.glow.data.fill(0); S.layers.ov.dirty = S.layers.glow.dirty = true; }
       const washing = paintClothing(ch, t.spec, { washed: true });
-      ch.animator.setPose('idle');
-      ch.animator.lookTarget = this.engine.camera; ch.lookAt(this.engine.camera);
       audio.bubble();
       this.walkers.add(ch);
-      await this.moveIntoBed(ch, bed, false);
+      ch._rest = null; ch.animator.still = false;
+      await exitBed(ch, bed);
       ch.animator.setPose('idle');
+      ch.animator.lookTarget = this.engine.camera; ch.lookAt(this.engine.camera);
       this.react('release', 'relaxed', 0.6, run);
       await this.walkPath(ch, PATHS.labToDecon, WALK);
       ch.turnTarget = Math.PI;
@@ -1965,6 +1932,8 @@ export class Game {
         while (diff < -Math.PI) diff += Math.PI * 2;
         ch.root.rotation.y += diff * Math.min(1, dt * 3);
       }
+      // patients and bathers doze, fidget or stay alert by personality
+      if (!ch.glide && (ch === this.run?.ch ? this.run.inBath : this.tanks.some((t) => t?.ch === ch && !t.arriving))) restingUpdate(ch, dt);
       // only animate distant tank patients at a low rate
       const far = this.player.pos.distanceTo(ch.root.position) > 12;
       ch._acc = (ch._acc || 0) + dt;
