@@ -231,7 +231,8 @@ export function generateVisitor(seed, models, opts = {}) {
     if (!canGeiger || rng.chance(0.3)) { const n = rng.int(1, 2); for (let i = 0; i < n; i++) body.burns.push(rng.pick(['forearm', 'upperArm', 'back', 'thigh', 'calf', 'abdomen', 'hand'])); }
   }
   // found only after stripping: a package taped to the skin, parasite ticks (own random stream)
-  if (!pm) body.extras = rollBodyExtras(seed, problems, clothing);
+  body.extras = rollBodyExtras(seed, problems, clothing);
+  if (pm) body.extras.concealed = null; // premade characters can pick up ticks, but smuggle nothing they weren't given
   const infected = INFECTION_PROBLEMS.some((p) => problems.has(p));
   if (rng.chance(infected ? 0.25 : 0.5)) {
     const n = rng.int(1, 3);

@@ -6,6 +6,7 @@ import { listAllModels, storeGet, storeSet, quit, isNative, toggleFullscreen } f
 import { initUnderwear } from './vrm/underwear.js';
 import { loadVRM } from './vrm/loader.js';
 import { prepareModel } from './vrm/character.js';
+import { GLOBAL_UNIFORMS } from './vrm/materials.js';
 import { loadWalkClips } from './vrm/pose.js';
 import { resolveConfig } from './vrm/modelConfig.js';
 import { Game } from './game.js';
@@ -27,7 +28,7 @@ class App {
     this.models = [];
     this.game = null;
     this.tutorial = null;
-    this.settings = { quality: 'high', sensitivity: 1, invertY: false, volume: 0.8, sfx: 1, voice: 1, water: 0.7, ambience: 0.8, voiceMode: 'speech', keys: {}, crouchMode: 'toggle', zoomMode: 'toggle' };
+    this.settings = { quality: 'high', sensitivity: 1, invertY: false, volume: 0.8, sfx: 1, voice: 1, water: 0.7, ambience: 0.8, voiceMode: 'speech', keys: {}, crouchMode: 'toggle', zoomMode: 'toggle', blush: 1 };
   }
 
   loading(text, frac) {
@@ -41,6 +42,7 @@ class App {
     this.loading('Starting…', 0.02);
     this.settings = { ...this.settings, ...((await storeGet('settings')) || {}) };
     setKeys(this.settings.keys);
+    GLOBAL_UNIFORMS.hvBlushGain.value = this.settings.blush ?? 1;
     audio.voiceMode = this.settings.voiceMode;
     audio.setVolume(this.settings.volume);
     audio.setLevels({ sfx: this.settings.sfx, voice: this.settings.voice, water: this.settings.water, ambience: this.settings.ambience });
@@ -189,6 +191,7 @@ class App {
       row('Graphics quality', el('select', { onchange: (e) => { s.quality = e.target.value; this.engine.settings.quality = s.quality; this.engine.applyQuality(); save(); } },
         ['low', 'medium', 'high'].map((q) => el('option', { value: q, selected: s.quality === q }, q)))),
       row('Mouse sensitivity', el('input', { type: 'range', min: 0.2, max: 3, step: 0.05, value: s.sensitivity, oninput: (e) => { s.sensitivity = Number(e.target.value); save(); } })),
+      row('Blush intensity', el('input', { type: 'range', min: 0, max: 3, step: 0.05, value: s.blush ?? 1, oninput: (e) => { s.blush = Number(e.target.value); GLOBAL_UNIFORMS.hvBlushGain.value = s.blush; save(); } })),
       row('Invert mouse Y', el('input', { type: 'checkbox', checked: s.invertY, onchange: (e) => { s.invertY = e.target.checked; save(); } })),
       row('Master volume', el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: s.volume, oninput: (e) => { s.volume = Number(e.target.value); save(); } })),
       row('Effects', el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: s.sfx, oninput: (e) => { s.sfx = Number(e.target.value); save(); } })),

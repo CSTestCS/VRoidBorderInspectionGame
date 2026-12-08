@@ -18,6 +18,7 @@ export const GLOBAL_UNIFORMS = {
   hvScanOn: { value: 0 }, hvScanPos: { value: new THREE.Vector3() }, hvScanDir: { value: new THREE.Vector3(0, 0, -1) }, hvScanCos: { value: Math.cos(0.42) },
   hvXrOn: { value: 0 }, hvXrPos: { value: new THREE.Vector3() }, hvXrDir: { value: new THREE.Vector3(0, 0, -1) }, hvXrCos: { value: Math.cos(0.075) },
   hvTime: { value: 0 },
+  hvBlushGain: { value: 1 }, // player setting: how strongly visitors blush
 };
 
 const blankTex = (() => {
@@ -83,7 +84,7 @@ float hvConeIn(vec3 p, vec3 dir, float cosA){ vec3 v = vHvWorld - p; return smoo
       decl += `
 uniform sampler2D hvFx; uniform sampler2D hvCond; uniform sampler2D hvGlow;
 uniform float hvFxOn; uniform float hvCondOn; uniform vec3 hvMakeup; uniform float hvWetAll;
-uniform sampler2D hvDamp; uniform float hvSweat; uniform float hvSoil; uniform float hvBlush;
+uniform sampler2D hvDamp; uniform float hvSweat; uniform float hvSoil; uniform float hvBlush; uniform float hvBlushGain;
 ${u.hvUw ? 'uniform sampler2D hvUw; uniform float hvUwOn;' : ''}
 ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
 `;
@@ -109,7 +110,7 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
   float hvSo = smoothstep(1.0 - hvSoil, 1.07 - hvSoil, hvD.g) * step(0.002, hvSoil);
   hvWet = max(hvWet, hvSw * 0.8);
   // embarrassment: the cheeks flush
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.02, 0.66, 0.64), clamp(hvD.b * hvBlush, 0.0, 1.0) * 0.75);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.02, 0.66, 0.64), clamp(hvD.b * hvBlush * hvBlushGain * 0.75, 0.0, 1.0));
   diffuseColor.rgb = mix(diffuseColor.rgb, hvMakeup * mix(1.0, hvTexL, 0.7), clamp(hvF.b * 1.15, 0.0, 1.0));
   float hvUwMask = 0.0;
   ${u.hvUw ? `

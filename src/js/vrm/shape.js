@@ -78,6 +78,7 @@ export function applyBodyShape(vrm, parts, shape, height) {
 // a random build for a generated visitor (most people near the model's own shape)
 export function rollBodyShape(rng, sex) {
   const g = (m, s, lo, hi) => Math.min(hi, Math.max(lo, rng.gauss(m, s)));
-  if (sex === 'male') return { arms: +g(0.12, 0.16, -0.12, 0.5).toFixed(3) };
-  return { hips: +g(0.03, 0.06, -0.07, 0.18).toFixed(3), bust: +g(0, 0.15, -0.3, 0.4).toFixed(3) };
+  // only ever larger than the base model
+  if (sex === 'male') return { arms: +Math.abs(g(0, 0.2, -0.5, 0.5)).toFixed(3) };
+  return { hips: +Math.abs(g(0, 0.07, -0.18, 0.18)).toFixed(3), bust: +Math.abs(g(0, 0.16, -0.4, 0.4)).toFixed(3) };
 }
