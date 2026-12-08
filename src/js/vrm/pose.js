@@ -174,6 +174,14 @@ const GESTURES = {
   rubArm: { dur: 3.4, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: s > 0 ? 'leftUpperArm' : 'rightUpperArm', off: [-0.02 * s, -0.08 + Math.sin(t * 7) * 0.05, 0.07], w: env(t, d, 0.5, 0.6), pole: [0.35, -0.9, 0.3], curl: 0.2 } }) },
   adjust: { dur: 1.8, ik: (t, s, d) => { const w = env(t, d, 0.4, 0.5); const y = Math.sin(t * 6) * 0.015; return { left: { bone: 'hips', off: [0.15, 0.05 + y, 0.05], w }, right: { bone: 'hips', off: [-0.15, 0.05 + y, 0.05], w } }; }, fk: (t, s, d) => ({ spine: [0.1 * env(t, d), 0, 0], head: [0.2 * env(t, d), 0, 0] }) },
   touchFace: { dur: 2.0, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'head', off: [0.03 * s, 0.0, 0.1], w: env(t, d, 0.35, 0.5), pole: [0.5, -0.8, 0.2], curl: 0.4 } }) },
+  // personality fidgets
+  wave: { dur: 1.8, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'head', off: [0.32 * s, 0.02 + Math.sin(t * 9) * 0.01, 0.12 + Math.sin(t * 9) * 0.06], w: env(t, d, 0.35, 0.45), pole: [0.9, -0.3, -0.3], curl: 0.05 } }), fk: (t, s, d) => ({ head: [0, 0.08 * s * env(t, d), 0.05 * s * env(t, d)] }) },
+  sigh: { dur: 2.4, fk: (t, s, d) => { const k = Math.sin(Math.min(1, t / d) * Math.PI); const out = Math.max(0, Math.sin((t / d) * Math.PI * 2 - 0.4)); return { chest: [-0.06 * k + 0.05 * out, 0, 0], spine: [0.03 * out, 0, 0], leftShoulder: [0, 0, 0.1 * k - 0.08 * out], rightShoulder: [0, 0, -0.1 * k + 0.08 * out], head: [0.12 * out - 0.06 * k, 0, 0] }; } },
+  tapChin: { dur: 3.0, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'head', off: [0.02 * s, -0.09 + Math.sin(t * 8) * 0.008, 0.1], w: env(t, d, 0.45, 0.6), pole: [0.6, -0.8, 0.1], curl: 0.7 } }), fk: (t, s, d) => ({ head: [-0.08 * env(t, d), 0.15 * s * env(t, d), 0.06 * s * env(t, d)] }) },
+  checkNails: { dur: 3.2, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'chest', off: [0.06 * s, 0.02, 0.26], w: env(t, d, 0.45, 0.6), pole: [0.4, -0.9, 0.2], curl: 0.55 } }), fk: (t, s, d) => ({ head: [0.32 * env(t, d), 0.12 * s * env(t, d), 0], neck: [0.12 * env(t, d), 0, 0] }) },
+  smoothHair: { dur: 2.4, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'head', off: [0.08 * s, 0.06 - Math.min(1, t / d) * 0.12, -0.02], w: env(t, d, 0.4, 0.5), pole: [0.9, 0.2, -0.3], curl: 0.2 } }), fk: (t, s, d) => ({ head: [0, -0.1 * s * env(t, d), 0.1 * s * env(t, d)] }) },
+  eyeRoll: { dur: 1.6, fk: (t, s, d) => { const k = env(t, d, 0.2, 0.6); return { head: [-0.22 * k, 0.12 * s * k, 0.1 * s * k], neck: [-0.06 * k, 0, 0] }; } },
+  bounce: { dur: 2.0, fk: (t, s, d) => { const k = env(t, d, 0.3, 0.4); const b = Math.sin(t * 7) * k; return { spine: [0, 0, 0.03 * b], chest: [0, 0.04 * b, 0], head: [0.03 * b, 0, -0.06 * b], leftUpperLeg: [0, 0, 0.03 * b], rightUpperLeg: [0, 0, -0.03 * b] }; } },
   // reactions
   recoil: { dur: 1.4, fk: (t, s, d) => { const k = env(t, d, 0.08, 0.7); return { spine: [-0.12 * k, 0, 0], chest: [-0.1 * k, 0, 0], head: [-0.15 * k, 0.1 * s * k, 0], leftShoulder: [0, 0, 0.18 * k], rightShoulder: [0, 0, -0.18 * k] }; },
     ik: (t, s, d) => { const w = env(t, d, 0.08, 0.7); return { left: { bone: 'head', off: [0.1, -0.05, 0.18], w }, right: { bone: 'head', off: [-0.1, -0.05, 0.18], w } }; } },
@@ -311,6 +319,8 @@ export class Animator {
     else if (this.pose === 'armsUp') pool = [['glance', 2], ['lookDown', 1]];
     else if (this.mood === 'cold' || this.mood === 'wet') pool = [['rubArm', 4], ['glance', 2], ['lookDown', 3], ['shift', 3], ['touchFace', 1]];
     else pool = [['glance', 3], ['lookAround', 2], ['lookDown', 2], ['shift', 4], ['scratchHead', 1], ['rubNeck', 1], ['adjust', 1], ['footTap', 1], ['stretch', 0.5], ['style', 2]];
+    // a visitor's personality adds its own habits to the mix (only while standing)
+    if (!sit && this.pose === 'idle' && this.personality.idle) for (const [g, w] of Object.entries(this.personality.idle)) if (GESTURES[g] || g === 'shift') pool.push([g, w]);
     let tot = pool.reduce((a, p) => a + p[1], 0), r = rnd() * tot, pick = pool[0][0];
     for (const [n, w] of pool) if ((r -= w) <= 0) { pick = n; break; }
     if (pick === 'shift') this.weightSide = [-1, 0, 1][Math.floor(rnd() * 3)];

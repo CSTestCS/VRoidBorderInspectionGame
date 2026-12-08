@@ -12,14 +12,8 @@ import { FIRST_F, FIRST_M, LAST } from './data.js';
 import { makeVoiceProfile } from './voice.js';
 import { audio } from './audio.js';
 
-export const PERSONALITIES = {
-  friendly: { label: 'Friendly — warm, chatty, gives you the benefit of the doubt', favor: 25, nervous: 0.1, styles: ['relaxed', 'clasped', 'relaxed'], gesture: 0.85 },
-  calm: { label: 'Calm — patient and composed', favor: 8, nervous: 0, styles: ['relaxed', 'behind', 'clasped'], gesture: 0.4 },
-  shy: { label: 'Shy — quiet, easily embarrassed', favor: 5, nervous: 0.55, styles: ['modest', 'clasped', 'hug'], gesture: 0.25 },
-  nervous: { label: 'Nervous — fidgety, on edge', favor: 0, nervous: 0.85, styles: ['clasped', 'hug', 'modest'], gesture: 0.6 },
-  proud: { label: 'Proud — confident, dislikes being ordered around', favor: -10, nervous: 0.05, styles: ['hipHand', 'behind', 'crossed'], gesture: 0.7 },
-  grumpy: { label: 'Grumpy — impatient, starts out annoyed', favor: -25, nervous: 0.1, styles: ['crossed', 'hipHand', 'crossed'], gesture: 0.5 },
-};
+export { PERSONALITIES } from './personality.js';
+import { PERSONALITIES } from './personality.js';
 
 const nearest = (list, rgb) => {
   let best = list[0][0], bd = 1e9;

@@ -1,8 +1,8 @@
 // Static game data: names, places, dialogue pools, interrogation motives.
 
-export const FIRST_F = ['Ada', 'Mira', 'Lena', 'Rosa', 'Iris', 'Nadia', 'Clara', 'June', 'Hana', 'Elena', 'Maya', 'Sofia', 'Vera', 'Talia', 'Nora', 'Lucia', 'Greta', 'Amara', 'Esme', 'Wren', 'Celia', 'Ines', 'Yara', 'Olga', 'Petra', 'Ruth', 'Delia', 'Kira', 'Fern', 'Margo', 'Selma', 'Ivy', 'Lorna', 'Agnes', 'Beatrix', 'Dora', 'Edith', 'Mabel', 'Pearl', 'Rina', 'Sunny', 'Tess', 'Una', 'Zoe', 'Aiko', 'Noor', 'Leila', 'Freya'];
-export const FIRST_M = ['Elias', 'Marcus', 'Tomas', 'Victor', 'Owen', 'Felix', 'Hugo', 'Ivan', 'Jonah', 'Kai', 'Leon', 'Milo', 'Nico', 'Oscar', 'Pavel', 'Rafael', 'Silas', 'Theo', 'Abel', 'Bruno', 'Cyrus', 'Dmitri', 'Ezra', 'Gideon', 'Henrik', 'Isaac', 'Joel', 'Karl', 'Luca', 'Mateo', 'Nathan', 'Otto', 'Quinn', 'Ronan', 'Saul', 'Tobias', 'Walter', 'Yusuf', 'Arthur', 'Bernard', 'Cecil', 'Desmond', 'Edgar', 'Frank', 'Harold', 'Kenji', 'Omar', 'Rhys'];
-export const LAST = ['Adler', 'Becker', 'Calder', 'Dorsey', 'Ellison', 'Farrow', 'Garner', 'Hale', 'Ibarra', 'Jansen', 'Keller', 'Lindqvist', 'Moreau', 'Novak', 'Okafor', 'Petrov', 'Quint', 'Ramos', 'Sato', 'Thorne', 'Ulrich', 'Varga', 'Whitlock', 'Xu', 'Young', 'Zeller', 'Ashby', 'Brandt', 'Castillo', 'Duval', 'Esposito', 'Fischer', 'Grady', 'Holloway', 'Iwata', 'Kowalski', 'Lowell', 'Mendez', 'Nakamura', 'Orlov', 'Pryce', 'Reyes', 'Sorensen', 'Tanaka', 'Vance', 'Weller', 'Abara', 'Bishop', 'Crane', 'Drummond', 'Fenwick', 'Hartley', 'Kaur', 'Marsh', 'Osei', 'Pike', 'Rourke', 'Stroud', 'Voss', 'Wilde'];
+export const FIRST_F = ['Ada', 'Mira', 'Lena', 'Rosa', 'Iris', 'Nadia', 'Clara', 'June', 'Hana', 'Elena', 'Maya', 'Sofia', 'Vera', 'Talia', 'Nora', 'Lucia', 'Greta', 'Amara', 'Esme', 'Wren', 'Celia', 'Ines', 'Yara', 'Olga', 'Petra', 'Ruth', 'Delia', 'Kira', 'Fern', 'Margo', 'Selma', 'Ivy', 'Lorna', 'Agnes', 'Beatrix', 'Dora', 'Edith', 'Mabel', 'Pearl', 'Rina', 'Sunny', 'Tess', 'Una', 'Zoe', 'Aiko', 'Noor', 'Leila', 'Freya', 'Aaliyah', 'Bianca', 'Carmen', 'Dalia', 'Eun-ji', 'Farah', 'Gemma', 'Hira', 'Ingrid', 'Jasmin', 'Kalani', 'Mei', 'Nkechi', 'Oona', 'Priya', 'Quinn', 'Rania', 'Saoirse', 'Tamsin', 'Uma', 'Valentina', 'Wanjiru', 'Ximena', 'Yuki', 'Zainab', 'Anouk', 'Birgit', 'Constance', 'Dagny', 'Elif', 'Fatou', 'Giulia', 'Hoa', 'Ilse', 'Jun', 'Keira', 'Lidia', 'Marisol', 'Odette', 'Paz', 'Rosalind', 'Svetlana', 'Thandiwe', 'Ula', 'Vesna', 'Willa'];
+export const FIRST_M = ['Elias', 'Marcus', 'Tomas', 'Victor', 'Owen', 'Felix', 'Hugo', 'Ivan', 'Jonah', 'Kai', 'Leon', 'Milo', 'Nico', 'Oscar', 'Pavel', 'Rafael', 'Silas', 'Theo', 'Abel', 'Bruno', 'Cyrus', 'Dmitri', 'Ezra', 'Gideon', 'Henrik', 'Isaac', 'Joel', 'Karl', 'Luca', 'Mateo', 'Nathan', 'Otto', 'Quinn', 'Ronan', 'Saul', 'Tobias', 'Walter', 'Yusuf', 'Arthur', 'Bernard', 'Cecil', 'Desmond', 'Edgar', 'Frank', 'Harold', 'Kenji', 'Omar', 'Rhys', 'Ahmed', 'Bastian', 'Cormac', 'Dario', 'Emeka', 'Fabian', 'Gustav', 'Hamza', 'Idris', 'Jakob', 'Kwame', 'Lorenzo', 'Matteo', 'Nikolai', 'Olusegun', 'Pedro', 'Rashid', 'Sven', 'Tariq', 'Umar', 'Viktor', 'Wei', 'Xavier', 'Yosef', 'Zoltan', 'Anselm', 'Bao', 'Caspian', 'Diego', 'Einar', 'Florin', 'Goran', 'Hiro', 'Ibrahim', 'Jomo', 'Kofi', 'Laszlo', 'Malik', 'Nils', 'Oren', 'Pim', 'Rafferty', 'Stellan', 'Teodor', 'Ulric', 'Vasco', 'Wendell'];
+export const LAST = ['Adler', 'Becker', 'Calder', 'Dorsey', 'Ellison', 'Farrow', 'Garner', 'Hale', 'Ibarra', 'Jansen', 'Keller', 'Lindqvist', 'Moreau', 'Novak', 'Okafor', 'Petrov', 'Quint', 'Ramos', 'Sato', 'Thorne', 'Ulrich', 'Varga', 'Whitlock', 'Xu', 'Young', 'Zeller', 'Ashby', 'Brandt', 'Castillo', 'Duval', 'Esposito', 'Fischer', 'Grady', 'Holloway', 'Iwata', 'Kowalski', 'Lowell', 'Mendez', 'Nakamura', 'Orlov', 'Pryce', 'Reyes', 'Sorensen', 'Tanaka', 'Vance', 'Weller', 'Abara', 'Bishop', 'Crane', 'Drummond', 'Fenwick', 'Hartley', 'Kaur', 'Marsh', 'Osei', 'Pike', 'Rourke', 'Stroud', 'Voss', 'Wilde', 'Achterberg', 'Balogun', 'Cardenas', 'Dimitriou', 'Eriksen', 'Fujimoto', 'Gallagher', 'Haddad', 'Ivanova', 'Jovanovic', 'Kim', 'Larsen', 'Mbeki', 'Nguyen', 'Oyelaran', 'Park', 'Quiroga', 'Rahman', 'Silva', 'Takahashi', 'Ugarte', 'Vasquez', 'Wojcik', 'Yilmaz', 'Zhou', 'Abernathy', 'Blackwood', 'Corrigan', 'Delacroix', 'Everhart', 'Fairweather', 'Greaves', 'Hollins', 'Ironside', 'Kettering', 'Lockwood', 'Mallory', 'Northcott', 'Oakes', 'Pennington', 'Ravensworth', 'Sallow', 'Thistlewood', 'Underhill', 'Vale', 'Winterbourne', 'Ashdown', 'Coldwell', 'Embers'];
 export const ORIGINS = ['Rustwater', 'New Dunmore', 'Ashfield Camp', 'Saltmarsh', 'Copperline', 'Greyhaven Ruins', 'Fort Kettle', 'Hollow Creek', 'Ironbridge', 'Pale Reach', 'Cinder Flats', 'Northgate', 'Bramble Hill', 'Sunken Mile', 'Old Harbor', 'Redwater Station', 'Thornfield', 'Dustbowl Market', 'Lantern Point', 'Millbrook'];
 export const OCCUPATIONS = ['Nurse', 'Electrician', 'Teacher', 'Mechanic', 'Farmer', 'Clerk', 'Cook', 'Welder', 'Pharmacist', 'Engineer', 'Carpenter', 'Courier', 'Librarian', 'Plumber', 'Seamstress', 'Driver', 'Medic', 'Radio Operator'];
 export const PURPOSES = [
@@ -133,3 +133,137 @@ export const INTERRO_ANSWERS = {
   danger: ["I don't have to tell you anything.", 'You have no idea who you are dealing with.', '...'],
 };
 export const OVERHOSE = ['Are you done yet?! My skin is going wrinkly!', 'I think I am clean now. Very clean.', 'Enough! Please!'];
+
+// Personality-specific lines. When a visitor's personality has lines for a moment, they are used
+// most of the time; otherwise the general pools above apply.
+export const TRAIT_LINES = {
+  friendly: {
+    greet: ['Hi there! Long day for you too?', 'Hello, officer. Nice to see a friendly face.', 'Hey! I made it. I actually made it.'],
+    whereGo: ['Down there? Great, thanks!', 'Okay! Lead the way. Well, point the way.', 'Thanks for being patient with me.'],
+    strip: ['Ha, okay. I guess we are getting to know each other.', 'Sure, sure. You have a job to do.', 'No problem. Rules are rules, right?'],
+    hose: ['Oh, that is lovely and warm!', 'Ahh. I could stand here all day.', 'This is the nicest thing that has happened all week.'],
+    dressed: ['Thank you, really. You have been kind.', 'Clean clothes! You are a hero.'],
+    admit: ['Thank you so much! I hope I see you around inside!', 'You are the best. Really.'],
+    deny: ['Oh. Oh no. I... I thought we were getting along.', 'Please, is there nothing you can do?'],
+    tank: ['Okay. If you think it is best, I trust you.', 'Will you come and check on me?'],
+    chatter: ['So how long have you worked here?', 'Do you get to go inside after your shift?', 'I hear they have real apples in the Haven.', 'You must meet all sorts here.'],
+  },
+  calm: {
+    greet: ['Good day.', 'Hello. Here is my card.', 'Evening, officer.'],
+    whereGo: ['Understood.', 'Alright. That way.', 'Very well.'],
+    strip: ['Of course.', 'I understand. Go ahead.', 'Take your time.'],
+    hose: ['Mm. That is fine.', 'Warm. Thank you.'],
+    admit: ['Thank you. I appreciate it.', 'Good. Thank you, officer.'],
+    deny: ['I see. I hope you know what you are doing.', 'That is... disappointing.'],
+    chatter: ['It is quieter in here than I expected.', 'Take your time. I am in no hurry.'],
+  },
+  shy: {
+    greet: ['H-hello...', '...Hi. Here.', 'Um. Hello.'],
+    whereGo: ['O-okay...', 'That way? ...Okay.', '...Alright.'],
+    strip: ['Do I... do I really have to?', 'Please... do not look too much.', 'Okay... okay. I can do this.'],
+    hose: ['Eep!', 'Ah... warm...', '...thank you.'],
+    dressed: ['Th-thank you...', 'Oh thank goodness.'],
+    admit: ['R-really? Thank you...', '...Thank you. So much.'],
+    deny: ['...Oh.', 'Please... I have nowhere else...'],
+    chatter: ['...', 'Um... sorry.', '...is it always this quiet?'],
+  },
+  nervous: {
+    greet: ['H-hello! Is - is everything okay? Here, my card!', 'Hi, hi. Sorry, I am a bit jumpy.', 'Is this the right place? It is the right place, yes?'],
+    whereGo: ['Where? There? Are you sure? Okay. Okay.', 'Is it safe in there?', 'Right. Right. Going.'],
+    strip: ['Everything?! Okay - okay, I am fine, this is fine.', 'Is this normal? This is normal, yes?', 'Oh god. Okay. Breathe.'],
+    hose: ['Ah! Ah. Okay. Warm. Okay.', 'Is that - is that just water?'],
+    admit: ['Really? I am really in? Oh thank god.', 'I can breathe again!'],
+    deny: ['No, no, no - please, there must be a mistake!', 'I knew it. I knew something would go wrong.'],
+    tank: ['A tank? What is wrong with me? Am I dying?', 'Is it serious? Please tell me it is not serious.'],
+    chatter: ['Is it supposed to take this long?', 'What was that noise?', 'Sorry. I always do this when I am nervous.', 'Are you sure everything is okay?'],
+  },
+  proud: {
+    greet: ['I trust this will not take long.', 'Here. Everything is in order.', 'You will find my papers perfectly correct.'],
+    whereGo: ['Fine. I can find it myself.', 'Obviously.', 'If I must.'],
+    strip: ['This is beneath both of us, you know.', 'Fine. Be quick about it.', 'I hope you are proud of yourself.'],
+    hose: ['I am perfectly clean already.', 'Is this truly necessary?'],
+    admit: ['As I expected.', 'Naturally. Thank you.'],
+    deny: ['You will regret this. I promise you that.', 'Do you have any idea who I am?'],
+    chatter: ['I have been through worse checkpoints than this.', 'Your procedure is very slow.'],
+  },
+  grumpy: {
+    greet: ['Yeah, yeah. Here.', 'Let us get this over with.', 'Took you long enough to open the window.'],
+    whereGo: ['Ugh. Fine.', 'Whatever.', 'More walking. Great.'],
+    strip: ['Oh, of course. Why not.', 'Unbelievable.', 'You people and your rules.'],
+    hose: ['Watch it!', 'Yeah, that is water all right.'],
+    dressed: ['Finally.', 'About time.'],
+    admit: ['Finally.', 'Was that so hard?'],
+    deny: ['Of course. Typical.', 'Thanks for nothing.'],
+    chatter: ['Any day now.', 'My feet are killing me.', 'This place smells like bleach.', 'Is there a complaints box?'],
+  },
+  chatty: {
+    greet: ['Hello hello! Oh, you would not believe the week I have had.', 'Hi! So, there was this dog on the road, and - oh, the card. Here.', 'Oh, finally a person! I have not talked to anyone in days.'],
+    whereGo: ['That way? Like the corridor? I love a good corridor.', 'Okay! You know, my cousin went through a place like this once.'],
+    strip: ['Oh! Well. This is a story for later, isn\'t it.', 'Ha, my mother would faint. Okay, go on.', 'You know, the last checkpoint just patted us down.'],
+    hose: ['Oh, warm! Do you heat it yourselves? Is it solar?', 'This is wonderful. Do you get to use this?'],
+    admit: ['Oh, thank you! I will tell everyone about you!', 'Yes! Wait until I tell my sister!'],
+    deny: ['What? But we were having such a nice talk!', 'No - wait, let me explain, there was this whole thing -'],
+    chatter: ['So anyway, the road through Saltmarsh is completely flooded.', 'Do you like your job? I think I would like your job.', 'I used to fix radios, you know. Still could.', 'Have you ever seen the sea? I saw it once.', 'Oh, and the trader at Copperline - you will not believe this.'],
+  },
+  weary: {
+    greet: ['Hello... sorry. I have been walking for days.', '...Here. My card.', 'Please. I just need to rest.'],
+    whereGo: ['...okay.', 'Just point. I will follow.', 'Mm.'],
+    strip: ['...fine. I am too tired to argue.', 'Okay. Whatever you need.'],
+    hose: ['Oh... that feels good.', 'Warm water... I almost forgot.'],
+    admit: ['Thank you... I can finally sleep.', '...Thank you. Really.'],
+    deny: ['...I do not have the strength to go back out there.', 'Please. Not again.'],
+    chatter: ['*yawns*', 'Is there somewhere to sit?', 'I have not slept properly in a week.'],
+  },
+  stoic: {
+    greet: ['Card.', 'Here.', '...'],
+    whereGo: ['Understood.', '...', 'Fine.'],
+    strip: ['...', 'Understood.', 'Proceed.'],
+    hose: ['...', 'Fine.'],
+    admit: ['Thank you.', '...Good.'],
+    deny: ['...So be it.', 'I see.'],
+  },
+  cheerful: {
+    greet: ['Good morning! Well, it is morning somewhere!', 'Hi! What a lovely booth!', 'Hello! Today is a good day, I can feel it.'],
+    whereGo: ['Off I go!', 'Adventure!', 'Righto!'],
+    strip: ['Ha! Okay, a bit of a surprise, but sure!', 'Well, it is not every day!', 'Sure thing! Clean start, right?'],
+    hose: ['Wheee! Warm!', 'Ha! This is like summer rain!'],
+    admit: ['Yes! Best day ever!', 'Hooray! Thank you, thank you!'],
+    deny: ['Oh... well. Tomorrow is another day, I suppose.', 'Aw. That is a shame.'],
+    chatter: ['Nice tiles!', 'I bet you have heard all kinds of stories in here.', 'La la la...'],
+  },
+  suspicious: {
+    greet: ['What is this for? Who sees this card?', 'Here. Do not lose it.', 'What do you want with me?'],
+    whereGo: ['And what happens in there?', 'Why? What is in there?', 'I am watching you.'],
+    strip: ['What are you going to do with my clothes?', 'Why do you need everything?', 'I want them back. All of it.'],
+    hose: ['What is in that water?', 'That had better be just water.'],
+    admit: ['...Fine. Thank you. I suppose.', 'Hm. That was easier than I thought.'],
+    deny: ['I knew it. I knew this was a trap.', 'Of course. You never meant to let me in.'],
+    tank: ['A tank? What are you putting in me?', 'No. I do not trust those things.'],
+    chatter: ['What are the cameras for?', 'Who else comes through here?', 'Why is that door locked?'],
+  },
+  polite: {
+    greet: ['Good day, officer. My papers, if you please.', 'Thank you for seeing me.', 'Pardon the dust. It has been a long road.'],
+    whereGo: ['Thank you. I will go right away.', 'Of course. Thank you.', 'Certainly.'],
+    strip: ['Of course. I apologise in advance for the state of things.', 'I understand. Please let me know if I do anything wrong.', 'Pardon me. One moment.'],
+    hose: ['Thank you. That is very kind.', 'Oh - pardon me. Warm. Thank you.'],
+    dressed: ['Thank you kindly.', 'Much obliged.'],
+    admit: ['Thank you, officer. You have been most courteous.', 'I am grateful. Truly.'],
+    deny: ['I see. May I ask why?', 'I... understand. Thank you for your time.'],
+    chatter: ['Thank you for your patience.', 'I hope I am not keeping you.'],
+  },
+};
+// extra reasons people give for coming, by personality
+export const TRAIT_PURPOSES = {
+  friendly: ['My sister is inside. She wrote that there is room for me.', 'I want to work in the gardens. I am good with plants.'],
+  nervous: ['Something is out there. Following the caravans. I had to get away.', 'They said the Haven is the only safe place left. Is that true?'],
+  proud: ['I was an engineer at Fort Kettle. The Haven needs people like me.', 'I was told my skills would be in demand.'],
+  grumpy: ['Because everywhere else is worse. Obviously.', 'My roof fell in. Happy?'],
+  chatty: ['Well, it is a long story. It starts with a goat.', 'Everybody at the market said I should come, so here I am!'],
+  weary: ['I just want to sleep somewhere I do not have to keep watch.', 'I have been walking for two weeks. I cannot go any further.'],
+  stoic: ['Work.', 'Shelter.'],
+  cheerful: ['New start! Everyone deserves one, right?', 'I heard there is music inside. Real music.'],
+  suspicious: ['Why do you need to know?', 'Same as everyone. Safety. Supposedly.'],
+  polite: ['I hope to offer my services as a tutor, if there is need.', 'I have family inside, and I would very much like to see them.'],
+  calm: ['To live somewhere stable. That is all.', 'My settlement disbanded. This seemed the sensible choice.'],
+  shy: ['I... I just want somewhere safe.', 'My friend is inside. She said it is nice.'],
+};

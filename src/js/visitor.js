@@ -2,13 +2,13 @@
 import * as THREE from 'three';
 import { RNG, clamp } from './util.js';
 import { SKIN_TONES, HAIR_NATURAL, HAIR_OLD, HAIR_DYED, EYE_COLORS, SCLERA, DISCOLOR_COLORS, clothColor } from './palettes.js';
-import { FIRST_F, FIRST_M, LAST, ORIGINS, OCCUPATIONS, PURPOSES, MOTIVES_HARMLESS, MOTIVES_DANGEROUS } from './data.js';
+import { FIRST_F, FIRST_M, LAST, ORIGINS, OCCUPATIONS, PURPOSES, TRAIT_PURPOSES, MOTIVES_HARMLESS, MOTIVES_DANGEROUS } from './data.js';
 import { WEAPONS, SUBSTANCES, BENIGN, OBJECTS } from './objects.js';
 import { chooseUnderwear, composeUnderwear } from './vrm/underwear.js';
 import { Character } from './vrm/character.js';
 import { removableItems } from './vrm/modelConfig.js';
 import * as FX from './vrm/fx.js';
-import { PERSONALITIES } from './creator.js';
+import { PERSONALITIES, PERSONALITY_WEIGHTS } from './personality.js';
 
 export const CURRENT_YEAR = 2058;
 
@@ -121,7 +121,11 @@ export function generateVisitor(seed, models, opts = {}) {
     first, last, dob, sex, heightCm: heightCm + rng.int(-2, 2), eyeName: look.eyeName, origin, idNo, issued,
     seal: 'valid', portrait: { modelId: M.entry.id, look: { ...look, sclera: SCLERA.normal } },
   };
-  const answers = { name: `${first} ${last}`, dob, origin, purpose: rng.pick(PURPOSES) };
+  const personality = pm?.personality && PERSONALITIES[pm.personality] ? pm.personality : new RNG((seed ^ 0x9e75) >>> 0).weighted(PERSONALITY_WEIGHTS);
+  // reasons for coming: sometimes one in their own voice
+  const pr = new RNG((seed ^ 0x7a2) >>> 0);
+  const purpose = TRAIT_PURPOSES[personality] && pr.chance(0.4) ? pr.pick(TRAIT_PURPOSES[personality]) : rng.pick(PURPOSES);
+  const answers = { name: `${first} ${last}`, dob, origin, purpose };
   const details = {};
 
   if (problems.has('invalidPortrait')) {
@@ -238,6 +242,8 @@ export function generateVisitor(seed, models, opts = {}) {
     id: 'v' + seed.toString(36), seed, modelId: M.entry.id, sex, age: cfg.age, scale, heightCm, look, underwear,
     identity, card, answers, details, problems: [...problems], pockets, clothing, body,
     interrogation: idLie.length ? { dangerous, motive } : null,
+    // everyone has a personality; premade characters keep the one they were given
+    personality,
     premade: pm ? { id: pm.id, personality: pm.personality, voice: pm.voice, hidden: pm.hidden || [], say: pm.say || null } : null,
     cureDays, nervous: idLie.length || problems.has('weapon') || problems.has('substance') || (infected && rng.chance(0.6)) ? rng.float(0.3, 0.9) : rng.float(0, 0.2),
   };
@@ -419,9 +425,12 @@ export async function buildVisitorCharacter(spec, modelsById, { lowRes = false, 
   await paintClothing(ch, spec, { washed: !!spec.cured });
   if (spec.cured) await cureCharacter(ch, spec);
   ch.spec = spec;
-  const PT = spec.premade && PERSONALITIES[spec.premade.personality];
+  const PT = PERSONALITIES[spec.personality || spec.premade?.personality];
   ch.animator.setPersonality(new RNG((spec.seed ^ 0xa11) >>> 0), Math.max(spec.nervous || 0, PT?.nervous || 0));
-  if (PT) { ch.animator.personality.styles = PT.styles.slice(); ch.animator.personality.gesture = PT.gesture; ch.animator.armStyle = PT.styles[0]; }
+  if (PT) {
+    Object.assign(ch.animator.personality, { styles: PT.styles.slice(), gesture: PT.gesture, idle: PT.idle || {}, pace: PT.pace || 1, kind: spec.personality || spec.premade?.personality });
+    ch.animator.armStyle = PT.styles[0];
+  }
   ch.animator.vrmScaleHint = spec.scale || 1;
   return ch;
 }

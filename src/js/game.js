@@ -14,11 +14,11 @@ import { patchMaterial, GLOBAL_UNIFORMS } from './vrm/materials.js';
 import { OBJECTS, buildObject } from './objects.js';
 import { ObjectViewer } from './objectViewer.js';
 import { openRulebook } from './rulebook.js';
-import { REACT, GREETINGS, HANDOVER, NAME_HESITATE, NO_CONTRABAND, NO_CONTRABAND_LIE, NO_BITE, NO_BITE_LIE, INTERRO_Q, INTERRO_ANSWERS, OVERHOSE } from './data.js';
+import { REACT, GREETINGS, HANDOVER, NAME_HESITATE, NO_CONTRABAND, NO_CONTRABAND_LIE, NO_BITE, NO_BITE_LIE, INTERRO_Q, INTERRO_ANSWERS, OVERHOSE, TRAIT_LINES, IDLE_CHATTER } from './data.js';
 import { spokenDate } from './pron.js';
 import { drawCardFront as drawFront, drawCardUV as drawUV } from './idcard.js';
 import { storeSet } from './platform.js';
-import { PERSONALITIES } from './creator.js';
+import { PERSONALITIES, personalityOf } from './personality.js';
 import { CATEGORY_LABEL } from './vrm/modelConfig.js';
 import { Proxies } from './proxies.js';
 
@@ -298,7 +298,10 @@ export class Game {
   say(ch, text, who, template = null) {
     if (!text) return 0;
     const female = ch?.spec ? ch.spec.sex !== 'male' : true;
-    if (ch && !ch.voice && ch.spec) ch.voice = { ...makeVoiceProfile(ch.spec.seed, ch.spec.sex, ch.spec.age), ...(ch.spec.premade?.voice || {}) };
+    if (ch && !ch.voice && ch.spec) {
+      const P = personalityOf(ch.spec), v = makeVoiceProfile(ch.spec.seed, ch.spec.sex, ch.spec.age);
+      ch.voice = { ...v, rate: v.rate * (P.rate || 1), pitch: v.pitch * (P.pitch || 1), ...(ch.spec.premade?.voice || {}) };
+    }
     // voices behind glass come through the intercom; in-room voices are panned
     const behindGlass = ch && (this.run?.ch === ch && ['arriving', 'booth'].includes(this.run.phase) || this.interro?.run.ch === ch);
     let pan = 0;
@@ -335,7 +338,8 @@ export class Game {
   react(kind, emotion = null, w = 0.8, run = this.run) {
     const r = run;
     if (!r?.ch) return;
-    const line = this.pickLine(REACT[kind], r);
+    const trait = { admit: 'admit', admire: null, deny: 'deny', tank: 'tank', dressed: 'dressed', hoseStart: 'hose', hoseExpect: 'hose', interro: null }[kind];
+    const line = this.pickLine(REACT[kind], r, trait);
     if (line) this.say(r.ch, line);
     if (emotion) r.ch.face.flash(emotion, w, 2.2);
   }
@@ -344,9 +348,12 @@ export class Game {
   speakerName(ch) { return ch?.knownName || 'Visitor'; }
 
   // pools are arrays, or { neutral, friendly, hostile } chosen by the visitor's favor
-  pickLine(pool, run) {
-    if (!pool) return null;
+  // trait: a TRAIT_LINES key; the visitor's personality has its own lines for it most of the time
+  pickLine(pool, run, trait = null) {
     const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    const own = trait && TRAIT_LINES[run?.spec?.personality]?.[trait];
+    if (own?.length && (!pool || Math.random() < 0.7)) return pick(own);
+    if (!pool) return null;
     if (Array.isArray(pool)) return pick(pool);
     const f = run?.favor ?? 0;
     return pick(f > 35 && pool.friendly ? pool.friendly : f < -35 && pool.hostile ? pool.hostile : pool.neutral);
@@ -385,9 +392,9 @@ export class Game {
       spec, phase: 'arriving', idStamp: null, cardViewed: false, asked: new Set(), searched: new Set(), found: [],
       fate: {}, washer: [], clothesReturned: false, dispo: null, events: [], hosed: false, hoseTime: 0, faceHits: 0,
       armsUp: false, turned: false, uvUsedOnCard: false,
-      favor: Math.round(new RNG((spec.seed ^ 0xfa) >>> 0).float(-12, 15) + (PERSONALITIES[spec.premade?.personality]?.favor || 0)), questions: 0,
+      favor: Math.round(new RNG((spec.seed ^ 0xfa) >>> 0).float(-12, 15) + personalityOf(spec).favor), questions: 0,
       // some visitors know they'll be stripped and washed; the rest find out here
-      expects: new RNG((spec.seed ^ 0xe8) >>> 0).chance(['calm', 'friendly', 'proud'].includes(spec.premade?.personality) ? 0.6 : spec.premade?.personality === 'shy' ? 0.15 : 0.35),
+      expects: new RNG((spec.seed ^ 0xe8) >>> 0).chance(personalityOf(spec).expects ?? 0.35),
     };
     try {
       const ready = await this.takePrepared(spec);
@@ -410,7 +417,7 @@ export class Game {
       this.world.doors.outer.set(0);
       ch.root.rotation.y = 0;
       ch.animator.lookWeight = 0.7;
-      this.say(ch, GREETINGS[Math.floor(Math.random() * GREETINGS.length)]);
+      this.say(ch, this.pickLine(GREETINGS, run, 'greet'));
       await sleep(1400);
       ch.animator.setPose('handOver');
       ch.animator.reach = { right: new THREE.Vector3(0.04, 1.06, -0.18) };
@@ -566,7 +573,7 @@ export class Game {
   }
 
   walkTo(ch, target, speed = WALK) {
-    if (ch.spec) ch.animator.clipName = ch.spec.sex === 'male' ? 'male' : 'female';
+    if (ch.spec) { ch.animator.clipName = ch.spec.sex === 'male' ? 'male' : 'female'; speed *= ch.animator.personality.pace || 1; }
     if (!ch.animator.onStep) ch.animator.onStep = () => audio.step();
     return new Promise((resolve) => { ch.walk = { target: target.clone(), speed, resolve }; ch.animator.walking = true; ch.animator.walkSpeed = speed; });
   }
@@ -726,7 +733,7 @@ export class Game {
     if (!run || run.phase !== 'booth') return;
     if (!run.idStamp) { this.ui.toast('Stamp the ID card first (APPROVED or FLAG).', 'warn'); audio.error(); return; }
     audio.button();
-    { const pool = run.expects ? REACT.whereGoExpect : REACT.whereGo; this.say(run.ch, pool[Math.floor(Math.random() * pool.length)]); }
+    this.say(run.ch, this.pickLine(run.expects ? REACT.whereGoExpect : REACT.whereGo, run, 'whereGo'));
     run.cardMesh.removeFromParent();
     run.phase = 'toDecon';
     run.ch.knownName = `${run.spec.card.first} ${run.spec.card.last}`;
@@ -980,12 +987,15 @@ export class Game {
     const allOff = this.removableItems().every((o) => o.removed);
     const first = !run.stripped; run.stripped = true;
     // visitors who expected this are calmer, though some still find the top/bottom awkward
-    const shy = embarrassing && (!run.expects || Math.random() < (female ? 0.35 : 0.15));
+    const P = personalityOf(run.spec);
+    const shy = embarrassing && Math.random() < Math.min(1, (run.expects ? (female ? 0.35 : 0.15) : 1) * P.shy);
     let pool = allOff && shy ? REACT.remove.last : REACT.remove[key] || REACT.remove.accessory;
     if (run.expects && !shy) pool = first ? REACT.stripExpect : REACT.removeExpect;
     else if (first && !embarrassing) pool = REACT.stripSurprise;
     const pick = (p) => p[Math.floor(Math.random() * p.length)];
-    if (first && !run.expects && embarrassing) this.say(ch, pick(REACT.stripSurprise) + ' ' + pick(pool));
+    const ownStrip = TRAIT_LINES[run.spec.personality]?.strip;
+    if (first && ownStrip && Math.random() < 0.75) this.say(ch, pick(ownStrip));
+    else if (first && !run.expects && embarrassing) this.say(ch, pick(REACT.stripSurprise) + ' ' + pick(pool));
     // don't talk over every single sock; plain items only sometimes get a comment
     else if (shy || first || Math.random() < (run.expects ? 0.35 : 0.6)) this.say(ch, pick(pool));
     if (first && !run.expects) { ch.face.flash('surprised', 0.8, 1.6); an.play('recoil'); }
@@ -998,7 +1008,7 @@ export class Game {
       an.lookWeight = 0.15;
       clearTimeout(run.shyTimer);
       run.shyTimer = setTimeout(() => { if (run.ch) { an.lookWeight = 0.7; if (!run.armsUp) an.armStyle = an.personality.styles[0]; } }, 6000);
-      this.favor(run, (female ? -7 : -4) * (run.expects ? 0.5 : 1));
+      this.favor(run, (female ? -7 : -4) * (run.expects ? 0.5 : 1) * P.shy);
     } else {
       ch.face.flash('relaxed', 0.3, 1.2);
       this.favor(run, -1);
@@ -1989,6 +1999,18 @@ export class Game {
       else if (lit === 0) run._flinched = false;
     }
     this.updateXray();
+    // idle chatter: talkative visitors fill silences (only when the officer is close enough to hear)
+    if (run?.ch && ['booth', 'decon', 'inspect', 'released'].includes(run.phase) && !run.washing) {
+      const P = personalityOf(run.spec);
+      run.quietT = (run.quietT || 0) + dt;
+      if (run.ch.face.time < run.ch.face.talkUntil || this.ui.modalOpen) run.quietT = 0;
+      const near = this.player.pos.distanceTo(run.ch.root.position) < 6;
+      if (near && run.quietT > 14 && Math.random() < dt * (P.chatter || 0.2) * 0.1) {
+        run.quietT = 0;
+        const l = this.pickLine(IDLE_CHATTER, run, 'chatter');
+        if (l && !/^\.+$/.test(l)) this.say(run.ch, l);
+      }
+    }
     // hover + prompt
     this._hoverAcc = (this._hoverAcc || 0) + dt;
     if (this._hoverAcc > 0.08) {
