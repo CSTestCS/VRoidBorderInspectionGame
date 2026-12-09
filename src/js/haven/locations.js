@@ -382,7 +382,9 @@ function buildGardens(P) {
   P.box(44, 3.2, 0.5, brick, 0, 1.6, -17, { collide: true }); P.box(0.5, 3.2, 34, brick, -21, 1.6, 0, { collide: true }); P.box(0.5, 3.2, 34, brick, 21, 1.6, 0, { collide: true });
   for (const [x, z, w, d] of [[0, -16.2, 41, 1], [-20.2, 0, 1, 31], [20.2, 0, 1, 31]]) P.box(w, 1.6, d, hedge, x, 0.8, z);
   const wallMat = P.mat('wall', 'concrete', [12, 3], { color: 0x8d8a84 });
-  P.box(120, 24, 3, wallMat, 0, 12, -34, { cast: false });
+  // the town wall beyond the hedge: lower, with battlements, so it reads as the Wall Walk and not a blank slab
+  P.box(120, 9, 3, wallMat, 0, 4.5, -34, { cast: false });
+  for (let x = -58; x <= 58; x += 2.4) P.box(1.3, 1.1, 3, wallMat, x, 9.55, -34, { cast: false });
   // the way back: an arch in the south wall, with rooftops of the square behind it
   P.box(18.5, 3.2, 0.5, brick, -11.75, 1.6, 17, { collide: true }); P.box(18.5, 3.2, 0.5, brick, 11.75, 1.6, 17, { collide: true });
   P.box(5, 1, 0.6, brick, 0, 3.7, 17);
