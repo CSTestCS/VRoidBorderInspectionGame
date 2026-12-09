@@ -167,7 +167,8 @@ export class Haven {
     const metDay = r.firstMetDay ?? (r.met ? r.lastMet : null);
     if (metDay != null && this.dayKey > metDay) spec2 = { ...spec2, ...dailyUnderwear(r.spec, this.dayKey) };
     r.todayFeel = spec2.uwFeel;
-    const ch = await buildVisitorCharacter(spec2, this.game.modelsById, { lowRes: true });
+    // residents' clothes have been laundered (or are new from the tailor): never the state they arrived in
+    const ch = await buildVisitorCharacter(spec2, this.game.modelsById, { lowRes: true, cleanClothes: true });
     const bathing = this.place?.bath && !spot.bed;
     for (const it of ch.items.values()) if (!['underwear', 'fixed'].includes(it.category)) ch.setItemVisible(it.id, !bathing && r.wearing.includes(it.id));
     for (const e of ch.bodyExtras || []) e.obj.visible = false;
@@ -832,7 +833,8 @@ export class Haven {
     for (const id of missing) orig[id] = ch.itemFabric(id);
     const say = (text) => { line.textContent = `${ch.knownName}: "${text}"`; g.say(ch, text); };
     // cur: the missing garment being replaced; shown: what is on them now (cur itself, or a borrowed garment)
-    let cur = null, shown = null, borrowed = null, fabric = null, color = null, react = 0, fitting = false;
+    // alt: another garment from their own model's wardrobe made in its place
+    let cur = null, shown = null, borrowed = null, alt = null, fabric = null, color = null, react = 0, fitting = false;
     const line = el('div', { class: 'dialog-log', style: { minHeight: '44px' } });
     const body = el('div');
     const credits = el('div', { class: 'muted' });
@@ -842,10 +844,11 @@ export class Haven {
     const takeOff = () => {
       if (!shown) return;
       if (borrowed) ch.ungraftItem(shown);
-      else { ch.setItemFabric(shown, orig[shown]); ch.setItemColor(shown, null); ch.setItemVisible(shown, false); }
+      else { ch.setItemFabric(shown, orig[shown]); ch.setItemColor(shown, null); ch.setItemVisible(shown, r.wearing.includes(shown) && shown !== cur); }
       shown = null;
     };
-    const categoryOf = () => ch.items.get(cur).category;
+    // the kind of garment on show (any kind can replace what was lost)
+    const categoryOf = () => ch.items.get(shown)?.category || ch.items.get(cur).category;
     const tryOn = (comment = true) => {
       if (!shown) return;
       ch.setItemVisible(shown, true);
@@ -872,12 +875,19 @@ export class Haven {
       try { it = await applyGraft(ch, { id: graftId(b.src, b.item), src: b.src, item: b.item }, g.modelsById); } catch (e) { console.warn(e); }
       fitting = false;
       if (!it) { this.ui.toast('The tailor could not make that one fit.', 'warn'); borrowed = null; select(cur, false); return; }
-      borrowed = b; shown = it.id; orig[shown] = ch.itemFabric(shown); fabric = orig[shown]; color = null;
+      borrowed = b; alt = null; shown = it.id; orig[shown] = ch.itemFabric(shown); fabric = orig[shown]; color = null;
       if (!r.names[shown]) r.names[shown] = it.name;
       tryOn();
       render();
     };
-    const own = () => { if (fitting) return; takeOff(); borrowed = null; shown = cur; fabric = orig[cur]; color = null; tryOn(); render(); };
+    const own = () => { if (fitting) return; takeOff(); borrowed = null; alt = null; shown = cur; fabric = orig[cur]; color = null; tryOn(); render(); };
+    // another of their own model's garments, of any kind, made new
+    const ownAlt = (id) => {
+      if (fitting) return;
+      takeOff(); borrowed = null; alt = id; shown = id;
+      if (!(id in orig)) orig[id] = ch.itemFabric(id);
+      fabric = orig[id]; color = null; tryOn(); render();
+    };
     const judgeFit = (b, v) => {
       g.fitApprovals[approvalKey(b)] = v;
       if (v === 'bad') { this.ui.toast(`Noted: ${b.name} doesn't fit ${modelName(r.spec.modelId)} bodies. It won't be offered again.`); own(); return; }
@@ -892,21 +902,24 @@ export class Haven {
       const verdict = borrowed ? g.fitApprovals[approvalKey(borrowed)] : 'good';
       credits.innerHTML = `Your credits: <b class="${g.credits >= price ? 'ok' : 'bad'}">${g.credits}</b>`;
       const kids = [];
-      // which garment: their own, remade, or one from another model's wardrobe
-      if (cross) {
+      // which garment: their own, remade; anything else from their own wardrobe; or (with
+      // cross-model clothing on) anything from another model's wardrobe. Any kind of garment will do.
+      {
+        const mine = [...ch.items.values()].filter((x) => x.id !== cur && !['underwear', 'fixed'].includes(x.category) && !x.id.startsWith('x_') && !r.wearing.includes(x.id));
         const opts = [];
-        for (const M of models) for (const [iid, ic] of Object.entries(M.cfg.items || {})) {
-          if (ic.category !== cat) continue;
+        if (cross) for (const M of models) for (const [iid, ic] of Object.entries(M.cfg.items || {})) {
+          if (['underwear', 'fixed'].includes(ic.category)) continue;
           const b = { src: M.entry.id, item: iid, name: ic.name };
           const v = g.fitApprovals[approvalKey(b)];
           if (v === 'bad') continue;
-          opts.push({ b, label: `${ic.name} · ${modelName(M.entry.id)}${v === 'good' ? ' ✓' : ''}` });
+          opts.push({ b, label: `${ic.name} (${ic.category}) · ${modelName(M.entry.id)}${v === 'good' ? ' ✓' : ''}` });
         }
-        const sel = el('select', { onchange: (e) => { const v = e.target.value; if (v === 'own') own(); else borrow(opts[Number(v)].b); } },
-          el('option', { value: 'own', selected: !borrowed }, `Their own ${ch.items.get(cur).name} (remade)`),
-          ...opts.map((o, i) => el('option', { value: String(i), selected: borrowed && borrowed.src === o.b.src && borrowed.item === o.b.item }, o.label)));
+        const sel = el('select', { onchange: (e) => { const v = e.target.value; if (v === 'own') own(); else if (v.startsWith('m:')) ownAlt(v.slice(2)); else borrow(opts[Number(v)].b); } },
+          el('option', { value: 'own', selected: !borrowed && !alt }, `Their own ${ch.items.get(cur).name} (remade)`),
+          mine.length ? el('optgroup', { label: 'Their own wardrobe' }, ...mine.map((x) => el('option', { value: 'm:' + x.id, selected: alt === x.id }, `${r.names?.[x.id] || x.name} (${x.category})`))) : null,
+          opts.length ? el('optgroup', { label: 'Other wardrobes' }, ...opts.map((o, i) => el('option', { value: String(i), selected: borrowed && borrowed.src === o.b.src && borrowed.item === o.b.item }, o.label))) : null);
         kids.push(el('div', { class: 'muted' }, 'Garment'), sel);
-        if (!opts.length) kids.push(el('div', { class: 'muted' }, `No other wardrobe has any ${cat} that hasn't been ruled out.`));
+        if (!cross) kids.push(el('div', { class: 'muted', style: { fontSize: '12px' } }, 'Turn on cross-model clothing in Settings to also pick from other models\' wardrobes.'));
         if (borrowed) {
           kids.push(el('div', { style: { margin: '6px 0' } },
             verdict === 'good' ? el('span', { class: 'ok' }, '✓ You approved this fit.')
@@ -931,6 +944,7 @@ export class Haven {
       if (fitting) return;
       takeOff();
       borrowed = null;
+      borrowed = null; alt = null;
       cur = id; shown = id; fabric = orig[id]; color = null;
       tryOn(comment); renderTabs(); render();
     };
@@ -939,8 +953,11 @@ export class Haven {
     const buy = (price) => {
       const j = judge(r, taste, categoryOf(), fabric, orig[shown], color);
       g.credits -= price;
-      r.burned = (r.burned || []).filter((x) => x !== cur);
-      r.lost = (r.lost || []).filter((x) => x !== cur);
+      // the garment bought takes the place of the one being replaced; if it is one of their
+      // own lost garments, that one is what got replaced, and the other is still to get
+      const gone = alt && missingItems(r).includes(alt) ? alt : cur;
+      r.burned = (r.burned || []).filter((x) => x !== gone);
+      r.lost = (r.lost || []).filter((x) => x !== gone);
       if (!r.wearing.includes(shown)) r.wearing.push(shown);
       const colorMap = color ? { [ch.itemSlots(shown)[0]]: color } : null;
       const newFabric = fabric !== orig[shown] ? fabric : null;
@@ -956,7 +973,7 @@ export class Haven {
         if (!pool.some((x) => JSON.stringify(x) === JSON.stringify(entry))) pool.push(entry);
       }
       const name = r.names?.[shown] || 'clothes';
-      cur = null; shown = null; borrowed = null; // bought: it stays on
+      cur = null; shown = null; borrowed = null; alt = null; // bought: it stays on
       clearTimeout(react);
       say(pickL((j.score >= 0 ? THANKS : GRUDGING)[taste.tone]));
       ch.face.flash(j.score >= 0 ? 'happy' : 'sad', 0.7, 3);

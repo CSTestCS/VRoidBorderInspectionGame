@@ -471,7 +471,8 @@ function areaSampler(surf, tris) {
   };
 }
 
-export async function paintClothing(ch, spec, { washed = false } = {}) {
+export async function paintClothing(ch, spec, { washed = false, clean = false } = {}) {
+  if (clean) return; // fresh or long since laundered: no wear, dirt or contamination
   const tick = slicer();
   const rng = new RNG((spec.seed ^ 0xc10) >>> 0);
   for (const it of ch.items.values()) {
@@ -501,7 +502,7 @@ export async function paintClothing(ch, spec, { washed = false } = {}) {
   for (const s of ch.clothSurf.values()) s.flush();
 }
 
-export async function buildVisitorCharacter(spec, modelsById, { lowRes = false, fx = true } = {}) {
+export async function buildVisitorCharacter(spec, modelsById, { lowRes = false, fx = true, cleanClothes = false } = {}) {
   const M = modelsById[spec.modelId];
   const uwCanvas = await composeUnderwear(spec.underwear, lowRes ? 1024 : 2048);
   const uwTex = new THREE.CanvasTexture(uwCanvas);
@@ -510,7 +511,7 @@ export async function buildVisitorCharacter(spec, modelsById, { lowRes = false, 
   const ch = await Character.create(M.entry, M.cfg, spec.look, { uwTexture: uwTex, lowRes, fx, hiddenItems: hidden.length ? hidden : undefined });
   if (spec.look.grafts?.length) await applyGrafts(ch, spec.look.grafts, modelsById);
   await paintBody(ch, spec);
-  await paintClothing(ch, spec, { washed: !!spec.cured });
+  await paintClothing(ch, spec, { washed: !!spec.cured, clean: cleanClothes });
   if (spec.cured) await cureCharacter(ch, spec);
   attachBodyExtras(ch, spec);
   ch.spec = spec;
