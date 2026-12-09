@@ -194,9 +194,10 @@ export class Character {
     this.vrm.update(0);
   }
 
-  _splitCloth(part, baseMat, mc, boneNames) {
+  // override: { groups, itemCfg } for a grafted garment (fitted from another model; not in this model's config)
+  _splitCloth(part, baseMat, mc, boneNames, override = null) {
     const mesh = part.mesh;
-    const pieces = this.analysis.pieces.filter((p) => p.matKey === part.key);
+    const pieces = override ? [] : this.analysis.pieces.filter((p) => p.matKey === part.key);
     const surf = new Surface(mesh, boneNames);
     const q = this.opts.lowRes ? 0.5 : 1;
     surf.addLayer('ov', Math.round(512 * q), true);
@@ -218,6 +219,7 @@ export class Character {
       g.pieceIds.push(p.id);
       if (pc.visible === false) g.visible = false;
     }
+    if (override) for (const g of override.groups) groups.set(g.itemId + '|' + g.slot, g);
     const src = mesh.geometry;
     const index = src.index.array;
     for (const g of groups.values()) {
@@ -254,7 +256,7 @@ export class Character {
       mesh.parent.add(sm);
       this.ownedMaterials.push(mat);
       this.ownedGeometries.push(geom);
-      const itemCfg = this.cfg.items[g.itemId] || { name: 'Item', category: 'fixed' };
+      const itemCfg = override?.itemCfg || this.cfg.items[g.itemId] || { name: 'Item', category: 'fixed' };
       if (!this.items.has(g.itemId)) {
         this.items.set(g.itemId, { id: g.itemId, name: itemCfg.name, category: itemCfg.category, pockets: itemCfg.pockets, meshes: [], tris: new Map(), removed: false, anchor: ANCHORS[itemCfg.category] || 'chest' });
       }
@@ -303,8 +305,55 @@ export class Character {
       case 'hair': return L.hair || [0.3, 0.2, 0.1];
       case 'eye': return L.eye || [0.4, 0.3, 0.2];
       case 'fixed': { const c = mat?.userData?.baseColor; return c ? [c.r, c.g, c.b].map((v) => Math.pow(v, 1 / 2.2)) : [1, 1, 1]; }
-      default: return (L.slots && L.slots[slot]) || [0.6, 0.6, 0.6];
+      default: return (L.slots && (L.slots[slot] || Object.values(L.slots)[0])) || [0.6, 0.6, 0.6]; // a borrowed garment may use a slot this body has no colour for
     }
+  }
+
+  // Wear a garment fitted from another model (see fitter.js). fitted: fitOutfit(...).meshes for one item.
+  // It becomes an ordinary item: paintable, washable, removable, burnable.
+  graftItem(id, itemCfg, fitted, srcCh, { fabric = null } = {}) {
+    const boneNames = (() => {
+      const humanOf = new Map();
+      for (const name of Object.keys(this.vrm.humanoid.humanBones)) { const node = this.vrm.humanoid.getRawBoneNode(name); if (node) humanOf.set(node, name); }
+      return (mesh) => mesh.skeleton.bones.map((b) => { let n = b; while (n && !humanOf.has(n)) n = n.parent; return n ? humanOf.get(n) : null; });
+    })();
+    const parent = this.surfBody.mesh.parent;
+    fitted.forEach((fm, k) => {
+      const key = `graft:${id}:${k}`;
+      const base = (srcCh.materialsByKey[fm.userData.srcMatKey]?.mat || fm.fitMaterial).clone();
+      base.userData = { ...base.userData };
+      delete base.userData.hv;
+      this.ownedMaterials.push(base);
+      this.ownedGeometries.push(fm.geometry);
+      fm.material = base;
+      fm.name = key;
+      parent.add(fm);
+      this.materialsByKey[key] = { mat: base, mesh: fm, role: 'cloth', part: { key, mesh: fm }, graft: true };
+      const tris = [...Array(fm.geometry.index.count / 3).keys()];
+      const slot = fm.userData.slot || 'A';
+      const fab = fabric && slot !== 'fixed' ? fabric : fm.userData.fabric || defaultFabric(itemCfg.category);
+      this._splitCloth({ key, mesh: fm }, base, { visible: true }, boneNames(fm), {
+        itemCfg, groups: [{ itemId: id, slot, fabric: fab, tris, pieceIds: [], visible: true }],
+      });
+    });
+    const it = this.items.get(id);
+    if (it) it.graft = true;
+    this.applyColors(this.look);
+    return it;
+  }
+
+  // take a grafted garment off for good (a tailor's try-on that wasn't bought)
+  ungraftItem(id) {
+    const it = this.items.get(id);
+    if (!it?.graft) return;
+    for (const m of it.meshes) {
+      m.removeFromParent();
+      const key = m.userData.matKey, info = this.materialsByKey[key];
+      if (info) { info.mesh.removeFromParent(); info.mesh.geometry.dispose(); info.mat.dispose(); delete this.materialsByKey[key]; }
+      m.geometry.dispose(); m.material.dispose();
+      this.clothSurf.get(key)?.dispose(); this.clothSurf.delete(key);
+    }
+    this.items.delete(id);
   }
 
   // restyle one garment at runtime (market try-ons): another fabric, another colour (null = its usual colour)

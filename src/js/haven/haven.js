@@ -6,6 +6,7 @@ import { RNG, el, clamp, sleep } from '../util.js';
 import { keys as KB, K } from '../keys.js';
 import { audio } from '../audio.js';
 import { buildVisitorCharacter } from '../visitor.js';
+import { applyGraft, graftId } from '../vrm/grafts.js';
 import { Sky, TIMES, TIME_LABEL, WEATHERS, WEATHER_LABEL } from './sky.js';
 import { LOCATIONS, buildLocation } from './locations.js';
 import { scheduleResidents } from './residents.js';
@@ -122,7 +123,8 @@ export class Haven {
     const spec = Object.keys(cu).length ? { ...r.spec, look: { ...r.spec.look,
       itemFabric: { ...(r.spec.look.itemFabric || {}), ...Object.fromEntries(Object.entries(cu).filter(([, v]) => v.fabric).map(([k, v]) => [k, v.fabric])) },
       itemColor: { ...(r.spec.look.itemColor || {}), ...Object.fromEntries(Object.entries(cu).filter(([, v]) => v.color).map(([k, v]) => [k, v.color])) } } } : r.spec;
-    const ch = await buildVisitorCharacter(spec, this.game.modelsById, { lowRes: true });
+    const spec2 = r.grafts?.length ? { ...spec, look: { ...spec.look, grafts: [...(spec.look.grafts || []), ...r.grafts] } } : spec;
+    const ch = await buildVisitorCharacter(spec2, this.game.modelsById, { lowRes: true });
     for (const it of ch.items.values()) if (!['underwear', 'fixed'].includes(it.category)) ch.setItemVisible(it.id, r.wearing.includes(it.id));
     for (const e of ch.bodyExtras || []) e.obj.visible = false;
     ch.knownName = `${r.spec.card.first} ${r.spec.card.last}`;
@@ -365,77 +367,144 @@ export class Haven {
     ch.turnTarget = ch.root.rotation.y;
     this.player.teleport(T.view, lookYaw(T.view, T.fit) - 0.22, -0.12);
     const taste = tasteOf(r);
-    const orig = Object.fromEntries(missing.map((id) => [id, ch.itemFabric(id)]));
+    const cross = !!this.app.settings.crossFit;
+    const models = g.models.filter((M) => M.entry.id !== r.spec.modelId);
+    const modelName = (id) => { const M = g.modelsById[id]; return M ? M.cfg.name || M.entry.name : id; };
+    const orig = {}; // fabric each shown garment was made in
+    for (const id of missing) orig[id] = ch.itemFabric(id);
     const say = (text) => { line.textContent = `${ch.knownName}: "${text}"`; g.say(ch, text); };
-    let cur = null, fabric = null, color = null, react = 0;
+    // cur: the missing garment being replaced; shown: what is on them now (cur itself, or a borrowed garment)
+    let cur = null, shown = null, borrowed = null, fabric = null, color = null, react = 0, fitting = false;
     const line = el('div', { class: 'dialog-log', style: { minHeight: '44px' } });
     const body = el('div');
     const credits = el('div', { class: 'muted' });
     const tabs = el('div', { class: 'row', style: { flexWrap: 'wrap' } });
-    const content = el('div', { style: { width: '360px' } }, line, tabs, body, credits);
-    const restore = (id) => { ch.setItemFabric(id, orig[id]); ch.setItemColor(id, null); ch.setItemVisible(id, false); };
-    const tryOn = (react_ = true) => {
-      ch.setItemVisible(cur, true);
-      ch.setItemFabric(cur, fabric);
-      ch.setItemColor(cur, color ? { [ch.itemSlots(cur)[0]]: color } : null);
+    const content = el('div', { style: { width: '380px' } }, line, tabs, body, credits);
+    const approvalKey = (b) => `${b.src}:${b.item}>${r.spec.modelId}`;
+    const takeOff = () => {
+      if (!shown) return;
+      if (borrowed) ch.ungraftItem(shown);
+      else { ch.setItemFabric(shown, orig[shown]); ch.setItemColor(shown, null); ch.setItemVisible(shown, false); }
+      shown = null;
+    };
+    const categoryOf = () => ch.items.get(cur).category;
+    const tryOn = (comment = true) => {
+      if (!shown) return;
+      ch.setItemVisible(shown, true);
+      ch.setItemFabric(shown, fabric);
+      ch.setItemColor(shown, color ? { [ch.itemSlots(shown)[0]]: color } : null);
       clearTimeout(react);
-      if (!react_) return; // just laid out on the counter: no comment yet
+      if (!comment) return; // just laid out on the counter: no comment yet
       react = setTimeout(() => {
-        const j = judge(r, taste, ch.items.get(cur).category, fabric, orig[cur], color);
+        const j = judge(r, taste, categoryOf(), fabric, orig[shown], color);
         say(j.line);
         if (j.blush) { ch.setBlush(j.blush); setTimeout(() => ch.setBlush(0), 4000); }
         ch.face.flash(j.score >= 1 ? 'happy' : j.score <= -2 ? (taste.tone === 'shy' ? 'sad' : 'angry') : 'surprised', 0.5, 2);
       }, 450);
     };
+    // another model's garment, fitted to this body
+    const borrow = async (b) => {
+      if (fitting) return;
+      if (r.wearing.includes(graftId(b.src, b.item))) { this.ui.toast(`${ch.knownName} already has one of those.`); return; }
+      fitting = true;
+      takeOff();
+      body.replaceChildren(el('p', { class: 'muted' }, `Fitting ${b.name} from ${modelName(b.src)}…`));
+      await sleep(30);
+      let it = null;
+      try { it = await applyGraft(ch, { id: graftId(b.src, b.item), src: b.src, item: b.item }, g.modelsById); } catch (e) { console.warn(e); }
+      fitting = false;
+      if (!it) { this.ui.toast('The tailor could not make that one fit.', 'warn'); borrowed = null; select(cur, false); return; }
+      borrowed = b; shown = it.id; orig[shown] = ch.itemFabric(shown); fabric = orig[shown]; color = null;
+      if (!r.names[shown]) r.names[shown] = it.name;
+      tryOn();
+      render();
+    };
+    const own = () => { if (fitting) return; takeOff(); borrowed = null; shown = cur; fabric = orig[cur]; color = null; tryOn(); render(); };
+    const judgeFit = (b, v) => {
+      g.fitApprovals[approvalKey(b)] = v;
+      if (v === 'bad') { this.ui.toast(`Noted: ${b.name} doesn't fit ${modelName(r.spec.modelId)} bodies. It won't be offered again.`); own(); return; }
+      this.ui.toast(`Approved: ${b.name} fits ${modelName(r.spec.modelId)} bodies.`, 'ok');
+      render();
+    };
     const render = () => {
-      const it = ch.items.get(cur);
-      const price = priceOf(it.category, fabric, !!color);
+      const it = ch.items.get(shown);
+      if (!it) return;
+      const cat = categoryOf();
+      const price = priceOf(cat, fabric, !!color) + (borrowed ? 10 : 0);
+      const verdict = borrowed ? g.fitApprovals[approvalKey(borrowed)] : 'good';
       credits.innerHTML = `Your credits: <b class="${g.credits >= price ? 'ok' : 'bad'}">${g.credits}</b>`;
-      const fab = el('div', { class: 'row', style: { flexWrap: 'wrap', gap: '4px' } }, ...fabricsFor(it.category, orig[cur]).map((f) =>
-        el('button', { class: f === fabric ? 'primary' : '', onclick: () => { fabric = f; tryOn(); render(); } }, (f === orig[cur] ? '★ ' : '') + FABRIC_NAME[f])));
+      const kids = [];
+      // which garment: their own, remade, or one from another model's wardrobe
+      if (cross) {
+        const opts = [];
+        for (const M of models) for (const [iid, ic] of Object.entries(M.cfg.items || {})) {
+          if (ic.category !== cat) continue;
+          const b = { src: M.entry.id, item: iid, name: ic.name };
+          const v = g.fitApprovals[approvalKey(b)];
+          if (v === 'bad') continue;
+          opts.push({ b, label: `${ic.name} · ${modelName(M.entry.id)}${v === 'good' ? ' ✓' : ''}` });
+        }
+        const sel = el('select', { onchange: (e) => { const v = e.target.value; if (v === 'own') own(); else borrow(opts[Number(v)].b); } },
+          el('option', { value: 'own', selected: !borrowed }, `Their own ${ch.items.get(cur).name} (remade)`),
+          ...opts.map((o, i) => el('option', { value: String(i), selected: borrowed && borrowed.src === o.b.src && borrowed.item === o.b.item }, o.label)));
+        kids.push(el('div', { class: 'muted' }, 'Garment'), sel);
+        if (!opts.length) kids.push(el('div', { class: 'muted' }, `No other wardrobe has any ${cat} that hasn't been ruled out.`));
+        if (borrowed) {
+          kids.push(el('div', { style: { margin: '6px 0' } },
+            verdict === 'good' ? el('span', { class: 'ok' }, '✓ You approved this fit.')
+              : el('div', {}, el('div', { class: 'muted' }, 'Fitted from another body. Does it look right on them? Only approved fits can be bought.'),
+                el('div', { class: 'row' }, el('button', { class: 'primary', onclick: () => judgeFit(borrowed, 'good') }, '✓ Looks right'), el('button', { onclick: () => judgeFit(borrowed, 'bad') }, '✗ Doesn\'t fit')))));
+        }
+      }
+      const fab = el('div', { class: 'row', style: { flexWrap: 'wrap', gap: '4px' } }, ...fabricsFor(cat, orig[shown]).map((f) =>
+        el('button', { class: f === fabric ? 'primary' : '', onclick: () => { fabric = f; tryOn(); render(); } }, (f === orig[shown] ? '★ ' : '') + FABRIC_NAME[f])));
       const sw = (name, rgb) => el('button', { title: name, class: 'swatch' + ((rgb === color) ? ' on' : ''), style: { width: '30px', height: '30px', padding: 0, border: rgb === color ? '3px solid #fff' : '1px solid #555', background: rgb ? `rgb(${rgb.map((v) => Math.round(v * 255)).join(',')})` : 'repeating-linear-gradient(45deg,#666 0 4px,#999 4px 8px)' }, onclick: () => { color = rgb; tryOn(); render(); } });
       const cols = el('div', { class: 'row', style: { flexWrap: 'wrap', gap: '4px' } }, sw('Its usual colour', null), ...COLORS.map(([n, c]) => sw(n, c)));
       body.replaceChildren(
-        el('h4', {}, it.name, el('span', { class: 'muted' }, ` · ${it.category}`)),
-        el('div', { class: 'muted' }, 'Fabric (★ = what it was made of)'), fab,
+        el('h4', {}, it.name, el('span', { class: 'muted' }, ` · ${cat}${borrowed ? ' · from ' + modelName(borrowed.src) : ''}`)),
+        ...kids,
+        el('div', { class: 'muted', style: { marginTop: '6px' } }, 'Fabric (★ = what it was made of)'), fab,
         el('div', { class: 'muted', style: { marginTop: '6px' } }, 'Colour (striped = its usual colour)'), cols,
         el('div', { class: 'row', style: { marginTop: '10px' } },
-          el('button', { class: 'primary', disabled: g.credits < price, onclick: () => buy(price) }, `Buy · ${price} cr`)),
+          el('button', { class: 'primary', disabled: g.credits < price || verdict !== 'good', onclick: () => buy(price) }, `Buy · ${price} cr`)),
       );
     };
-    const select = (id) => {
-      if (cur && cur !== id) restore(cur);
-      cur = id; fabric = orig[id]; color = null;
-      tryOn(false); renderTabs(); render();
+    const select = (id, comment = false) => {
+      if (fitting) return;
+      takeOff();
+      borrowed = null;
+      cur = id; shown = id; fabric = orig[id]; color = null;
+      tryOn(comment); renderTabs(); render();
     };
     const renderTabs = () => tabs.replaceChildren(...missingItems(r).filter((id) => ch.items.has(id)).map((id) =>
       el('button', { class: id === cur ? 'primary' : '', onclick: () => select(id) }, r.names?.[id] || ch.items.get(id).name)));
     const buy = (price) => {
-      const it = ch.items.get(cur);
-      const j = judge(r, taste, it.category, fabric, orig[cur], color);
+      const j = judge(r, taste, categoryOf(), fabric, orig[shown], color);
       g.credits -= price;
       r.burned = (r.burned || []).filter((x) => x !== cur);
       r.lost = (r.lost || []).filter((x) => x !== cur);
-      if (!r.wearing.includes(cur)) r.wearing.push(cur);
-      const colorMap = color ? { [ch.itemSlots(cur)[0]]: color } : null;
-      (r.custom ||= {})[cur] = { fabric: fabric !== orig[cur] ? fabric : null, color: colorMap };
+      if (!r.wearing.includes(shown)) r.wearing.push(shown);
+      const colorMap = color ? { [ch.itemSlots(shown)[0]]: color } : null;
+      const newFabric = fabric !== orig[shown] ? fabric : null;
+      (r.custom ||= {})[shown] = { fabric: newFabric, color: colorMap };
+      if (borrowed) (r.grafts ||= []).push({ id: shown, src: borrowed.src, item: borrowed.item });
       if (!r.memories.includes('gift')) r.memories.push('gift');
       r.gifts = (r.gifts || 0) + 1;
       this.bond(r, j.score >= 0 ? 3 + Math.round(j.score) : 1);
       // a new style for this body: future visitors may turn up wearing it
-      if (fabric !== orig[cur] || colorMap) {
+      if (borrowed || newFabric || colorMap) {
         const pool = (g.clothingPool[r.spec.modelId] ||= []);
-        if (!pool.some((x) => x.itemId === cur && x.fabric === (fabric !== orig[cur] ? fabric : null) && JSON.stringify(x.color) === JSON.stringify(colorMap))) pool.push({ itemId: cur, fabric: fabric !== orig[cur] ? fabric : null, color: colorMap });
+        const entry = { itemId: shown, fabric: newFabric, color: colorMap, ...(borrowed ? { graft: { src: borrowed.src, item: borrowed.item, category: categoryOf() } } : {}) };
+        if (!pool.some((x) => JSON.stringify(x) === JSON.stringify(entry))) pool.push(entry);
       }
-      orig[cur] = fabric; // bought: it stays on
-      const bought = cur;
-      cur = null;
+      const name = r.names?.[shown] || 'clothes';
+      cur = null; shown = null; borrowed = null; // bought: it stays on
       clearTimeout(react);
       say(pickL((j.score >= 0 ? THANKS : GRUDGING)[taste.tone]));
       ch.face.flash(j.score >= 0 ? 'happy' : 'sad', 0.7, 3);
       if (j.score >= 1 && bandOf(r) === 'warm') { ch.setBlush(0.6); setTimeout(() => ch.setBlush(0), 4000); }
       audio.good();
-      this.ui.toast(`Bought ${r.names?.[bought] || 'clothes'} for ${ch.knownName} (−${price} cr).`, 'ok');
+      this.ui.toast(`Bought ${name} for ${ch.knownName} (−${price} cr).`, 'ok');
       const left = missingItems(r).filter((id) => ch.items.has(id));
       if (left.length) select(left[0]);
       else { renderTabs(); body.replaceChildren(el('p', {}, `${ch.knownName} has everything they lost at the checkpoint now.`)); credits.innerHTML = `Your credits: <b>${g.credits}</b>`; }
@@ -443,7 +512,7 @@ export class Haven {
     const m = this.ui.modal(content, {
       title: `Tailor · fitting ${ch.knownName}`, side: true,
       onClose: () => {
-        if (cur) restore(cur);
+        takeOff();
         clearTimeout(react);
         ch.fitting = false;
         this.stopFollow();

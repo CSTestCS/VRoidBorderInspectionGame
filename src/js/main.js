@@ -28,7 +28,7 @@ class App {
     this.models = [];
     this.game = null;
     this.tutorial = null;
-    this.settings = { quality: 'high', sensitivity: 1, invertY: false, volume: 0.8, sfx: 1, voice: 1, water: 0.7, ambience: 0.8, voiceMode: 'speech', keys: {}, crouchMode: 'toggle', zoomMode: 'toggle', blush: 1 };
+    this.settings = { quality: 'high', sensitivity: 1, invertY: false, volume: 0.8, sfx: 1, voice: 1, water: 0.7, ambience: 0.8, voiceMode: 'speech', keys: {}, crouchMode: 'toggle', zoomMode: 'toggle', blush: 1, crossFit: false };
   }
 
   loading(text, frac) {
@@ -199,6 +199,8 @@ class App {
         show();
         return el('div', { style: { display: 'flex', alignItems: 'center' } }, inp, out);
       })()),
+      row('Cross-model clothing', el('label', { title: 'Experimental. At the Haven tailor, residents can try on garments from other models\' wardrobes, fitted to their body. You judge each fit; only fits you approve can be bought, and bought ones can turn up on new visitors.' },
+        el('input', { type: 'checkbox', checked: !!s.crossFit, onchange: (e) => { s.crossFit = e.target.checked; save(); } }), el('span', { class: 'muted', style: { marginLeft: '6px' } }, 'Experimental: Haven tailor can fit other models\' clothes'))),
       row('Invert mouse Y', el('input', { type: 'checkbox', checked: s.invertY, onchange: (e) => { s.invertY = e.target.checked; save(); } })),
       row('Master volume', el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: s.volume, oninput: (e) => { s.volume = Number(e.target.value); save(); } })),
       row('Effects', el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: s.sfx, oninput: (e) => { s.sfx = Number(e.target.value); save(); } })),

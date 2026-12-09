@@ -9,6 +9,7 @@ import { rollBodyShape } from './vrm/shape.js';
 import { rollBodyExtras, attachBodyExtras } from './vrm/bodyExtras.js';
 import { Character } from './vrm/character.js';
 import { removableItems } from './vrm/modelConfig.js';
+import { applyGrafts } from './vrm/grafts.js';
 import * as FX from './vrm/fx.js';
 import { PERSONALITIES, PERSONALITY_WEIGHTS } from './personality.js';
 
@@ -108,11 +109,18 @@ export function generateVisitor(seed, models, opts = {}) {
   if (styles?.length) {
     const srng = new RNG((seed ^ 0x7a11) >>> 0);
     const byItem = {};
-    for (const st of styles) if (cfg.items?.[st.itemId]) (byItem[st.itemId] ||= []).push(st);
+    for (const st of styles) if (st.graft ? models.some((m) => m.entry.id === st.graft.src) : cfg.items?.[st.itemId]) (byItem[st.itemId] ||= []).push(st);
+    const taken = new Set(); // one borrowed garment per kind of clothing
     for (const [itemId, list] of Object.entries(byItem)) {
       if (!srng.chance(0.3)) continue;
       const st = srng.pick(list);
-      if (st.fabric) (look.itemFabric ||= {})[itemId] = st.fabric;
+      if (st.graft) {
+        // a garment from another model's wardrobe, approved as a good fit: it takes the place of this body's own
+        if (taken.has(st.graft.category)) continue;
+        taken.add(st.graft.category);
+        const replaces = Object.entries(cfg.items).filter(([id, it]) => it.category === st.graft.category && !(pm?.hidden || []).includes(id)).map(([id]) => id);
+        (look.grafts ||= []).push({ id: itemId, src: st.graft.src, item: st.graft.item, fabric: st.fabric || null, replaces });
+      } else if (st.fabric) (look.itemFabric ||= {})[itemId] = st.fabric;
       if (st.color) (look.itemColor ||= {})[itemId] = st.color;
     }
   }
@@ -195,7 +203,9 @@ export function generateVisitor(seed, models, opts = {}) {
   if (problems.has('forgedSeal')) { card.seal = rng.pick(['missing', 'star5', 'misspelled', 'idmismatch']); details.seal = card.seal; }
 
   // pockets
-  const items = removableItems(cfg).filter((it) => !(pm?.hidden || []).includes(it.id));
+  const replaced = (look.grafts || []).flatMap((g) => g.replaces || []);
+  const items = removableItems(cfg).filter((it) => !(pm?.hidden || []).includes(it.id) && !replaced.includes(it.id));
+  for (const g of look.grafts || []) { const src = models.find((m) => m.entry.id === g.src)?.cfg.items?.[g.item]; if (src) items.push({ id: g.id, ...src }); }
   const pocketItems = items.filter((i) => i.pockets);
   const anyItems = pocketItems.length ? pocketItems : items;
   const pockets = {};
@@ -478,7 +488,9 @@ export async function buildVisitorCharacter(spec, modelsById, { lowRes = false, 
   const uwCanvas = await composeUnderwear(spec.underwear, lowRes ? 1024 : 2048);
   const uwTex = new THREE.CanvasTexture(uwCanvas);
   uwTex.flipY = false; uwTex.colorSpace = THREE.SRGBColorSpace; uwTex.anisotropy = 8;
-  const ch = await Character.create(M.entry, M.cfg, spec.look, { uwTexture: uwTex, lowRes, fx, hiddenItems: spec.premade?.hidden });
+  const hidden = [...(spec.premade?.hidden || []), ...(spec.look.grafts || []).flatMap((g) => g.replaces || [])];
+  const ch = await Character.create(M.entry, M.cfg, spec.look, { uwTexture: uwTex, lowRes, fx, hiddenItems: hidden.length ? hidden : undefined });
+  if (spec.look.grafts?.length) await applyGrafts(ch, spec.look.grafts, modelsById);
   await paintBody(ch, spec);
   await paintClothing(ch, spec, { washed: !!spec.cured });
   if (spec.cured) await cureCharacter(ch, spec);
