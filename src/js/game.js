@@ -299,7 +299,7 @@ export class Game {
   }
   setObjective(html) { this.objectiveHTML = html; this.ui.objective(html); }
 
-  say(ch, text, who, template = null) {
+  say(ch, text, who, template = null, opts = {}) {
     if (!text) return 0;
     const female = ch?.spec ? ch.spec.sex !== 'male' : true;
     if (ch && !ch.voice && ch.spec) {
@@ -315,7 +315,9 @@ export class Game {
       pan = Math.max(-0.8, Math.min(0.8, p.x / Math.max(0.5, Math.hypot(p.x, p.z))));
     }
     const att = ch?.face?.attitude || 0;
-    const emotion = ch?.face?.timed?.[ch.face.timed.length - 1]?.name || (ch?.face?.base?.sad > 0.3 ? 'sad' : att < -0.4 ? 'angry' : ch?.face?.base?.happy > 0.3 || att > 0.45 ? 'happy' : 'neutral');
+    // shouted words (all capitals, or a double '!') get a shouting voice; callers can ask for a style (e.g. a whisper)
+    const shouting = /\b[A-Z]{3,}\b/.test(text.replace(/\b(?:ID|OK|TV)\b/g, '')) || /!!/.test(text);
+    const emotion = opts.emotion || (shouting ? 'shout' : null) || ch?.face?.timed?.[ch.face.timed.length - 1]?.name || (ch?.face?.base?.sad > 0.3 ? 'sad' : att < -0.4 ? 'angry' : ch?.face?.base?.happy > 0.3 || att > 0.45 ? 'happy' : 'neutral');
     const v = ch
       ? audio.voice(text, female, { profile: ch.voice, radio: behindGlass, pan: behindGlass ? 0 : pan, emotion, template, overrides: this.nameSay(ch) })
       : audio.voice(text, false, { profile: this.interrogatorVoice || (this.interrogatorVoice = makeVoiceProfile(4242, 'male', 'adult')), radio: true, template });

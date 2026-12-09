@@ -314,6 +314,7 @@ export class Haven {
     const log = el('div', { class: 'dialog-log', style: { maxHeight: '300px' } });
     const add = (who, text, cls = '') => { log.append(el('div', { class: cls }, el('b', {}, who + ': '), text)); log.scrollTop = 1e6; };
     const speak = (text) => { add(ch.knownName, text); g.say(ch, text); };
+    const whisper = (text) => { add(ch.knownName, text); g.say(ch, text, undefined, null, { emotion: 'whisper' }); }; // gossip is said quietly
     const asked = new Set();
     const first = !this.talked.has(r.id);
     const opts = el('div', { class: 'row', style: { flexWrap: 'wrap' } });
@@ -359,7 +360,7 @@ export class Haven {
       if (!others.length || Math.random() > 0.55 + (r.affection || 0) * 0.012) { speak(nothingLine(r)); return; }
       const c = others[Math.floor(Math.random() * others.length)];
       const d = nextClue(c);
-      speak(rumourLine(c, d, g));
+      whisper(rumourLine(c, d, g));
       this.ui.toast(`Clue (${CASE_TITLE[c.kind]}): ${d}.`, 'warn', 5);
     });
     // illness they carried in
