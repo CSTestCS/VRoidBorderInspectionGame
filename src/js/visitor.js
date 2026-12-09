@@ -290,21 +290,7 @@ export function generateVisitor(seed, models, opts = {}) {
     // only someone already terrified arrives like that
     soil: soilProne && fear0 >= 0.7 && br.chance(0.3) ? +br.float(0.55, 0.9).toFixed(2) : 0,
   };
-  // how they feel about their own underwear: usually what it typically says, sometimes their own view
-  const ur = new RNG((seed ^ 0x0f3e) >>> 0);
-  const feel = {};
-  const own = (typical) => {
-    if (!ur.chance(0.25)) return typical;
-    const lean = { shy: 'embarrassing', nervous: 'embarrassing', proud: 'sexy', cheerful: 'cute', chatty: 'silly', grumpy: 'plain', stoic: 'plain', weary: 'plain', polite: 'elegant' }[personality];
-    return lean && ur.chance(0.5) ? lean : ur.pick(IMPRESSIONS.map(([v]) => v));
-  };
-  for (const part of ['bottom', 'bra']) {
-    const u = underwear[part];
-    if (!u) continue;
-    let typical = impressionOf(part === 'bra' ? 'bras' : 'bottoms', findUnderwear(part === 'bra' ? 'bras' : 'bottoms', u.name || u.file), sex);
-    if (u.print) { const pi = impressionOf('prints', findUnderwear('prints', u.print.file), sex); if (pi && pi !== 'none') typical = pi; }
-    feel[part] = { typical, own: own(typical) };
-  }
+  const feel = underwearFeel(underwear, sex, personality, seed);
 
   return {
     id: 'v' + seed.toString(36), seed, modelId: M.entry.id, sex, age: cfg.age, scale, heightCm, look, underwear, moisture, uwFeel: feel,
@@ -504,4 +490,30 @@ export async function buildVisitorCharacter(spec, modelsById, { lowRes = false, 
   }
   ch.animator.vrmScaleHint = spec.scale || 1;
   return ch;
+}
+
+// how someone feels about their own underwear: usually what it typically says, sometimes their own view
+export function underwearFeel(underwear, sex, personality, seed) {
+  const ur = new RNG((seed ^ 0x0f3e) >>> 0);
+  const feel = {};
+  const own = (typical) => {
+    if (!ur.chance(0.25)) return typical;
+    const lean = { shy: 'embarrassing', nervous: 'embarrassing', proud: 'sexy', cheerful: 'cute', chatty: 'silly', grumpy: 'plain', stoic: 'plain', weary: 'plain', polite: 'elegant' }[personality];
+    return lean && ur.chance(0.5) ? lean : ur.pick(IMPRESSIONS.map(([v]) => v));
+  };
+  for (const part of ['bottom', 'bra']) {
+    const u = underwear[part];
+    if (!u) continue;
+    let typical = impressionOf(part === 'bra' ? 'bras' : 'bottoms', findUnderwear(part === 'bra' ? 'bras' : 'bottoms', u.name || u.file), sex);
+    if (u.print) { const pi = impressionOf('prints', findUnderwear('prints', u.print.file), sex); if (pi && pi !== 'none') typical = pi; }
+    feel[part] = { typical, own: own(typical) };
+  }
+  return feel;
+}
+
+// a fresh set for another day (the same all day, different the next)
+export function dailyUnderwear(spec, day) {
+  const seed = ((spec.seed ^ Math.imul(day + 1, 0x9e3779b1)) >>> 0);
+  const underwear = chooseUnderwear(new RNG(seed), spec.sex);
+  return { underwear, uwFeel: underwearFeel(underwear, spec.sex, spec.personality, seed) };
 }

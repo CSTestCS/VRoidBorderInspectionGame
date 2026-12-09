@@ -20,7 +20,8 @@ export function exposureOf(r, ch, bathing) {
 
 // how much it bothers them (0..1): their underwear, their nature, the setting, and how well they know you
 export function shameOf(r, ex) {
-  const feel = Math.max(...ex.parts.map((p) => SHAME[r.spec.uwFeel?.[p]?.own] ?? 0.45));
+  const uf = r.todayFeel || r.spec.uwFeel;
+  const feel = Math.max(...ex.parts.map((p) => SHAME[uf?.[p]?.own] ?? 0.45));
   const tone = toneOf(r);
   const k = tone === 'shy' ? 1.25 : tone === 'bold' ? 0.5 : 0.75;
   const P = PERSONALITIES[r.spec.personality] || {};
@@ -73,7 +74,7 @@ const NOTE = {
   bath: ["Everyone in the bathhouse is down to their underwear. You're the only one still dressed, and they notice.", "It's a bathhouse: underwear and steam. You keep your eyes up."],
 };
 
-const flirty = (r, ex) => toneOf(r) === 'bold' && ['sexy', 'cute', 'elegant'].includes(r.spec.uwFeel?.[ex.parts[0]]?.own) && (r.affection || 0) >= 4;
+const flirty = (r, ex) => toneOf(r) === 'bold' && ['sexy', 'cute', 'elegant'].includes((r.todayFeel || r.spec.uwFeel)?.[ex.parts[0]]?.own) && (r.affection || 0) >= 4;
 export const isFlirty = flirty;
 
 export function noticedLine(r, ex, shame) {

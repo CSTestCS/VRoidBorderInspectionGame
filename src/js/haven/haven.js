@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { RNG, el, clamp, sleep } from '../util.js';
 import { keys as KB, K } from '../keys.js';
 import { audio } from '../audio.js';
-import { buildVisitorCharacter } from '../visitor.js';
+import { buildVisitorCharacter, dailyUnderwear } from '../visitor.js';
 import { applyGraft, graftId } from '../vrm/grafts.js';
 import { Sky, TIMES, TIME_LABEL, WEATHERS, WEATHER_LABEL, WET_WEATHER } from './sky.js';
 import { placeAtRest } from '../beds.js';
@@ -150,7 +150,11 @@ export class Haven {
     const spec = Object.keys(cu).length ? { ...r.spec, look: { ...r.spec.look,
       itemFabric: { ...(r.spec.look.itemFabric || {}), ...Object.fromEntries(Object.entries(cu).filter(([, v]) => v.fabric).map(([k, v]) => [k, v.fabric])) },
       itemColor: { ...(r.spec.look.itemColor || {}), ...Object.fromEntries(Object.entries(cu).filter(([, v]) => v.color).map(([k, v]) => [k, v.color])) } } } : r.spec;
-    const spec2 = r.grafts?.length ? { ...spec, look: { ...spec.look, grafts: [...(spec.look.grafts || []), ...r.grafts] } } : spec;
+    let spec2 = r.grafts?.length ? { ...spec, look: { ...spec.look, grafts: [...(spec.look.grafts || []), ...r.grafts] } } : spec;
+    // once you've got to know them, they're no longer stuck in what they wore at the gate: a different set each day
+    const metDay = r.firstMetDay ?? (r.met ? r.lastMet : null);
+    if (metDay != null && this.dayKey > metDay) spec2 = { ...spec2, ...dailyUnderwear(r.spec, this.dayKey) };
+    r.todayFeel = spec2.uwFeel;
     const ch = await buildVisitorCharacter(spec2, this.game.modelsById, { lowRes: true });
     const bathing = this.place?.bath && !spot.bed;
     for (const it of ch.items.values()) if (!['underwear', 'fixed'].includes(it.category)) ch.setItemVisible(it.id, !bathing && r.wearing.includes(it.id));
@@ -410,6 +414,7 @@ export class Haven {
         g.say(ch, bye);
         if (!ch.seated) setTimeout(() => { ch.turnTarget = ch.homeYaw; }, 2500);
         if (ch.leaveAfterTalk) setTimeout(() => this.removeChar(ch), 2600);
+        if (first && r.firstMetDay == null) r.firstMetDay = r.met ? (r.lastMet ?? this.dayKey) : this.dayKey;
         r.met = (r.met || 0) + (first ? 1 : 0);
         r.lastMet = this.dayKey;
         this.talked.add(r.id);
