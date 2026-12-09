@@ -10,6 +10,7 @@ import { applyGraft, graftId } from '../vrm/grafts.js';
 import { Sky, TIMES, TIME_LABEL, WEATHERS, WEATHER_LABEL } from './sky.js';
 import { LOCATIONS, buildLocation } from './locations.js';
 import { scheduleResidents } from './residents.js';
+import { advanceHaven, openCases, nextClue, rumourLine, nothingLine, deflectLine, ACCUSE, SPARE_ASK, BOUNTIES, CASE_TITLE, CASE_HEAD, SICK } from './cases.js';
 import { tierOf, heartsHTML, pickTopics, shuffleAnswers, react, CONFESS, CONFESS_YES, CONFESS_NO, SWEET_GREET, COMPLIMENT } from './hangout.js';
 import { tasteOf, judge, fabricsFor, priceOf, COLORS, FABRIC_NAME, THANKS, GRUDGING } from './tailor.js';
 import { greeting, settleLine, memoryLine, missingLine, byeLine, likeLine, missingItems, bandOf, toneOf } from './talk.js';
@@ -42,6 +43,9 @@ export class Haven {
     this.talked = new Set();
     this.hungOut = new Set(); // residents already spent time with today
     this.complimented = new Set();
+    this.rumoured = new Set(); // asked for gossip today
+    this.cluesFound = new Set(); // clue props examined today
+    advanceHaven(g, this.dayKey); // what happened in the Haven since the last day off
     this.companion = null; // a resident following the officer (to the tailor)
     this.scene = new THREE.Scene();
     this.sky = new Sky(this.scene);
@@ -61,6 +65,7 @@ export class Haven {
     this.unhook = this.engine.add((dt) => this.update(dt));
     this.done = new Promise((res) => { this._finish = res; });
     await this.enter('square', null);
+    this.showBulletin();
     this.ui.toast(`Day off. ${WEATHER_LABEL[this.weathers[0]]} ${TIME_LABEL[TIMES[0]].toLowerCase()}. Walk the Haven and see how the people you let in are getting on.`, '', 7);
     return this.done;
   }
@@ -91,7 +96,7 @@ export class Haven {
     this.player.teleport(at.pos, at.yaw, -0.05);
     // residents
     const sched = scheduleResidents(this.game.residents, this.dayKey, this.time, this.weather);
-    const here = (this.forceAll ? this.game.residents.slice(0, 6) : sched[id]).filter((r) => r !== comp).slice(0, comp ? 5 : 6); // forceAll: testing
+    const here = (this.forceAll ? this.game.residents.filter((r) => !r.gone && !(r.away > this.dayKey)).slice(0, 6) : sched[id]).filter((r) => r !== comp).slice(0, comp ? 5 : 6); // forceAll: testing
     const spots = P.spots.slice();
     const srng = new RNG((this.dayKey * 31 + this.ti * 7 + id.length) >>> 0);
     let n = 0;
@@ -106,6 +111,7 @@ export class Haven {
       try { await this.placeResident(r, spot, wet && !spot.shelter, seq); } catch (e) { console.warn('resident', e); }
       if (seq !== this._enterSeq) return;
     }
+    this.placeClues(P, id, seq);
     // whoever is walking with the officer comes along, a step behind
     if (comp) {
       const back = new THREE.Vector3(Math.sin(at.yaw), 0, Math.cos(at.yaw)).multiplyScalar(1.3);
@@ -147,6 +153,9 @@ export class Haven {
       ch.animator.setPose('sit', true);
       ch.seated = true;
     } else ch.animator.setPose('idle', true);
+    // sickness and injuries show
+    if (r.flags.infected && (r.sev || 0) >= 2) { ch.setSweat(Math.min(0.85, 0.12 * r.sev)); ch.face.setBase({ sad: Math.min(0.6, 0.1 * r.sev) }); }
+    if (r.hurt && this.dayKey - r.hurt < 4) ch.face.setBase({ sad: 0.4 });
     // the weather on them
     if (soaked) { ch.setWetAll(0.75); ch.setHairWet(0.8); ch.setClothWet(0.7); }
     else if (this.weather === 'rain') ch.setHairWet(0.2);
@@ -170,7 +179,9 @@ export class Haven {
     this.ui.dayInfo(`<b>DAY OFF</b> · after day ${this.dayKey}<br>${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}<br>${LOCATIONS[this.place.id].name}<br><span class="muted">${left ? left + ' part' + (left > 1 ? 's' : '') + ' of the day left' : 'Last stop of the day'}</span>`);
     const n = this.chars.length;
     if (this.companion) { this.ui.objective(`${this.companion.knownName} is walking with you. Take them to the <b>tailor's stall</b> in the Market Square (east side).`); return; }
-    this.ui.objective(n ? `${n} of your residents ${n > 1 ? 'are' : 'is'} here. Walk up and press <kbd>E</kbd> to talk.` : 'Nobody you know is here right now. Try somewhere else (moving on takes time).');
+    const oc = openCases(this.game).length;
+    const cases = oc ? `<br><span class="bad">${oc} open case${oc > 1 ? 's' : ''}</span> <span class="muted">(notice board in the Canteen)</span>` : '';
+    this.ui.objective((n ? `${n} of your residents ${n > 1 ? 'are' : 'is'} here. Walk up and press <kbd>E</kbd> to talk.` : 'Nobody you know is here right now. Try somewhere else (moving on takes time).') + cases);
   }
 
   // ---------------------------------------------------------------- input
@@ -212,7 +223,9 @@ export class Haven {
     const hits = this.raycaster.intersectObjects(this.place.exits.map((x) => x.mesh), false);
     if (hits.length && (!best || hits[0].distance < best.distance)) {
       const ex = this.place.exits.find((x) => x.mesh === hits[0].object);
-      best = ex.to === 'tailor'
+      best = ex.to === 'board' ? { distance: hits[0].distance, label: ex.label, action: () => this.openBoard() }
+        : ex.to.startsWith('clue:') ? { distance: hits[0].distance, label: ex.label, action: () => this.examineClue(ex) }
+        : ex.to === 'tailor'
         ? { distance: hits[0].distance, label: this.companion ? `Shop for ${this.companion.knownName} at the tailor's` : 'Tailor <span class="muted">(clothes made to measure)</span>', action: () => this.openTailor() }
         : { distance: hits[0].distance, label: ex.label, action: () => this.travel(ex.to) };
     }
@@ -289,6 +302,36 @@ export class Haven {
       opts.append(b);
     }
     if (ch === this.companion) opts.append(el('button', { onclick: () => { add('You', '"Never mind, you can go."', 'muted'); speak(pickL(["Oh. Okay.", "Alright then.", "Maybe another time."])); this.stopFollow(); } }, '"Never mind, you can go."'));
+    // gossip: what other residents have noticed
+    if (!this.rumoured.has(r.id)) ask('rumour', '"Heard anything unusual lately?"', () => {
+      this.rumoured.add(r.id);
+      const cs = openCases(g).filter((c) => c.clues.length < c.desc.length);
+      const mine = cs.find((c) => c.suspect === r.id);
+      if (mine) { speak(deflectLine(r)); ch.face.flash('surprised', 0.5, 1.5); return; }
+      const others = cs.filter((c) => c.suspect !== r.id);
+      if (!others.length || Math.random() > 0.55 + (r.affection || 0) * 0.012) { speak(nothingLine(r)); return; }
+      const c = others[Math.floor(Math.random() * others.length)];
+      const d = nextClue(c);
+      speak(rumourLine(c, d, g));
+      this.ui.toast(`Clue (${CASE_TITLE[c.kind]}): ${d}.`, 'warn', 5);
+    });
+    // illness they carried in
+    if (r.flags.infected && (r.sev || 0) >= 1) ask('sick', '"You don\'t look well."', () => {
+      speak(pickL(SICK));
+      opts.append(el('button', { onclick: (e) => {
+        e.target.disabled = true;
+        add('You', '"Let me take you to the clinic. Now."', 'muted');
+        r.away = this.dayKey + 2; this.bond(r, 3);
+        if (!r.memories.includes('clinic')) r.memories.push('clinic');
+        speak(pickL({ shy: ["...Okay. Thank you. I was scared to go alone.", "You'd do that? ...Alright."], bold: ["Fine, fine. You're right. Lead the way.", "Ugh. Okay. Thanks, officer."], gruff: ["...Alright. Maybe I should.", "Hm. Fine."] }[toneOf(r)]));
+        this.ui.toast(`${ch.knownName} goes to the Haven clinic for treatment (back in two days).`, 'ok', 5);
+        ch.leaveAfterTalk = true;
+      } }, '"Let me take you to the clinic. Now."'));
+    });
+    // accusations: whoever you think is behind an open case
+    for (const c of openCases(g).filter((c) => c.clues.length)) {
+      ask('accuse:' + c.id, `"I know about the ${CASE_TITLE[c.kind]}."`, () => this.accuse(ch, c, { add, speak, opts, refresh: () => { hearts.innerHTML = heartsHTML(r); } }));
+    }
     if (!this.complimented.has(r.id)) ask('compliment', '"You look nice today."', () => {
       this.complimented.add(r.id);
       const hi = tierOf(r).i >= 3 || bandOf(r) === 'warm';
@@ -322,6 +365,7 @@ export class Haven {
         const bye = byeLine(r);
         g.say(ch, bye);
         if (!ch.seated) setTimeout(() => { ch.turnTarget = ch.homeYaw; }, 2500);
+        if (ch.leaveAfterTalk) setTimeout(() => this.removeChar(ch), 2600);
         r.met = (r.met || 0) + (first ? 1 : 0);
         r.lastMet = this.dayKey;
         this.talked.add(r.id);
@@ -333,6 +377,109 @@ export class Haven {
   }
   // affection grows a little with every first conversation of a day off
   bond(r, v) { r.affection = clamp((r.affection || 0) + v, -20, 60); }
+
+  // ---------------------------------------------------------------- consequences and cases
+  removeChar(ch) {
+    if (this.companion === ch) this.stopFollow();
+    this.scene.remove(ch.root); ch.dispose();
+    this.chars = this.chars.filter((c) => c !== ch);
+    this.updateHUD();
+  }
+  newsHTML(items) {
+    return items.map((n) => `<div class="${n.kind || ''}" style="margin:4px 0">${n.day ? `<span class="muted">Day ${n.day}:</span> ` : ''}${n.text}</div>`).join('');
+  }
+  showBulletin() {
+    const g = this.game;
+    const fresh = (g.havenNews || []).filter((n) => n.day > (g.newsSeen ?? 0));
+    g.newsSeen = this.dayKey;
+    if (g.havenNews?.length > 60) g.havenNews = g.havenNews.slice(-60);
+    if (!fresh.length) return;
+    const box = el('div', { style: { width: '520px', maxHeight: '420px', overflow: 'auto' } });
+    box.innerHTML = `<p class="muted">What happened in the Haven since your last day off:</p>${this.newsHTML(fresh)}`;
+    if (openCases(g).length) box.append(el('p', { class: 'muted' }, 'Open cases are pinned to the notice board in the Canteen. Ask around: residents notice things.'));
+    this.ui.modal(box, { title: 'Haven Bulletin' });
+  }
+  openBoard() {
+    const g = this.game, box = el('div', { style: { width: '560px', maxHeight: '460px', overflow: 'auto' } });
+    const cases = openCases(g);
+    let h = '<h4>Open cases</h4>';
+    if (!cases.length) h += '<p class="muted">None. The Haven is quiet.</p>';
+    for (const c of cases) {
+      h += `<div style="margin:6px 0 10px"><b>${CASE_HEAD[c.kind]}</b> <span class="muted">(since day ${c.opened})</span><br>`;
+      h += c.clues.length ? `What people have noticed: <i>${c.clues.join('; ')}</i>.` : '<span class="muted">No leads yet. Ask residents if they\'ve heard anything.</span>';
+      h += `<br><span class="muted">Evidence: ${c.clues.length} of the ${c.need} needed to make an accusation stick.</span></div>`;
+    }
+    const closed = (g.cases || []).filter((c) => c.status !== 'open').slice(-5);
+    if (closed.length) { h += '<h4>Closed</h4>'; for (const c of closed) h += `<div class="muted">${CASE_HEAD[c.kind]}: ${{ solved: 'solved', spared: 'settled quietly', failed: 'never solved', closed: 'closed' }[c.status]}</div>`; }
+    h += `<h4>Recent news</h4>${this.newsHTML((g.havenNews || []).slice(-8).reverse()) || '<p class="muted">Nothing yet.</p>'}`;
+    box.innerHTML = h;
+    this.ui.modal(box, { title: 'Notice board' });
+  }
+  // clue props: something dropped somewhere, a different place and time for each case and day
+  placeClues(P, id, seq) {
+    for (const c of openCases(this.game)) {
+      if (c.clues.length >= c.desc.length || this.cluesFound.has(c.id)) continue;
+      const rng = new RNG((this.dayKey * 977 + c.opened * 31 + c.kind.length) >>> 0);
+      const where = rng.pick(['square', 'canteen']), when = rng.int(0, TIMES.length - 1);
+      if (where !== id || when !== this.ti || seq !== this._enterSeq) continue;
+      const spots = P.spots.filter((s) => s.pose === 'stand');
+      const sp = rng.pick(spots);
+      const look = { smuggling: [0x8a6a3a, 'A torn parcel, something powdery inside'], impostor: [0xe8e0c8, 'A scrap of paper with a name crossed out'], violence: [0x6a2a24, 'A bloodied rag'] }[c.kind];
+      const m = P.box(0.28, 0.04, 0.2, P.std({ color: look[0], roughness: 0.8, emissive: look[0], emissiveIntensity: 0.25 }), sp.pos.x + rng.float(-0.6, 0.6), 0.02, sp.pos.z + rng.float(-0.6, 0.6), { ry: rng.float(0, 6) });
+      m.userData.caseId = c.id; m.userData.what = look[1];
+      P.exit(m, `Examine: ${look[1].toLowerCase()}`, 'clue:' + c.id);
+    }
+  }
+  examineClue(ex) {
+    const c = (this.game.cases || []).find((x) => 'clue:' + x.id === ex.to);
+    ex.mesh.visible = false;
+    this.place.exits = this.place.exits.filter((x) => x !== ex);
+    if (!c) return;
+    this.cluesFound.add(c.id);
+    const d = nextClue(c);
+    audio.good();
+    this.ui.modal(el('div', { style: { width: '440px' } }, el('p', {}, `${ex.mesh.userData.what}.`), d ? el('p', {}, 'It tells you something about whoever is behind ', el('b', {}, CASE_TITLE[c.kind]), `: ${d}.`) : el('p', { class: 'muted' }, 'Nothing you didn\'t already know.')), { title: 'Evidence' });
+  }
+  accuse(ch, c, { add, speak, opts, refresh }) {
+    const r = ch.resident, g = this.game, tone = toneOf(r);
+    if (c.suspect !== r.id) {
+      speak(pickL(ACCUSE.wrong[tone]));
+      ch.face.flash(tone === 'shy' ? 'sad' : 'angry', 0.8, 3);
+      this.bond(r, -6); r.favor = (r.favor ?? 0) - 10; c.wrong++;
+      refresh();
+      this.ui.toast(`Wrong person. ${ch.knownName} won't forget that.`, 'bad');
+      return;
+    }
+    if (c.clues.length < c.need) {
+      speak(pickL(ACCUSE.deny[tone]));
+      ch.face.flash('angry', 0.5, 2);
+      c.need = Math.min(c.desc.length, c.need + 1); this.bond(r, -3); refresh();
+      this.ui.toast('Not enough evidence. They know you suspect them now: you\'ll need more to make it stick.', 'warn', 6);
+      return;
+    }
+    speak(pickL(ACCUSE.confess[c.kind]));
+    ch.face.flash('sad', 0.8, 4);
+    opts.replaceChildren(
+      el('button', { class: 'primary', onclick: () => {
+        add('You', '"I\'m turning you in to the Watch."', 'muted');
+        c.status = 'solved'; r.gone = 'arrested'; r.goneDay = this.dayKey;
+        g.credits += BOUNTIES[c.kind];
+        speak(pickL({ shy: ['...I understand.', 'I\'m sorry. For all of it.'], bold: ['Figures.', 'Yeah. I guess I knew this was coming.'], gruff: ['...Fine.', 'Do what you have to.'] }[tone]));
+        g.havenNews.push({ day: this.dayKey, text: `${ch.knownName} was arrested for ${CASE_TITLE[c.kind]}. The Council paid you ${BOUNTIES[c.kind]} cr.`, kind: 'ok' });
+        this.ui.toast(`Case closed. Bounty: +${BOUNTIES[c.kind]} cr.`, 'ok', 5);
+        ch.leaveAfterTalk = true;
+        opts.replaceChildren();
+      } }, '"I\'m turning you in to the Watch."'),
+      el('button', { onclick: () => {
+        add('You', `"${SPARE_ASK[c.kind]}."`.replace(/^"(.)/, (x, a) => '"' + a), 'muted');
+        c.status = 'spared'; r.spared = true; r.flags.contraband = []; r.flags.falseId = false;
+        if (c.kind === 'violence') r.flags.dangerous = false;
+        this.bond(r, 6); refresh();
+        speak(pickL({ shy: ['Th-thank you... I won\'t forget this. Ever.', 'You\'re... you\'re kind. Thank you.'], bold: ['I owe you. Big time.', 'You\'re alright, officer. Really.'], gruff: ['...I owe you one.', 'Won\'t happen again. You have my word.'] }[tone]));
+        ch.face.flash('happy', 0.5, 3);
+        opts.replaceChildren();
+      } }, SPARE_ASK[c.kind]));
+  }
 
   // ---------------------------------------------------------------- spending time together
   async hangout(ch, meal) {

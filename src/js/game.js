@@ -53,6 +53,7 @@ export class Game {
     this.idCompare = {};
     this.dayLog = [];
     this.residents = []; // everyone let into the Haven (for days off)
+    this.cases = []; this.havenNews = []; this.havenDay = null; this.newsSeen = 0; // Haven consequences (see haven/cases.js)
     this.fitApprovals = {}; // 'srcModel:item>dstModel' -> 'good' | 'bad' (cross-model fits judged at the tailor)
     this.clothingPool = {}; // {modelId: [{itemId, fabric, color}]} styles bought at the Haven tailor; new visitors may wear them
     this.tutorial = null;
@@ -1960,7 +1961,7 @@ export class Game {
   async save(day = this.day, { midDay = false } = {}) {
     if (this.app.tutorial || this.noSave) return;
     const tank = (t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, washer: t.run?.washer || [], favor: t.run?.favor ?? 0, checkedToday: midDay ? !!t.checkedToday : false } : null);
-    const data = { version: 3, day, credits: this.credits, residents: this.residents, clothingPool: this.clothingPool, fitApprovals: this.fitApprovals, tanks: this.tanks.map(tank), premadeSeen: [...this.premadeSeen], upgrades: { ...this.owned } };
+    const data = { version: 3, day, credits: this.credits, residents: this.residents, clothingPool: this.clothingPool, fitApprovals: this.fitApprovals, cases: this.cases, havenNews: this.havenNews, havenDay: this.havenDay, newsSeen: this.newsSeen, tanks: this.tanks.map(tank), premadeSeen: [...this.premadeSeen], upgrades: { ...this.owned } };
     if (midDay) {
       const ir = this.interro?.run;
       // a visitor still being processed is put back at the front of the line;
@@ -1992,6 +1993,7 @@ export class Game {
     this.residents = data.residents || [];
     this.clothingPool = data.clothingPool || {};
     this.fitApprovals = data.fitApprovals || {};
+    this.cases = data.cases || []; this.havenNews = data.havenNews || []; this.havenDay = data.havenDay ?? null; this.newsSeen = data.newsSeen || 0;
     this.owned = { ...START_LEVELS, ...(data.upgrades || LEGACY_LEVELS) };
     this.tanks = (data.tanks || []).map((t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, checkedToday: !!t.checkedToday, run: { spec: t.spec, washer: t.washer, found: [], fate: {}, idStamp: t.idStamp, favor: t.favor ?? 0 } } : null));
     const md = data.midDay;

@@ -57,7 +57,7 @@ const HOME_CHANCE = { morning: 0.25, afternoon: 0.15, evening: 0.25, night: 0.55
 export function scheduleResidents(residents, dayKey, time, weather) {
   const out = { square: [], canteen: [] };
   for (const r of residents) {
-    if (r.gone) continue;
+    if (r.gone || (r.away && r.away > dayKey)) continue; // left, died, arrested, or in the clinic
     const rng = new RNG(((r.spec.seed ^ (dayKey * 7919) ^ (time.length * 104729)) >>> 0) + time.charCodeAt(0));
     const pers = r.spec.personality;
     let home = HOME_CHANCE[time] + (['shy', 'weary', 'suspicious'].includes(pers) ? 0.15 : 0) - (['chatty', 'cheerful', 'friendly'].includes(pers) ? 0.1 : 0);

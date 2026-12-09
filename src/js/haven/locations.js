@@ -280,7 +280,8 @@ function buildCanteen(P) {
   const menu = signTex(['TODAY', 'Barley soup · 2c', 'Flatbread · 1c', 'Root tea · 1c'], { w: 512, h: 384, bg: '#1d2420', fg: '#e8e6d8', font: '42px Georgia, serif', border: '#6a5a40' });
   P.box(0.05, 1.2, 1.6, P.std({ map: menu }), W - 0.2, 2.4, -1.5, { cast: false });
   const notes = signTex(['NOTICES', 'Curfew at the 10th bell', 'Water rationing: Thursdays', 'Lost: grey cat, answers to Bolt'], { w: 512, h: 384, bg: '#c8b48a', fg: '#2a2018', font: '30px Georgia, serif', border: '#5a4026' });
-  P.box(1.5, 1.1, 0.05, P.std({ map: notes }), -2.5, 1.9, D - 0.2, { ry: Math.PI, cast: false });
+  const board = P.box(1.5, 1.1, 0.05, P.std({ map: notes }), -2.5, 1.9, D - 0.2, { ry: Math.PI, cast: false });
+  P.exit(board, 'Read the notice board <span class="muted">(news and open cases)</span>', 'board');
   // hanging lamps over the tables (always on; warmer and brighter after dark)
   for (const [lx, lz] of [[-4.2, -2.4], [0.6, -2.4], [-4.2, 2.1], [0.6, 2.1], [5.5, -1.5]]) {
     P.box(0.02, 0.6, 0.02, iron, lx, H - 0.3, lz, { cast: false });
