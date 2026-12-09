@@ -407,7 +407,7 @@ export class Haven {
     for (const c of cases) {
       h += `<div style="margin:6px 0 10px"><b>${CASE_HEAD[c.kind]}</b> <span class="muted">(since day ${c.opened})</span><br>`;
       h += c.clues.length ? `What people have noticed: <i>${c.clues.join('; ')}</i>.` : '<span class="muted">No leads yet. Ask residents if they\'ve heard anything.</span>';
-      h += `<br><span class="muted">Evidence: ${c.clues.length} of the ${c.need} needed to make an accusation stick.</span></div>`;
+      h += c.clues.length >= c.need ? '<br><span class="ok">Enough to make an accusation stick, if you find the right person.</span></div>' : `<br><span class="muted">Evidence: ${c.clues.length} of the ${c.need} needed to make an accusation stick.</span></div>`;
     }
     const closed = (g.cases || []).filter((c) => c.status !== 'open').slice(-5);
     if (closed.length) { h += '<h4>Closed</h4>'; for (const c of closed) h += `<div class="muted">${CASE_HEAD[c.kind]}: ${{ solved: 'solved', spared: 'settled quietly', failed: 'never solved', closed: 'closed' }[c.status]}</div>`; }

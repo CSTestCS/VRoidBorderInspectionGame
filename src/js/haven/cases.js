@@ -6,7 +6,7 @@ import { RNG } from '../util.js';
 import { OBJECTS } from '../objects.js';
 import { toneOf } from './talk.js';
 
-export const CASE_TITLE = { smuggling: 'contraband', impostor: 'false papers', violence: 'the attacks' };
+export const CASE_TITLE = { smuggling: 'contraband', impostor: 'false papers', violence: 'attacks' };
 export const CASE_HEAD = { smuggling: 'Contraband in the Haven', impostor: 'A resident with false papers', violence: 'Someone is attacking residents' };
 const BOUNTY = { smuggling: 45, impostor: 35, violence: 60 };
 
@@ -89,7 +89,7 @@ export function advanceHaven(game, toDay) {
         }
       }
       if (r.flags.contraband?.length && since >= 2 && !r.spared && openCaseOnce(game, 'smuggling', r, day, { thing: OBJECTS[r.flags.contraband[0]]?.label?.toLowerCase() || 'something' })) {
-        news(game, day, `The Watch found ${game.cases.at(-1).thing}s changing hands in the Haven. Someone brought them in past the gate.`, 'bad');
+        news(game, day, `The Watch found contraband changing hands in the Haven (${game.cases.at(-1).thing}). Someone brought it in past the gate.`, 'bad');
       }
       if (r.flags.falseId && since >= 3 && !r.spared && openCaseOnce(game, 'impostor', r, day)) {
         news(game, day, `A records clerk found papers that don't add up: someone admitted recently isn't who they claimed to be.`);
@@ -112,7 +112,7 @@ export function advanceHaven(game, toDay) {
         }
       }
       if (c.kind === 'violence' && age >= 12) { c.status = 'failed'; s.gone = 'fled'; s.goneDay = day; news(game, day, `The attacks stopped. Whoever did it has slipped out of the Haven.`); }
-      if (c.kind === 'smuggling' && age >= 9) { c.status = 'failed'; game.credits -= 15; news(game, day, `The ${c.thing} trade went quiet before anyone was caught. The Council fined you 15 cr.`, 'bad'); }
+      if (c.kind === 'smuggling' && age >= 9) { c.status = 'failed'; game.credits -= 15; news(game, day, `The contraband trade went quiet before anyone was caught. The Council fined you 15 cr.`, 'bad'); }
       if (c.kind === 'impostor' && age >= 10) { c.status = 'failed'; news(game, day, `The records office gave up on the mismatched papers.`); }
     }
   }
@@ -135,7 +135,7 @@ export function nextClue(c) {
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const RUMOUR = {
-  smuggling: ["I've seen someone selling {thing}s out back. {d}, I think.", "Don't tell anyone I said so, but the one moving {thing}s... {d}."],
+  smuggling: ["I've seen someone selling things out back. {thing}, that sort of thing. {d}, I think.", "Don't tell anyone I said so, but the one moving contraband around... {d}."],
   impostor: ["Someone here answered to a different name once. {d}, if I remember right.", "I overheard someone get their own name wrong. {d}."],
   violence: ["I saw someone running from the Canteen the night of the attack. {d}.", "Whoever hurt {victim}... I caught a glimpse. {d}."],
 };
@@ -151,7 +151,7 @@ const DEFLECT = {
 };
 export function rumourLine(c, d, game) {
   const victim = c.victim ? game.residents.find((r) => r.id === c.victim) : null;
-  const t = pick(RUMOUR[c.kind]).replace('{thing}', c.thing || 'contraband').replace('{victim}', victim ? victim.spec.card.first : 'them');
+  const t = pick(RUMOUR[c.kind]).replace('{thing}', (c.thing || 'contraband').replace(/^./, (x) => x.toUpperCase())).replace('{victim}', victim ? victim.spec.card.first : 'them');
   return t.replace('{d}', d.charAt(0).toUpperCase() + d.slice(1));
 }
 export const nothingLine = (r) => pick(NOTHING[toneOf(r)]);
