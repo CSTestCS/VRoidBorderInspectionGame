@@ -1368,13 +1368,7 @@ export class Game {
     const run = this.run;
     if (!run || run.clothesReturned) return;
     if (!['inspect'].includes(run.phase)) { this.ui.toast('Finish washing the visitor first.', 'warn'); return; }
-    run.clothesReturned = true;
-    // washing removes dirt but not contamination
-    for (const s of run.ch.clothSurf.values()) { s.layers.ov.data.fill(0); s.layers.glow.data.fill(0); s.layers.ov.dirty = s.layers.glow.dirty = true; }
-    paintClothing(run.ch, run.spec, { washed: true });
-    for (const id of run.washer) run.ch.setItemVisible(id, true);
-    run.ch.setClothWet(0); // out of the washer and dryer
-    run.clothSweat = 0; run.clothSoil = 0;
+    this.dressVisitor(run);
     this.favor(run, 6);
     this.scare(run, -0.12);
     run.ch.animator.setPose('idle');
@@ -1387,6 +1381,16 @@ export class Game {
     this.ui.toast(burned ? `Clothes returned (${burned} item${burned > 1 ? 's' : ''} burned).` : 'Clothes returned.');
     this.rebake(300);
     this.emit('clothesReturned');
+  }
+
+  // Put the washed clothes back on (washing removes dirt but not contamination).
+  dressVisitor(run) {
+    run.clothesReturned = true;
+    for (const s of run.ch.clothSurf.values()) { s.layers.ov.data.fill(0); s.layers.glow.data.fill(0); s.layers.ov.dirty = s.layers.glow.dirty = true; }
+    paintClothing(run.ch, run.spec, { washed: true });
+    for (const id of run.washer) run.ch.setItemVisible(id, true);
+    run.ch.setClothWet(0); // out of the washer and dryer
+    run.clothSweat = 0; run.clothSoil = 0;
   }
 
   openTerminal() {
@@ -1436,7 +1440,7 @@ export class Game {
     if (this.player.tool === 'hose') this.player.setTool('hand');
     this.emit('disposed', choice);
     audio.button();
-    if (choice !== 'tank' && !run.clothesReturned) { run.phase = 'inspect'; this.returnClothes(); }
+    if (!['tank', 'interro'].includes(choice) && !run.clothesReturned) { run.phase = 'inspect'; this.returnClothes(); }
     const ch = run.ch;
     ch.turnTarget = null;
     if (choice === 'admit' || choice === 'deny') {
@@ -1480,6 +1484,8 @@ export class Game {
       this.scare(run, 0.4);
       this.react('interro', 'angry', 0.7);
       run.proxies?.dispose();
+      if (run.armsUp) { run.armsUp = false; ch.animator.setPose('idle'); }
+      if (!run.clothesReturned) this.world.washerLamp.material.emissiveIntensity = 0;
       this.recordResults(run.spec, this.evaluate(run, 'interro'));
       this.noteAttitude(run);
       await this.sendToInterrogation(run);
@@ -1753,6 +1759,12 @@ export class Game {
     ch.face.setBase(choice === 'admit' ? { happy: 0.3 } : { sad: 0.5, angry: 0.3 });
     this.react(choice === 'admit' ? 'admit' : 'deny', choice === 'admit' ? 'happy' : 'angry', 0.8, run);
     await sleep(1200);
+    // held without their clothes: they get them back on the way out of the cell
+    if (!run.clothesReturned) {
+      this.dressVisitor(run);
+      this.ui.toast(`${this.speakerName(ch)} is handed their washed clothes on the way out.`);
+      this.rebake(300);
+    }
     await this.walkPath(ch, PATHS.interroToDecon, WALK);
     await this.walkOut(run, choice === 'admit');
   }
@@ -1977,7 +1989,7 @@ export class Game {
       data.midDay = {
         queue: [...front, ...this.queue], dayTotal: this.dayTotal, rainy: this.rainy,
         dayLog: this.dayLog.map((e) => ({ spec: e.spec, name: e.name, results: e.results, delta: e.delta, favor: e.favor, admire: e.admire })),
-        interro: ir ? { spec: ir.spec, idStamp: ir.idStamp, favor: ir.favor ?? 0, washer: ir.washer || [], released: !!ir.released } : null,
+        interro: ir ? { spec: ir.spec, idStamp: ir.idStamp, favor: ir.favor ?? 0, washer: ir.washer || [], released: !!ir.released, clothesReturned: ir.clothesReturned !== false } : null,
       };
     }
     try { await storeSet('save', data); } catch (e) { console.warn('save failed', e); }
@@ -2008,9 +2020,10 @@ export class Game {
   async restoreInterro(info) {
     const spec = info.spec;
     const ch = await buildVisitorCharacter(spec, this.modelsById);
-    for (const it of ch.items.values()) if (!['underwear', 'fixed'].includes(it.category)) ch.setItemVisible(it.id, (info.washer || []).includes(it.id));
+    const dressed = info.clothesReturned !== false;
+    for (const it of ch.items.values()) if (!['underwear', 'fixed'].includes(it.category)) ch.setItemVisible(it.id, dressed && (info.washer || []).includes(it.id));
     ch.knownName = `${spec.card.first} ${spec.card.last}`;
-    const run = { spec, ch, found: [], fate: {}, idStamp: info.idStamp, favor: info.favor, washer: info.washer || [], released: info.released, phase: 'interrogation', clothesReturned: true };
+    const run = { spec, ch, found: [], fate: {}, idStamp: info.idStamp, favor: info.favor, washer: info.washer || [], released: info.released, phase: 'interrogation', clothesReturned: dressed };
     ch.face.attitude = (run.favor ?? 0) / 100;
     this.scene.add(ch.root);
     const seat = PATHS.deconToInterro[PATHS.deconToInterro.length - 1];
