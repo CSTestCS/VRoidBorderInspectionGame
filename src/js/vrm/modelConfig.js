@@ -70,7 +70,6 @@ export function defaultConfig(modelEntry, analysis) {
     sex: guessSex(modelEntry.name + ' ' + modelEntry.id),
     age: guessAge(modelEntry.name + ' ' + modelEntry.id),
     enabled: true,
-    uwThreshold: 60,
     rev: CONFIG_REV,
     materials: {},
     pieces: {},

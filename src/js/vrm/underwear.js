@@ -1,11 +1,9 @@
-// Underwear catalogue, random selection, compositing and built-in underwear
-// removal. All textures are 2048px and already mapped to the VRoid body UVs.
+// Underwear catalogue, random selection and compositing. All textures are 2048px and already mapped to the VRoid body UVs.
 import { luminance, hsl } from '../util.js';
 import { listCustomUnderwear, saveCustomUnderwear, deleteCustomUnderwear, storeGet, storeSet } from '../platform.js';
 
 const BASE = '../assets/underwear/';
 let manifest = null;
-let regionMask = null; // Uint8Array 1024*1024
 const imgCache = new Map();
 
 export function loadImage(url) {
@@ -36,13 +34,6 @@ export async function initUnderwear() {
   try { prefs = { disabled: [], ...((await storeGet('underwearPrefs')) || {}) }; } catch {}
   // the player's imported pieces join the catalogue
   for (const c of await listCustomUnderwear()) addToManifest(c);
-  const img = await loadImage(BASE + 'region-mask.png');
-  const c = canvas(1024, 1024);
-  const g = c.getContext('2d', { willReadFrequently: true });
-  g.drawImage(img, 0, 0, 1024, 1024);
-  const d = g.getImageData(0, 0, 1024, 1024).data;
-  regionMask = new Uint8Array(1024 * 1024);
-  for (let i = 0; i < regionMask.length; i++) regionMask[i] = d[i * 4] > 127 ? 1 : 0;
   return manifest;
 }
 export const getManifest = () => manifest;
@@ -280,76 +271,3 @@ export async function composeUnderwear(spec, size = 2048) {
   return c;
 }
 
-// ---- built-in underwear removal --------------------------------------------
-// The VRoid body texture has underwear painted on. Inside the union of all
-// underwear shapes, pixels that differ strongly from the skin colour are
-// treated as painted underwear and filled in from surrounding skin.
-export function cleanBodyTexture(image, threshold = 60) {
-  const W = image.width, H = image.height;
-  const c = canvas(W, H);
-  const g = c.getContext('2d', { willReadFrequently: true });
-  g.drawImage(image, 0, 0);
-  if (!regionMask || threshold <= 0) return c;
-  const d = g.getImageData(0, 0, W, H);
-  const px = d.data;
-  const inRegion = (x, y) => regionMask[((y * 1024 / H) | 0) * 1024 + ((x * 1024 / W) | 0)];
-  // skin reference colour = median outside region
-  const rs = [], gs = [], bs = [];
-  for (let y = 0; y < H; y += 7) for (let x = 0; x < W; x += 7) {
-    const i = (y * W + x) * 4;
-    if (px[i + 3] > 128 && !inRegion(x, y)) { rs.push(px[i]); gs.push(px[i + 1]); bs.push(px[i + 2]); }
-  }
-  const med = (a) => { a.sort((p, q) => p - q); return a[a.length >> 1] || 255; };
-  const R = med(rs), G = med(gs), B = med(bs);
-  const th2 = threshold * threshold;
-  const mark = new Uint8Array(W * H);
-  let minX = W, minY = H, maxX = 0, maxY = 0;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (!inRegion(x, y)) continue;
-    const i = (y * W + x) * 4;
-    const dr = px[i] - R, dg = px[i + 1] - G, db = px[i + 2] - B;
-    if (dr * dr + dg * dg + db * db > th2) {
-      mark[y * W + x] = 1;
-      if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
-    }
-  }
-  if (maxX < minX) return c;
-  // dilate twice (catches anti-aliased edges)
-  for (let pass = 0; pass < 2; pass++) {
-    const nm = mark.slice();
-    for (let y = Math.max(1, minY - 2); y < Math.min(H - 1, maxY + 3); y++) for (let x = Math.max(1, minX - 2); x < Math.min(W - 1, maxX + 3); x++) {
-      if (mark[y * W + x]) continue;
-      if (mark[y * W + x - 1] || mark[y * W + x + 1] || mark[(y - 1) * W + x] || mark[(y + 1) * W + x]) nm[y * W + x] = 1;
-    }
-    mark.set(nm);
-    minX = Math.max(1, minX - 1); minY = Math.max(1, minY - 1); maxX = Math.min(W - 2, maxX + 1); maxY = Math.min(H - 2, maxY + 1);
-  }
-  // onion-peel fill from the boundary inwards
-  const queue = new Int32Array(W * H);
-  let qh = 0, qt = 0;
-  const queued = new Uint8Array(W * H);
-  for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
-    const p = y * W + x;
-    if (!mark[p]) continue;
-    if (!mark[p - 1] || !mark[p + 1] || !mark[p - W] || !mark[p + W]) { queue[qt++] = p; queued[p] = 1; }
-  }
-  const nb = [-1, 1, -W, W, -W - 1, -W + 1, W - 1, W + 1];
-  while (qh < qt) {
-    const p = queue[qh++];
-    let sr = 0, sg = 0, sb = 0, n = 0;
-    for (const o of nb) {
-      const q = p + o;
-      if (q < 0 || q >= W * H) continue;
-      if (!mark[q]) { const i = q * 4; sr += px[i]; sg += px[i + 1]; sb += px[i + 2]; n++; }
-    }
-    const i = p * 4;
-    if (n) { px[i] = sr / n; px[i + 1] = sg / n; px[i + 2] = sb / n; } else { px[i] = R; px[i + 1] = G; px[i + 2] = B; }
-    mark[p] = 0;
-    for (const o of nb) {
-      const q = p + o;
-      if (q >= 0 && q < W * H && mark[q] && !queued[q]) { queued[q] = 1; queue[qt++] = q; }
-    }
-  }
-  g.putImageData(d, 0, 0);
-  return c;
-}

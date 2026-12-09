@@ -570,7 +570,11 @@ export class Animator {
     if (hips) {
       let y = 0, x = 0;
       // sitDrop: how far (metres) the hips sink when sitting, so they land on a cot edge or a tub floor
-      if (this.pose === 'sit') y = this.sitDrop != null ? -this.sitDrop / (this.vrm.scene.scale.x || 1) : -0.42 * (this.vrmScaleHint || 1);
+      if (this.pose === 'sit') {
+        // default: an ordinary chair seat (0.46 m), whatever the person's height
+        const sc = this.vrm.scene.scale.x || 1;
+        y = this.sitDrop != null ? -this.sitDrop / sc : -Math.max(0.1, this.hipsRest.y * sc - 0.46) / sc;
+      }
       if (this.walking) y += Math.abs(Math.cos(this.walkPhase)) * 0.03 - 0.025;
       if (this.floatMode) y += Math.sin(this.time * 0.7) * 0.04;
       if (this.standing && !this.walking) { x = this.weightCur * 0.035; y -= Math.abs(this.weightCur) * 0.012 + (this.mood === 'cold' ? 0.01 : 0); }

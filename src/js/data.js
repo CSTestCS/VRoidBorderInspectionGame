@@ -300,8 +300,6 @@ export const UW_OWN = {
   worse: ["I hate these. They were all I had.", "Everyone says they're fine. I think they're awful."],
 };
 // things found on the skin after stripping
-export const PACKAGE_EXPOSED = ["That's— that's a medical dressing.", "Don't touch that. It's... a brace.", "Oh. Right. I forgot that was there.", "…", "I can explain that."];
 export const PACKAGE_FOUND = ["Please, I needed to get that inside...", "Someone made me carry it. I swear.", "Fine. Take it.", "That wasn't mine. I mean— it was taped there by someone else."];
-export const TICK_NOTICE = ["Wait— is that a bug on me?", "What's that dark spot? Is it moving?", "Something's been itching for days...", "Oh no. Oh no, is that a tick?"];
 export const TICK_PULL = ["Ow! What was that?!", "Was that— was that ON me?", "Ugh. Ugh! Get them all off!", "Ah! That stung.", "Thank you. I think."];
 export const TICK_BURROW = ["Ah— something's biting! It's going IN!", "Ow, ow! What is that?! It burns!", "Something just— dug into me!"];

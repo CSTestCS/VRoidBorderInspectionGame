@@ -4,7 +4,6 @@ import { loadVRM } from './loader.js';
 import { convertMaterial, patchMaterial, BLANK_TEXTURE, applyFabric, defaultFabric } from './materials.js';
 import { applyExpressionConfig } from './expressions.js';
 import { uvDensity } from './fabricTextures.js';
-import { cleanBodyTexture } from './underwear.js';
 import { Surface } from './fx.js';
 import { paintDamp } from './damp.js';
 import { applyBodyShape } from './shape.js';
@@ -20,32 +19,18 @@ function skinLayer() {
   return skinLayerTex;
 }
 
-const cleanedCache = new Map();
-function cleanedBody(modelId, image, threshold) {
-  const key = modelId + '|' + threshold;
-  if (!cleanedCache.has(key)) {
-    const c = cleanBodyTexture(image, threshold);
-    const t = new THREE.CanvasTexture(c);
-    t.flipY = false;
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
-    cleanedCache.set(key, t);
+// One shared base skin texture (VRoid body UVs) for every character's body; the
+// skin tone tints it. It replaces each model's own body texture, which may have
+// underwear painted on.
+let baseSkinTex = null;
+function baseSkin() {
+  if (!baseSkinTex) {
+    baseSkinTex = new THREE.TextureLoader().load('../assets/skin/body-base.webp');
+    baseSkinTex.flipY = false; baseSkinTex.colorSpace = THREE.SRGBColorSpace; baseSkinTex.anisotropy = 8;
   }
-  return cleanedCache.get(key);
+  return baseSkinTex;
 }
-// Run the (slow, one-off) built-in underwear removal for a model ahead of time.
-export function prepareModel(loaded, cfg) {
-  for (const p of loaded.parts) {
-    const role = cfg.materials[p.key]?.role || p.role;
-    if (role !== 'bodySkin') continue;
-    const img = (p.src.map || p.src.uniforms?.map?.value)?.image;
-    if (img) cleanedBody(loaded.model.id, img, cfg.uwThreshold ?? 60);
-  }
-}
-
-export function clearCleanedCache(modelId) {
-  for (const k of [...cleanedCache.keys()]) if (k.startsWith(modelId + '|')) { cleanedCache.get(k).dispose(); cleanedCache.delete(k); }
-}
+export function prepareModel() { baseSkin(); }
 
 const ANCHORS = { top: 'chest', outer: 'chest', bottom: 'hips', onepiece: 'spine', socks: 'leftLowerLeg', shoes: 'leftFoot', gloves: 'leftHand', hat: 'head', accessory: 'upperChest' };
 
@@ -137,10 +122,7 @@ export class Character {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       let mat = convertMaterial(part.src, role);
-      if (role === 'bodySkin' && part.src.map !== undefined) {
-        const img = (part.src.map || part.src.uniforms?.map?.value)?.image;
-        if (img && opts.cleanUnderwear !== false) mat.map = cleanedBody(model.id, img, cfg.uwThreshold ?? 60);
-      }
+      if (role === 'bodySkin' && part.src.map !== undefined) mat.map = baseSkin();
       part.src.dispose();
       mesh.material = mat;
       this.ownedMaterials.push(mat);

@@ -14,7 +14,7 @@ import { patchMaterial, GLOBAL_UNIFORMS } from './vrm/materials.js';
 import { OBJECTS, METAL, buildObject } from './objects.js';
 import { ObjectViewer } from './objectViewer.js';
 import { openRulebook } from './rulebook.js';
-import { REACT, GREETINGS, HANDOVER, NAME_HESITATE, NO_CONTRABAND, NO_CONTRABAND_LIE, NO_BITE, NO_BITE_LIE, INTERRO_Q, INTERRO_ANSWERS, OVERHOSE, TRAIT_LINES, IDLE_CHATTER, TONE, SOIL_LINES, SOIL_AFTER, SOIL_ARRIVED, SOIL_EXPOSED, SOIL_CLOTHES, SWEAT_LINES, SWEAT_HEAT, TERRIFIED, UW_FEEL, UW_OWN, PACKAGE_EXPOSED, PACKAGE_FOUND, TICK_NOTICE, TICK_PULL, TICK_BURROW } from './data.js';
+import { REACT, GREETINGS, HANDOVER, NAME_HESITATE, NO_CONTRABAND, NO_CONTRABAND_LIE, NO_BITE, NO_BITE_LIE, INTERRO_Q, INTERRO_ANSWERS, OVERHOSE, TRAIT_LINES, IDLE_CHATTER, TONE, SOIL_LINES, SOIL_AFTER, SOIL_ARRIVED, SOIL_EXPOSED, SOIL_CLOTHES, SWEAT_LINES, SWEAT_HEAT, TERRIFIED, UW_FEEL, UW_OWN, PACKAGE_FOUND, TICK_PULL, TICK_BURROW } from './data.js';
 import { updateExtrasVisibility, detachExtra, SPOTS as BODY_SPOTS } from './vrm/bodyExtras.js';
 import { Drips, emitDrips } from './vrm/drips.js';
 import { spokenDate } from './pron.js';
@@ -318,18 +318,24 @@ export class Game {
     // shouted words (all capitals, or a double '!') get a shouting voice; callers can ask for a style (e.g. a whisper)
     const shouting = /\b[A-Z]{3,}\b/.test(text.replace(/\b(?:ID|OK|TV)\b/g, '')) || /!!/.test(text);
     const emotion = opts.emotion || (shouting ? 'shout' : null) || ch?.face?.timed?.[ch.face.timed.length - 1]?.name || (ch?.face?.base?.sad > 0.3 ? 'sad' : att < -0.4 ? 'angry' : ch?.face?.base?.happy > 0.3 || att > 0.45 ? 'happy' : 'neutral');
-    const v = ch
-      ? audio.voice(text, female, { profile: ch.voice, radio: behindGlass, pan: behindGlass ? 0 : pan, emotion, template, overrides: this.nameSay(ch) })
-      : audio.voice(text, false, { profile: this.interrogatorVoice || (this.interrogatorVoice = makeVoiceProfile(4242, 'male', 'adult')), radio: true, template });
-    const dur = v.duration || text.length * 0.05;
-    ch?.face?.talk(dur + 0.5, v.syllables);
-    // a new line cuts off whatever this speaker was still saying
+    // a speaker always finishes their current line: a new one waits its turn
     const key = ch || this;
-    key._voiceStop?.();
-    key._voiceStop = v.stop;
-    const an = ch?.animator;
-    if (an && text.length > 28 && !an.walking && an.pose !== 'armsUp' && Math.random() < an.personality.gesture) an.play(Math.random() < 0.6 ? 'explain' : 'explainL');
-    this.ui.subtitle(who || (ch?.spec ? this.speakerName(ch) : ''), text, Math.max(2.5, dur + 1.2));
+    const now = performance.now() / 1000;
+    const delay = key._busyUntil > now ? key._busyUntil - now + 0.25 : 0;
+    const v = ch
+      ? audio.voice(text, female, { profile: ch.voice, radio: behindGlass, pan: behindGlass ? 0 : pan, emotion, template, overrides: this.nameSay(ch), delay })
+      : audio.voice(text, false, { profile: this.interrogatorVoice || (this.interrogatorVoice = makeVoiceProfile(4242, 'male', 'adult')), radio: true, template, delay });
+    const dur = v.duration || text.length * 0.05;
+    key._busyUntil = now + delay + dur;
+    const start = () => {
+      if (ch && ch.root && !ch.root.parent) return; // they left in the meantime
+      ch?.face?.talk(dur + 0.5, v.syllables);
+      const an = ch?.animator;
+      if (an && text.length > 28 && !an.walking && an.pose !== 'armsUp' && Math.random() < an.personality.gesture) an.play(Math.random() < 0.6 ? 'explain' : 'explainL');
+      this.ui.subtitle(who || (ch?.spec ? this.speakerName(ch) : ''), text, Math.max(2.5, dur + 1.2));
+    };
+    if (delay > 0) setTimeout(start, delay * 1000); else start();
+    return delay + dur;
     return dur;
   }
   // a premade character's own pronunciation of their name
@@ -1093,21 +1099,8 @@ export class Game {
     const ch = run.ch;
     if (!ch?.bodyExtras?.length) return;
     updateExtrasVisibility(ch);
-    for (const e of ch.bodyExtras) {
-      if (!e.obj.visible || e.seen) continue;
-      e.seen = true;
-      if (run.phase === 'booth' || run.washing) continue;
-      const pick = (a) => a[Math.floor(Math.random() * a.length)];
-      if (e.kind === 'package' && !run._pkgSaid) {
-        run._pkgSaid = true;
-        this.scare(run, 0.25);
-        ch.face.flash('surprised', 0.7, 1.5);
-        if (Math.random() < 0.75) setTimeout(() => this.run === run && this.say(ch, pick(PACKAGE_EXPOSED)), 1400);
-      } else if (e.kind === 'tick' && !run._tickSaid && Math.random() < 0.6) {
-        run._tickSaid = true;
-        setTimeout(() => this.run === run && this.say(ch, pick(TICK_NOTICE)), 1800);
-      }
-    }
+    // the visitor never points these out: spotting them is the officer's job
+    for (const e of ch.bodyExtras) if (e.obj.visible) e.seen = true;
   }
 
   extraHover(run, origin, dir) {
@@ -1141,9 +1134,8 @@ export class Game {
     ch.face.flash('angry', 0.5, 0.8);
     if (Math.random() < 0.5) ch.animator.play('flinch');
     this.scare(run, 0.06);
-    const left = ch.bodyExtras.filter((x) => x.kind === 'tick' && !x.data.gone).length;
     if (Math.random() < 0.55) this.say(ch, TICK_PULL[Math.floor(Math.random() * TICK_PULL.length)]);
-    this.ui.toast(left ? `Tick removed (${left} more still attached somewhere).` : 'Tick removed. Dropped in the incinerator chute.');
+    this.ui.toast('Tick removed. Dropped in the incinerator chute.'); // never says whether more are left
     this.emit('tickPulled');
   }
 

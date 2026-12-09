@@ -86,6 +86,15 @@ function clothSlots(rng, cfg) {
 function dateStr(y, m, d) { return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; }
 function ageRange(age) { return age === 'old' ? [58, 79] : age === 'adult' ? [30, 52] : [18, 32]; }
 
+// adult stature, independent of the avatar's own height (rare very short/tall people included)
+export function randomHeightCm(rng, sex, age) {
+  const male = sex === 'male';
+  let h = rng.gauss(male ? 176 : 163, male ? 8.5 : 7.5);
+  if (rng.chance(0.04)) h += rng.gauss(0, 12); // the odd outlier
+  if (age === 'old') h -= rng.float(1, 5);
+  return Math.round(Math.max(138, Math.min(208, h)));
+}
+
 // models: [{ entry, cfg, height }]
 export function generateVisitor(seed, models, opts = {}) {
   const rng = new RNG(seed);
@@ -98,8 +107,9 @@ export function generateVisitor(seed, models, opts = {}) {
   const tools = opts.tools || null;
   const canUV = !tools || tools.light >= 2, canGeiger = !tools || tools.geiger >= 1;
   const problems = new Set(opts.problems || rollProblems(rng, tools));
-  let scale = rng.float(0.95, 1.05);
-  if (pm?.heightCm) scale = pm.heightCm / (M.height * 100);
+  // height is drawn for the person, not the avatar: the model is scaled to fit it
+  const target = pm?.heightCm || randomHeightCm(rng, sex, cfg.age);
+  const scale = target / (M.height * 100);
   const heightCm = Math.round(M.height * scale * 100);
   const look = { ...lookFor(rng, sex, cfg.age), slots: clothSlots(rng, cfg), scale };
   // build: its own random stream so existing visitors' other rolls don't shift
@@ -488,7 +498,6 @@ export async function buildVisitorCharacter(spec, modelsById, { lowRes = false, 
     Object.assign(ch.animator.personality, { styles: PT.styles.slice(), gesture: PT.gesture, idle: PT.idle || {}, pace: PT.pace || 1, kind: spec.personality || spec.premade?.personality });
     ch.animator.armStyle = PT.styles[0];
   }
-  ch.animator.vrmScaleHint = spec.scale || 1;
   return ch;
 }
 

@@ -264,7 +264,7 @@ export function speak(ctx, destination, noiseBuffer, text, opts = {}) {
   const data = renderVoice(segs, T, P, E, vsr, seed, { bright, breath, amp: E.amp * (exclaim ? 1.08 : 1) });
   const buf = ctx.createBuffer(1, data.length, vsr);
   buf.getChannelData(0).set(data);
-  const t0 = ctx.currentTime + 0.03;
+  const t0 = ctx.currentTime + 0.03 + Math.max(0, opts.delay || 0);
 
   // ---- playback: intercom and panning ----
   const src = ctx.createBufferSource(); src.buffer = buf;

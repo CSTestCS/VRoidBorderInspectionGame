@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { el, RNG, hex } from './util.js';
 import { listAllModels, importModels, deleteModel, storeSet, saveTextFile, pickTextFile } from './platform.js';
 import { loadVRM, forgetBuffer } from './vrm/loader.js';
-import { Character, clearCleanedCache } from './vrm/character.js';
+import { Character } from './vrm/character.js';
 import { CATEGORIES, MATERIAL_ROLES, COLOR_SLOTS, resolveConfig } from './vrm/modelConfig.js';
 import { chooseUnderwear, composeUnderwear } from './vrm/underwear.js';
 import { SKIN_TONES, HAIR_NATURAL, EYE_COLORS, clothColor } from './palettes.js';
@@ -171,7 +171,7 @@ export class Workshop {
     const c = this.cfg;
     return {
       format: 'haven-checkpoint-model-config', version: 2, exportedAt: new Date().toISOString(),
-      model: { sex: c.sex, age: c.age, enabled: c.enabled !== false, uwThreshold: c.uwThreshold ?? 60 },
+      model: { sex: c.sex, age: c.age, enabled: c.enabled !== false },
       // every expression as it currently stands (customised or the model's own default binding)
       expressions: this.ch ? Object.fromEntries(expressionNames(this.ch.vrm).map((n) => [n, Object.fromEntries(Object.entries(readBinds(this.ch.vrm, n)).filter(([, w]) => w > 0))])) : JSON.parse(JSON.stringify(c.expressions || {})),
     };
@@ -199,7 +199,6 @@ export class Workshop {
     if (['female', 'male'].includes(model.sex)) c.sex = model.sex;
     if (['young', 'adult', 'old'].includes(model.age)) c.age = model.age;
     if (typeof model.enabled === 'boolean') c.enabled = model.enabled;
-    if (Number.isFinite(model.uwThreshold) && model.uwThreshold !== c.uwThreshold) { c.uwThreshold = Math.max(0, Math.min(160, model.uwThreshold)); clearCleanedCache(this.current.id); }
     // expression bindings only apply to blend shapes this model has
     const have = new Set(this.ch ? morphNames(this.ch.vrm) : []);
     let skipped = 0;
@@ -275,10 +274,6 @@ export class Workshop {
     P.append(field('Body type', sel([['female', 'Female (bras + all underwear, 20% prints)'], ['male', 'Male (briefs/boxers, no bra)']], cfg.sex, (v) => { cfg.sex = v; this.markDirty(); this.rebuild(); })));
     P.append(field('Age group', sel([['young', 'Young (18-32)'], ['adult', 'Adult (30-52)'], ['old', 'Old (58+)']], cfg.age, (v) => { cfg.age = v; this.markDirty(); })));
     P.append(field('Use for visitors', el('input', { type: 'checkbox', checked: cfg.enabled !== false, onchange: (e) => { cfg.enabled = e.target.checked; this.markDirty(); } })));
-    const thr = el('input', { type: 'range', min: 0, max: 160, value: cfg.uwThreshold ?? 60, onchange: async (e) => { cfg.uwThreshold = Number(e.target.value); clearCleanedCache(this.current.id); this.markDirty(); await this.rebuild(); } });
-    P.append(field('Built-in underwear removal', thr));
-    P.append(el('p', { class: 'muted', style: { fontSize: '12px' } }, 'Underwear painted into the body texture is erased and replaced. Lower = more aggressive removal; 0 disables. Use "Toggle new underwear" to see the cleaned skin.'));
-
     P.append(el('h3', {}, 'Textures / materials'));
     for (const m of this.analysis.materials) {
       const mc = cfg.materials[m.key];

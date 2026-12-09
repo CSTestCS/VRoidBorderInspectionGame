@@ -10,6 +10,7 @@ import { chooseUnderwear, composeUnderwear } from './vrm/underwear.js';
 import { SKIN_TONES, HAIR_NATURAL, HAIR_OLD, HAIR_DYED, EYE_COLORS, SCLERA, clothColor } from './palettes.js';
 import { FIRST_F, FIRST_M, LAST } from './data.js';
 import { makeVoiceProfile } from './voice.js';
+import { randomHeightCm } from './visitor.js';
 import { audio } from './audio.js';
 
 export { PERSONALITIES } from './personality.js';
@@ -34,7 +35,7 @@ export function randomPremade(models, rng = new RNG((Math.random() * 1e9) | 0)) 
   return {
     id: 'pm_' + Date.now().toString(36) + rng.int(100, 999), enabled: true,
     first: rng.pick(sex === 'male' ? FIRST_M : FIRST_F), last: rng.pick(LAST), modelId: M.entry.id,
-    heightCm: Math.round(M.height * 100),
+    heightCm: randomHeightCm(rng, sex, M.cfg.age),
     look: {
       skin: rng.weighted(SKIN_TONES), hair: hairE.rgb, eye: eyeE.rgb,
       slots: { A: clothColor(rng, 'top'), B: clothColor(rng, 'bottom'), C: clothColor(rng, 'top'), D: clothColor(rng, 'shoes'), dark: clothColor(rng, 'shoes').map((x) => x * 0.6), light: [0.86, 0.86, 0.83] },
@@ -263,14 +264,12 @@ export class CharacterCreator {
     P.append(field('Say first name as', el('input', { value: p.say.first, placeholder: 'e.g. TESS-ah', oninput: (e) => { p.say.first = e.target.value; this.markDirty(); } })));
     P.append(field('Say last name as', el('input', { value: p.say.last, placeholder: 'e.g. kwill', oninput: (e) => { p.say.last = e.target.value; this.markDirty(); } })));
     P.append(field('Model', sel(this.models.map((m) => [m.entry.id, `${m.cfg.name || m.entry.name} (${m.cfg.sex}, ${m.cfg.age})`]), p.modelId, async (v) => {
-      const old = this.modelOf(p.modelId), nm = this.modelOf(v);
+      const nm = this.modelOf(v);
       p.modelId = v; p.hidden = [];
-      if (old && nm) p.heightCm = Math.round(nm.height * 100 * (p.heightCm / (old.height * 100)));
       this.markDirty(); await this.rebuild(); this.renderPanel();
     })));
     if (M) {
-      const base = M.height * 100;
-      P.append(field('Height', slider(Math.round(base * 0.88), Math.round(base * 1.12), 1, p.heightCm, (v) => `${v} cm`, (v) => { p.heightCm = v; this.markDirty(); clearTimeout(this._ht); this._ht = setTimeout(() => this.rebuild(), 250); })));
+      P.append(field('Height', slider(138, 208, 1, p.heightCm, (v) => `${v} cm`, (v) => { p.heightCm = v; this.markDirty(); clearTimeout(this._ht); this._ht = setTimeout(() => this.rebuild(), 250); })));
     }
     P.append(field('Personality', sel(Object.entries(PERSONALITIES).map(([k, v]) => [k, v.label]), p.personality, async (v) => { p.personality = v; this.markDirty(); const P2 = PERSONALITIES[v]; this.ch?.animator.setPersonality(new RNG(99), P2.nervous); if (this.ch) this.ch.animator.armStyle = P2.styles[0]; })));
 
