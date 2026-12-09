@@ -12,6 +12,7 @@ import { placeAtRest } from '../beds.js';
 import { LOCATIONS, buildLocation } from './locations.js';
 import { scheduleResidents } from './residents.js';
 import { advanceHaven, openCases, nextClue, rumourLine, nothingLine, deflectLine, ACCUSE, SPARE_ASK, BOUNTIES, CASE_TITLE, CASE_HEAD, SICK } from './cases.js';
+import { QUESTIONS, askAbout, knownHTML } from './personal.js';
 import { tierOf, heartsHTML, pickTopics, shuffleAnswers, react, CONFESS, CONFESS_YES, CONFESS_NO, SWEET_GREET, COMPLIMENT } from './hangout.js';
 import { tasteOf, judge, fabricsFor, priceOf, COLORS, FABRIC_NAME, THANKS, GRUDGING } from './tailor.js';
 import { exposureOf, shameOf, noticedLine, caughtLine, politeLine, aboutLine, officerNote, isFlirty } from './exposure.js';
@@ -60,6 +61,7 @@ export class Haven {
     this.cluesFound = new Set(); // clue props examined today
     this.exposureSeen = new Set(); // residents who already reacted to the officer seeing them in underwear
     this.politeDone = new Set();
+    this.learnedToday = new Set(); // personal facts learned on this day off
     this.clock = 0;
     advanceHaven(g, this.dayKey); // what happened in the Haven since the last day off
     this.companion = null; // a resident following the officer (to the tailor)
@@ -413,13 +415,29 @@ export class Haven {
         setTimeout(() => { m.close(); this.hangout(ch, meal); }, 1200);
       } }, label));
     }
+    // getting to know them: a second row of personal questions
+    const personal = el('div', { class: 'row', style: { flexWrap: 'wrap', display: 'none', marginTop: '4px' } });
+    for (const [key, label] of QUESTIONS) {
+      const b = el('button', { onclick: () => {
+        b.disabled = true;
+        add('You', label, 'muted');
+        const res = askAbout(r, key, g.residents);
+        speak(res.line);
+        if (res.refused) { ch.face.flash('angry', 0.4, 1.5); return; }
+        if (res.note && !this.learnedToday.has(r.id + key)) { this.learnedToday.add(r.id + key); if (this.learnedToday.size % 3 === 0) this.bond(r, 1); hearts.innerHTML = heartsHTML(r); }
+        known.innerHTML = knownHTML(r);
+      } }, label);
+      personal.append(b);
+    }
+    opts.append(el('button', { onclick: (e) => { const open = personal.style.display === 'none'; personal.style.display = open ? 'flex' : 'none'; e.target.textContent = open ? 'Ask about them ▴' : 'Ask about them…'; } }, 'Ask about them…'));
     ask('chat', '"Just wanted to say hello."', () => {
       if (bandOf(r) === 'warm' && (r.affection || 0) >= 3) { speak(likeLine(r)); ch.setBlush(0.5); ch.face.flash('happy', 0.6, 2.5); }
       else speak(byeLine(r) === '...' ? '...' : bandOf(r) === 'cold' ? "Hello. Is that all?" : "Hello to you too!");
       if (first) this.bond(r, 1);
     });
     const hearts = el('div', { style: { marginBottom: '6px' } }); hearts.innerHTML = heartsHTML(r);
-    const content = el('div', { style: { width: '520px' } }, hearts, log, opts,
+    const known = el('div'); known.innerHTML = knownHTML(r);
+    const content = el('div', { style: { width: '520px' } }, hearts, known, log, opts, personal,
       el('div', { class: 'row' }, el('button', { class: 'primary', onclick: () => m.close() }, 'Goodbye')));
     const m = this.ui.modal(content, {
       title: ch.knownName,

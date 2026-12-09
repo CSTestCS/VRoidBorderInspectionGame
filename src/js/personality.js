@@ -18,11 +18,13 @@ export const PERSONALITIES = {
   stoic: { label: 'Stoic — says little, shows less', favor: 0, nervous: 0, styles: ['behind', 'relaxed', 'behind'], gesture: 0.1, expects: 0.65, shy: 0.4, chatter: 0.05, rate: 0.9, pitch: 0.97, idle: {}, pace: 1 },
   cheerful: { label: 'Cheerful — upbeat no matter what', favor: 18, nervous: 0.05, styles: ['clasped', 'relaxed', 'behind'], gesture: 0.8, expects: 0.4, shy: 0.8, chatter: 0.55, rate: 1.08, pitch: 1.06, idle: { wave: 2, bounce: 3, glance: 1 }, pace: 1.12 },
   suspicious: { label: 'Suspicious — distrusts the officer and the Haven', favor: -15, nervous: 0.35, styles: ['crossed', 'hug', 'behind'], gesture: 0.45, expects: 0.3, shy: 1, chatter: 0.3, rate: 1, pitch: 0.99, idle: { lookAround: 4, glance: 3 }, pace: 0.95 },
+  // cowards are terrified of the officer: much sweatier, and prone to losing control, worst of all up close
+  coward: { label: 'Coward — terrified of you; sweats and loses control easily', favor: 0, nervous: 1, styles: ['hug', 'modest', 'hug'], gesture: 0.3, expects: 0.2, shy: 1.35, chatter: 0.35, rate: 1.2, pitch: 1.08, idle: { lookAround: 4, rubArm: 3, lookDown: 3, checkNails: 1, footTap: 1 }, pace: 1.15, coward: true },
   polite: { label: 'Polite — formal, careful to cooperate', favor: 12, nervous: 0.2, styles: ['clasped', 'behind', 'clasped'], gesture: 0.35, expects: 0.55, shy: 1.1, chatter: 0.25, rate: 0.97, pitch: 1.01, idle: { smoothHair: 1, nod: 1 }, pace: 0.95 },
 };
 // how common each is among ordinary visitors
 export const PERSONALITY_WEIGHTS = [
   ['friendly', 1.2], ['calm', 1.4], ['shy', 1], ['nervous', 1.1], ['proud', 0.7], ['grumpy', 0.8],
-  ['chatty', 0.8], ['weary', 1.3], ['stoic', 0.8], ['cheerful', 0.7], ['suspicious', 0.8], ['polite', 1],
+  ['chatty', 0.8], ['weary', 1.3], ['stoic', 0.8], ['cheerful', 0.7], ['suspicious', 0.8], ['polite', 1], ['coward', 0.6],
 ];
 export const personalityOf = (spec) => PERSONALITIES[spec?.personality || spec?.premade?.personality] || PERSONALITIES.calm;

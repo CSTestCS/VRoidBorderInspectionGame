@@ -103,35 +103,7 @@ export const REACT = {
 // tank patients and questions are interspersed with idle chatter while waiting
 export const IDLE_CHATTER = ['How much longer?', 'Is it always this chilly in here?', 'Do you get many people through here?', '...', 'I could really use some water.', 'Nice place. Very... clean.'];
 
-export const MOTIVES_HARMLESS = [
-  { lie: 'any', text: "The card belonged to my brother. He died on the road. Mine burned with our house - I was scared you'd turn me away without one." },
-  { lie: 'any', text: 'I traded a month of food for this card. I had nothing else. I just wanted a chance to get in.' },
-  { lie: 'name', text: "I've used a different name since I left an abusive husband in Rustwater. I was afraid he'd find me in the records." },
-  { lie: 'details', text: 'The card is old. I was a child when it was issued - I lied about my age to get it so I could work. That is all.' },
-  { lie: 'portrait', text: "It's my cousin's card. We look nothing alike, I know. My own papers were stolen two days ago." },
-  { lie: 'seal', text: "A trader sold it to me. I didn't know it was fake, I swear. I can give you my real name - it's all I have." },
-  { lie: 'any', text: "I was a deserter from the militia. Not dangerous - I just didn't want to be shot for it. I'll cooperate with anything." },
-];
-export const MOTIVES_DANGEROUS = [
-  { text: "Subject eventually admitted to scouting the Haven's defences for the Ash Kings raider band. Map sketches found sewn into clothing lining." },
-  { text: "Subject's real identity matches a wanted notice: three killings in Copperline. Subject became violent during questioning." },
-  { text: "Subject refused to explain the false identity and repeatedly asked about the Haven's water supply and generator access." },
-  { text: "Subject is a known saboteur from the Pale Reach cult. Admitted intention to 'cleanse' the Haven." },
-  { text: 'Subject confessed to being sent by smugglers to set up a contraband route through the checkpoint.' },
-  { text: 'Story collapsed under questioning; subject was carrying coded notes and contact names for a raider network.' },
-];
-export const INTERRO_Q = [
-  'Why does your card not match you?',
-  'Who gave you this identity?',
-  'What is your real name?',
-  'What do you want inside the Haven?',
-  "Who sent you?",
-];
 // interrogation replies (by outcome) and a complaint when hosed far too long
-export const INTERRO_ANSWERS = {
-  harmless: ['I... I can explain.', 'Please, just listen.', 'I had no choice.'],
-  danger: ["I don't have to tell you anything.", 'You have no idea who you are dealing with.', '...'],
-};
 export const OVERHOSE = ['Are you done yet?! My skin is going wrinkly!', 'I think I am clean now. Very clean.', 'Enough! Please!'];
 
 // Personality-specific lines. When a visitor's personality has lines for a moment, they are used
@@ -241,6 +213,16 @@ export const TRAIT_LINES = {
     tank: ['A tank? What are you putting in me?', 'No. I do not trust those things.'],
     chatter: ['What are the cameras for?', 'Who else comes through here?', 'Why is that door locked?'],
   },
+  coward: {
+    greet: ['P-please don\'t hurt me. I\'ll do whatever you say.', 'I-I\'m not armed! I swear! Look, nothing!', 'Officer... sir... ma\'am... sorry. Sorry. Hello.'],
+    whereGo: ['Y-yes! Right away! Sorry!', 'Okay. Okay. I\'m going. Please don\'t shoot.', 'Down there? Alone? ...Okay.'],
+    strip: ['Everything? R-right now? Okay, okay, I\'m doing it, please don\'t be angry.', 'I\'m sorry I\'m shaking so much. I\'m sorry.', 'Please don\'t... please just don\'t hurt me.'],
+    hose: ['Aah! Is— is that water? Just water? Oh thank god...', 'I\'m sorry! I\'m sorry! I\'ll stand still!'],
+    dressed: ['Th-thank you. Thank you so much.', 'I can go? I can really go?'],
+    admit: ['I\'m in? I\'m really in? Oh, thank you, thank you!', 'I\'ll never cause any trouble. I promise. I promise.'],
+    deny: ['N-no, please! Not back out there! Please!', 'I\'ll die out there... please...'],
+    chatter: ['Are you... are you angry with me?', 'Did I do something wrong?', 'Is this the part where... no. Never mind. Sorry.'],
+  },
   polite: {
     greet: ['Good day, officer. My papers, if you please.', 'Thank you for seeing me.', 'Pardon the dust. It has been a long road.'],
     whereGo: ['Thank you. I will go right away.', 'Of course. Thank you.', 'Certainly.'],
@@ -263,6 +245,7 @@ export const TRAIT_PURPOSES = {
   stoic: ['Work.', 'Shelter.'],
   cheerful: ['New start! Everyone deserves one, right?', 'I heard there is music inside. Real music.'],
   suspicious: ['Why do you need to know?', 'Same as everyone. Safety. Supposedly.'],
+  coward: ['Because out there everything wants to kill me. Please. Please let me in.', 'I hid in a drainpipe for three days. I can\'t do that again.'],
   polite: ['I hope to offer my services as a tutor, if there is need.', 'I have family inside, and I would very much like to see them.'],
   calm: ['To live somewhere stable. That is all.', 'My settlement disbanded. This seemed the sensible choice.'],
   shy: ['I... I just want somewhere safe.', 'My friend is inside. She said it is nice.'],
@@ -270,7 +253,7 @@ export const TRAIT_PURPOSES = {
 
 // ---- body moisture, fear and underwear impressions ---------------------------------------
 // personality → how they handle embarrassment
-export const TONE = { shy: 'shy', nervous: 'shy', polite: 'shy', friendly: 'bold', proud: 'bold', cheerful: 'bold', chatty: 'bold', grumpy: 'gruff', suspicious: 'gruff', stoic: 'gruff', weary: 'gruff', calm: 'gruff' };
+export const TONE = { shy: 'shy', nervous: 'shy', polite: 'shy', friendly: 'bold', proud: 'bold', cheerful: 'bold', chatty: 'bold', grumpy: 'gruff', suspicious: 'gruff', stoic: 'gruff', weary: 'gruff', calm: 'gruff', coward: 'shy' };
 // wetting themselves out of sheer terror
 export const SOIL_LINES = {
   shy: ["Oh no... oh no, no, no...", "I— I'm so sorry... I couldn't... I was so scared...", "Please don't look at me. Please.", "I want to disappear..."],

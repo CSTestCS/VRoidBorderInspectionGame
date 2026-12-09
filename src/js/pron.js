@@ -4,6 +4,7 @@
 import { storeGet, storeSet } from './platform.js';
 import * as D from './data.js';
 import { OBJECTS } from './objects.js';
+import { MOTIVES } from './interrogation.js';
 
 export const pron = { words: {}, emphasis: {} };
 
@@ -18,7 +19,7 @@ export function spokenDate(iso) { const [y, m, d] = iso.split('-'); return `${Nu
 
 // ---- catalogue of everything the game says --------------------------------------
 const NAME_LISTS = ['FIRST_F', 'FIRST_M', 'LAST', 'ORIGINS'];
-const NOT_SPOKEN = new Set(['OCCUPATIONS', 'MOTIVES_HARMLESS', 'MOTIVES_DANGEROUS', 'NAME_HESITATE', ...NAME_LISTS]);
+const NOT_SPOKEN = new Set(['OCCUPATIONS', 'NAME_HESITATE', ...NAME_LISTS]);
 let catalog = null;
 export function speechCatalog() {
   if (catalog) return catalog;
@@ -26,6 +27,7 @@ export function speechCatalog() {
   const walk = (v) => { if (typeof v === 'string') lines.add(v); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
   for (const [k, v] of Object.entries(D)) if (!NOT_SPOKEN.has(k) && typeof v !== 'function') walk(v);
   for (const o of Object.values(OBJECTS)) walk(o.claim || []);
+  for (const m of MOTIVES) { walk(m.open); walk(m.qa); } // interrogation exchanges
   // answers built from the visitor's details
   for (const t of ['{first} {last}.', '{hesitate}{first} {last}.', '{date}.', '{origin}.']) lines.add(t);
   for (const l of [...lines]) if (!/[A-Za-z]/.test(l)) lines.delete(l);

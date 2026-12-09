@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RNG, clamp } from './util.js';
 import { SKIN_TONES, HAIR_NATURAL, HAIR_OLD, HAIR_DYED, EYE_COLORS, SCLERA, DISCOLOR_COLORS, clothColor } from './palettes.js';
-import { FIRST_F, FIRST_M, LAST, ORIGINS, OCCUPATIONS, PURPOSES, TRAIT_PURPOSES, MOTIVES_HARMLESS, MOTIVES_DANGEROUS } from './data.js';
+import { FIRST_F, FIRST_M, LAST, ORIGINS, OCCUPATIONS, PURPOSES, TRAIT_PURPOSES } from './data.js';
 import { WEAPONS, SUBSTANCES, BENIGN, OBJECTS } from './objects.js';
 import { chooseUnderwear, composeUnderwear, impressionOf, findUnderwear, IMPRESSIONS } from './vrm/underwear.js';
 import { rollBodyShape } from './vrm/shape.js';
@@ -12,6 +12,7 @@ import { removableItems } from './vrm/modelConfig.js';
 import { applyGrafts } from './vrm/grafts.js';
 import * as FX from './vrm/fx.js';
 import { PERSONALITIES, PERSONALITY_WEIGHTS } from './personality.js';
+import { pickMotive } from './interrogation.js';
 
 export const CURRENT_YEAR = 2058;
 
@@ -289,12 +290,12 @@ export function generateVisitor(seed, models, opts = {}) {
 
   // interrogation outcome
   const idLie = ID_PROBLEMS.filter((p) => problems.has(p));
-  let dangerous = false, motive = null;
+  let dangerous = false, motive = null, motiveKind = null;
   if (idLie.length) {
     let p = 0.35 + (problems.has('forgedSeal') ? 0.2 : 0) + (problems.has('invalidPortrait') ? 0.15 : 0) + (problems.has('weapon') ? 0.25 : 0);
     dangerous = rng.chance(clamp(p, 0, 0.9));
-    const lieKey = { invalidName: 'name', invalidDetails: 'details', invalidPortrait: 'portrait', forgedSeal: 'seal' }[idLie[0]];
-    motive = dangerous ? rng.pick(MOTIVES_DANGEROUS).text : rng.pick(MOTIVES_HARMLESS.filter((m) => m.lie === 'any' || m.lie === lieKey)).text;
+    const mo = pickMotive(rng, idLie, dangerous);
+    motive = mo.verdict; motiveKind = mo.id;
   }
   const severity = (problems.has('fixedPupils') ? 1 : 0) + (problems.has('discoloredSkin') ? 1 : 0) + (problems.has('discoloredSclera') ? 1 : 0) + body.bites.length + (body.rad > 3 ? 1 : 0);
   const cureDays = infected ? clamp(1 + Math.ceil(severity * 0.8) + rng.int(0, 1), 2, 5) : 0;
@@ -304,23 +305,25 @@ export function generateVisitor(seed, models, opts = {}) {
   const br = new RNG((seed ^ 0x51e7) >>> 0);
   const Pn = PERSONALITIES[personality]?.nervous || 0;
   const hiding = idLie.length > 0 || problems.has('weapon') || problems.has('substance') || infected;
-  const sweatProne = br.chance(0.35) ? br.float(0.45, 1) : br.float(0.05, 0.3);
-  const fear0 = clamp(Pn * 0.55 + nervous * 0.35 + (hiding ? 0.2 : 0), 0, 1);
-  const soilProne = br.chance(0.15 + Pn * 0.45);
+  const coward = !!PERSONALITIES[personality]?.coward;
+  let sweatProne = br.chance(0.35) ? br.float(0.45, 1) : br.float(0.05, 0.3);
+  if (coward) sweatProne = Math.max(sweatProne, br.float(0.75, 1));
+  const fear0 = clamp(Pn * 0.55 + nervous * 0.35 + (hiding ? 0.2 : 0) + (coward ? 0.2 : 0), 0, 1);
+  const soilProne = coward ? br.chance(0.85) : br.chance(0.15 + Pn * 0.45);
   const moisture = {
     sweatProne: +sweatProne.toFixed(2),
     sweat: br.chance(0.12 + sweatProne * 0.2) ? +br.float(0.25, 0.7).toFixed(2) : 0, // a long, hot walk
     fear: +fear0.toFixed(2),
     soilProne,
     // only someone already terrified arrives like that
-    soil: soilProne && fear0 >= 0.7 && br.chance(0.3) ? +br.float(0.55, 0.9).toFixed(2) : 0,
+    soil: soilProne && fear0 >= 0.7 && br.chance(coward ? 0.4 : 0.3) ? +br.float(coward ? 0.75 : 0.55, coward ? 1 : 0.9).toFixed(2) : 0,
   };
   const feel = underwearFeel(underwear, sex, personality, seed);
 
   return {
     id: 'v' + seed.toString(36), seed, modelId: M.entry.id, sex, age: cfg.age, scale, heightCm, look, underwear, moisture, uwFeel: feel,
     identity, card, answers, details, problems: [...problems], pockets, clothing, body,
-    interrogation: idLie.length ? { dangerous, motive } : null,
+    interrogation: idLie.length ? { dangerous, motive, kind: motiveKind } : null,
     // everyone has a personality; premade characters keep the one they were given
     personality,
     premade: pm ? { id: pm.id, personality: pm.personality, voice: pm.voice, hidden: pm.hidden || [], say: pm.say || null } : null,
@@ -522,7 +525,7 @@ export function underwearFeel(underwear, sex, personality, seed) {
   const feel = {};
   const own = (typical) => {
     if (!ur.chance(0.25)) return typical;
-    const lean = { shy: 'embarrassing', nervous: 'embarrassing', proud: 'sexy', cheerful: 'cute', chatty: 'silly', grumpy: 'plain', stoic: 'plain', weary: 'plain', polite: 'elegant' }[personality];
+    const lean = { shy: 'embarrassing', nervous: 'embarrassing', coward: 'embarrassing', proud: 'sexy', cheerful: 'cute', chatty: 'silly', grumpy: 'plain', stoic: 'plain', weary: 'plain', polite: 'elegant' }[personality];
     return lean && ur.chance(0.5) ? lean : ur.pick(IMPRESSIONS.map(([v]) => v));
   };
   for (const part of ['bottom', 'bra']) {

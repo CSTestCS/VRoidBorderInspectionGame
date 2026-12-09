@@ -67,7 +67,17 @@ const LIKES = {
   shy: { gardens: 1.5, bathhouse: 0.6, square: 0.8 }, nervous: { gardens: 1.3, rampart: 0.5, bathhouse: 0.6 }, polite: { gardens: 1.3, canteen: 1.2 },
   friendly: { square: 1.4, canteen: 1.3 }, proud: { rampart: 1.4, bathhouse: 1.3 }, cheerful: { square: 1.4, gardens: 1.2 }, chatty: { canteen: 1.6, bathhouse: 1.3 },
   grumpy: { canteen: 1.3, square: 0.7 }, suspicious: { rampart: 1.6, square: 0.7 }, stoic: { rampart: 1.5, gardens: 1.1 }, weary: { bathhouse: 1.6, canteen: 1.2 }, calm: { gardens: 1.4, bathhouse: 1.2 },
+  coward: { gardens: 1.4, canteen: 1.1, rampart: 0.3, square: 0.7 },
 };
+// where and when someone is most likely to be found on a fine day (what they'd tell you)
+export function favouriteHaunt(r) {
+  let best = null;
+  for (const [place, byTime] of Object.entries(DRAW)) for (const [time, v] of Object.entries(byTime)) {
+    const w = v * (LIKES[r.spec.personality]?.[place] || 1);
+    if (!best || w > best.w) best = { place, time, w };
+  }
+  return best;
+}
 export function scheduleResidents(residents, dayKey, time, weather) {
   const out = { square: [], canteen: [], gardens: [], rampart: [], bathhouse: [], clinic: [] };
   for (const r of residents) {

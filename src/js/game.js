@@ -14,7 +14,7 @@ import { patchMaterial, GLOBAL_UNIFORMS } from './vrm/materials.js';
 import { OBJECTS, METAL, buildObject } from './objects.js';
 import { ObjectViewer } from './objectViewer.js';
 import { openRulebook } from './rulebook.js';
-import { REACT, GREETINGS, HANDOVER, NAME_HESITATE, NO_CONTRABAND, NO_CONTRABAND_LIE, NO_BITE, NO_BITE_LIE, INTERRO_Q, INTERRO_ANSWERS, OVERHOSE, TRAIT_LINES, IDLE_CHATTER, TONE, SOIL_LINES, SOIL_AFTER, SOIL_ARRIVED, SOIL_EXPOSED, SOIL_CLOTHES, SWEAT_LINES, SWEAT_HEAT, TERRIFIED, UW_FEEL, UW_OWN, PACKAGE_FOUND, TICK_PULL, TICK_BURROW } from './data.js';
+import { REACT, GREETINGS, HANDOVER, NAME_HESITATE, NO_CONTRABAND, NO_CONTRABAND_LIE, NO_BITE, NO_BITE_LIE, OVERHOSE, TRAIT_LINES, IDLE_CHATTER, TONE, SOIL_LINES, SOIL_AFTER, SOIL_ARRIVED, SOIL_EXPOSED, SOIL_CLOTHES, SWEAT_LINES, SWEAT_HEAT, TERRIFIED, UW_FEEL, UW_OWN, PACKAGE_FOUND, TICK_PULL, TICK_BURROW } from './data.js';
 import { updateExtrasVisibility, detachExtra, SPOTS as BODY_SPOTS } from './vrm/bodyExtras.js';
 import { Drips, emitDrips } from './vrm/drips.js';
 import { spokenDate } from './pron.js';
@@ -27,6 +27,7 @@ import { Proxies } from './proxies.js';
 import * as FX from './vrm/fx.js';
 import { makeResident } from './haven/residents.js';
 import { Haven } from './haven/haven.js';
+import { interrogationScript } from './interrogation.js';
 
 // visitors' walking pace (m/s)
 const WALK = 1.5;
@@ -382,7 +383,7 @@ export class Game {
   scare(run, amount) {
     if (!run?.spec) return;
     const P = personalityOf(run.spec);
-    run.fear = clamp((run.fear ?? 0) + amount * (amount > 0 ? 0.55 + (P.nervous || 0) * 0.9 + (run.spec.nervous || 0) * 0.3 : 1), 0, 1);
+    run.fear = clamp((run.fear ?? 0) + amount * (amount > 0 ? (0.55 + (P.nervous || 0) * 0.9 + (run.spec.nervous || 0) * 0.3) * (P.coward ? 1.5 : 1) : P.coward ? 0.5 : 1), 0, 1);
   }
   blush(run, v, floor = null) {
     if (!run) return;
@@ -409,12 +410,18 @@ export class Game {
     const inWater = run.inBath || ch.floating;
     // fear eases back toward the visitor's baseline
     const base = (m.fear || 0) * 0.8;
-    if (run.fear > base) run.fear = Math.max(base, run.fear - dt * 0.006);
+    if (run.fear > base) run.fear = Math.max(base, run.fear - dt * (P.coward ? 0.003 : 0.006));
+    // a coward is terrified of the officer: having them close during the inspection is the worst
+    const inspecting = ['decon', 'hose', 'inspect'].includes(run.phase);
+    if (P.coward && inspecting && !run.washing) {
+      const dist = this.player.pos.distanceTo(ch.root.position);
+      if (dist < 2.2) run.fear = Math.min(1, run.fear + dt * 0.03 * (2.2 - dist));
+    }
     // sweat: nerves and a warm room (the heaters) make a sweaty visitor sweat
     const heat = this.lv.room >= 2 && ['decon', 'hose', 'inspect', 'released'].includes(run.phase) ? 0.2 : 0;
-    const target = clamp(m.sweatProne * (0.2 + run.fear * 0.9) + heat * m.sweatProne * 1.5, 0, 1);
+    const target = clamp(m.sweatProne * (0.2 + run.fear * 0.9) * (P.coward ? 1.35 : 1) + heat * m.sweatProne * 1.5, 0, 1);
     if (!inWater && !run.washing) {
-      if (target > run.sweat) run.sweat = Math.min(target, run.sweat + dt * 0.008 * (0.5 + m.sweatProne));
+      if (target > run.sweat) run.sweat = Math.min(target, run.sweat + dt * 0.008 * (0.5 + m.sweatProne) * (P.coward ? 2.2 : 1));
       else run.sweat = Math.max(target, run.sweat - dt * 0.002);
     }
     // worn tops and bottoms soak up the sweat
@@ -449,7 +456,7 @@ export class Game {
       if (!run.terrorSaid && near && quiet && Math.random() < dt * 0.3) { run.terrorSaid = true; this.say(ch, TERRIFIED[Math.floor(Math.random() * TERRIFIED.length)]); ch.face.flash('sad', 0.8, 2.5); }
     }
     // the terrified can lose control (only those prone to it, and only once)
-    if (m.soilProne && !run.soiled && run.fear >= 0.85 && !inWater && !run.washing && !['arriving', 'leaving', 'gone'].includes(run.phase)) {
+    if (m.soilProne && !run.soiled && run.fear >= (P.coward ? (inspecting ? 0.62 : 0.72) : 0.85) && !inWater && !run.washing && !['arriving', 'leaving', 'gone'].includes(run.phase)) {
       run.soilCountdown = (run.soilCountdown ?? 1.5 + Math.random() * 3) - dt;
       if (run.soilCountdown <= 0) this.soilAccident(run);
     } else run.soilCountdown = null;
@@ -459,8 +466,9 @@ export class Game {
     const ch = run.ch, an = ch.animator, tone = this.toneOf(run);
     run.soiled = 'here';
     const bottomsOn = [...ch.items.values()].some((it) => !it.removed && ['bottom', 'onepiece'].includes(it.category));
-    run.soilAnim = { t: 0, to: 0.7 + Math.random() * 0.3, cloth: bottomsOn };
-    ch.soilFlow = 1;
+    const coward = personalityOf(run.spec).coward;
+    run.soilAnim = { t: 0, to: coward ? 0.9 + Math.random() * 0.1 : 0.7 + Math.random() * 0.3, cloth: bottomsOn };
+    ch.soilFlow = coward ? 1.5 : 1;
     // utterly mortifying: frozen, then hiding their face, red to the ears
     ch.face.flash('surprised', 1, 1.2);
     setTimeout(() => { if (run.ch) { ch.face.flash('sad', 1, 6); ch.face.eyesClosed = 0.35; } }, 1200);
@@ -1726,26 +1734,29 @@ export class Game {
     if (I.stage === 'arriving') { add('Record', 'The subject is still being escorted to the cell.'); return; }
     if (I.stage === 'waiting') {
       I.stage = 'questioning';
-      const qs = INTERRO_Q.slice(0, 3);
-      const answersHarmless = INTERRO_ANSWERS.harmless, answersDanger = INTERRO_ANSWERS.danger;
-      for (let k = 0; k < qs.length; k++) {
+      const { qa } = interrogationScript(s);
+      I.transcript = [];
+      const danger = !!s.interrogation?.dangerous;
+      for (let k = 0; k < qa.length; k++) {
         if (!m.el.isConnected) break;
-        add('Interrogator', qs[k], 'you');
-        const qd = this.say(null, qs[k], 'Interrogator');
+        add('Interrogator', qa[k].q, 'you'); I.transcript.push(['Interrogator', qa[k].q, 'you']);
+        const qd = this.say(null, qa[k].q, 'Interrogator');
         await sleep(Math.max(1700, qd * 1000 + 400));
-        const a = (s.interrogation?.dangerous ? answersDanger : answersHarmless)[k];
-        ch.face.flash(s.interrogation?.dangerous ? 'angry' : 'sad', 0.7, 2.5);
-        ch.animator.play(s.interrogation?.dangerous ? (k === 2 ? 'lookDown' : 'shake') : (k === 0 ? 'shrug' : 'lookDown'));
-        add('Subject', a);
-        const ad = this.say(ch, a, 'Subject');
+        // harmless subjects look miserable; dangerous ones get defensive, then hostile
+        ch.face.flash(danger ? (k < 2 ? 'relaxed' : 'angry') : 'sad', 0.7, 2.5);
+        ch.animator.play(danger ? (k === qa.length - 1 ? 'shake' : k % 2 ? 'shrug' : 'lookDown') : (k === 0 ? 'shrug' : 'lookDown'));
+        add('Subject', qa[k].a); I.transcript.push(['Subject', qa[k].a]);
+        const ad = this.say(ch, qa[k].a, 'Subject');
         await sleep(Math.max(2000, ad * 1000 + 500));
       }
       I.stage = 'decide';
     } else {
+      // read back what was said
+      for (const [who, text, cls] of I.transcript || []) add(who, text, cls);
       add('Record', 'Questioning complete.');
     }
     const dangerous = s.interrogation?.dangerous;
-    const motive = s.interrogation?.motive || 'Subject\'s identity checks out. The card is genuine and the subject has no reason to lie.';
+    const motive = interrogationScript(s).verdict || 'Subject\'s identity checks out. The card is genuine and the subject has no reason to lie.';
     verdict.append(
       el('h3', { class: dangerous ? 'bad' : 'ok' }, dangerous ? 'ASSESSMENT: DANGEROUS' : 'ASSESSMENT: NOT A THREAT'),
       el('p', {}, motive),
