@@ -374,11 +374,12 @@ export class Haven {
     const tabs = el('div', { class: 'row', style: { flexWrap: 'wrap' } });
     const content = el('div', { style: { width: '360px' } }, line, tabs, body, credits);
     const restore = (id) => { ch.setItemFabric(id, orig[id]); ch.setItemColor(id, null); ch.setItemVisible(id, false); };
-    const tryOn = () => {
+    const tryOn = (react_ = true) => {
       ch.setItemVisible(cur, true);
       ch.setItemFabric(cur, fabric);
       ch.setItemColor(cur, color ? { [ch.itemSlots(cur)[0]]: color } : null);
       clearTimeout(react);
+      if (!react_) return; // just laid out on the counter: no comment yet
       react = setTimeout(() => {
         const j = judge(r, taste, ch.items.get(cur).category, fabric, orig[cur], color);
         say(j.line);
@@ -405,7 +406,7 @@ export class Haven {
     const select = (id) => {
       if (cur && cur !== id) restore(cur);
       cur = id; fabric = orig[id]; color = null;
-      tryOn(); renderTabs(); render();
+      tryOn(false); renderTabs(); render();
     };
     const renderTabs = () => tabs.replaceChildren(...missingItems(r).filter((id) => ch.items.has(id)).map((id) =>
       el('button', { class: id === cur ? 'primary' : '', onclick: () => select(id) }, r.names?.[id] || ch.items.get(id).name)));
