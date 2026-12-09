@@ -50,11 +50,7 @@ export function prepareModel(loaded, cfg) {
     const tex = p.src.map || p.src.uniforms?.map?.value;
     if (!slot || !tex?.image) continue;
     if (!TEX_POOL.has(slot)) TEX_POOL.set(slot, new Map());
-    // a front-hair texture is an atlas laid out for that one hairstyle's strands: remember the
-    // mesh's shape so it only goes to a model with the same hairstyle
-    const g = p.mesh.geometry;
-    const shape = `${g.index?.count || 0}:${g.attributes.position?.count || 0}`;
-    TEX_POOL.get(slot).set(loaded.model.id, { tex, age: cfg?.age, sex: cfg?.sex, shape });
+    TEX_POOL.get(slot).set(loaded.model.id, { tex, age: cfg?.age, sex: cfg?.sex });
   }
 }
 

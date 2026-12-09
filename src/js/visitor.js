@@ -101,12 +101,12 @@ export function randomHeightCm(rng, sex, age) {
 // on men); the rest from anyone.
 function rollTextures(rng, ownId, age, sex) {
   // every feature is drawn at random from every model that has one (the visitor's own model is
-  // just one of the options); faces only come from models of the same age group and sex, and
-  // front hair only from models with the same hairstyle (its texture only fits that hairstyle)
+  // just one of the options); faces only come from models of the same age group and sex.
+  // Back hair (the scalp layer) stays the model's own; front hair strands are shared.
   const out = {};
   for (const [slot, donors] of TEX_POOL) {
-    const own = donors.get(ownId);
-    const pool = [...donors].filter(([, d]) => (slot !== 'face' || (d.age === age && d.sex === sex)) && (slot !== 'hair' || (own && d.shape === own.shape)));
+    if (slot === 'hairback') continue;
+    const pool = [...donors].filter(([, d]) => slot !== 'face' || (d.age === age && d.sex === sex));
     if (pool.length < 2) continue;
     out[slot] = rng.pick(pool)[0];
   }
