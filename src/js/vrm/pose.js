@@ -331,7 +331,7 @@ export class Animator {
     let tot = pool.reduce((a, p) => a + p[1], 0), r = rnd() * tot, pick = pool[0][0];
     for (const [n, w] of pool) if ((r -= w) <= 0) { pick = n; break; }
     if (pick === 'shift') this.weightSide = [-1, 0, 1][Math.floor(rnd() * 3)];
-    else if (pick === 'style') this.armStyle = this.personality.styles[Math.floor(rnd() * this.personality.styles.length)];
+    else if (pick === 'style') { if (!this.styleLock) this.armStyle = this.personality.styles[Math.floor(rnd() * this.personality.styles.length)]; }
     else this.play(pick);
   }
 

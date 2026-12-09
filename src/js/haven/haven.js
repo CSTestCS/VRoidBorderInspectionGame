@@ -14,6 +14,7 @@ import { scheduleResidents } from './residents.js';
 import { advanceHaven, openCases, nextClue, rumourLine, nothingLine, deflectLine, ACCUSE, SPARE_ASK, BOUNTIES, CASE_TITLE, CASE_HEAD, SICK } from './cases.js';
 import { tierOf, heartsHTML, pickTopics, shuffleAnswers, react, CONFESS, CONFESS_YES, CONFESS_NO, SWEET_GREET, COMPLIMENT } from './hangout.js';
 import { tasteOf, judge, fabricsFor, priceOf, COLORS, FABRIC_NAME, THANKS, GRUDGING } from './tailor.js';
+import { exposureOf, shameOf, noticedLine, caughtLine, politeLine, aboutLine, officerNote, isFlirty } from './exposure.js';
 import { greeting, settleLine, memoryLine, missingLine, byeLine, likeLine, missingItems, bandOf, toneOf } from './talk.js';
 
 const pickL = (a) => a[Math.floor(Math.random() * a.length)];
@@ -47,6 +48,9 @@ export class Haven {
     this.complimented = new Set();
     this.rumoured = new Set(); // asked for gossip today
     this.cluesFound = new Set(); // clue props examined today
+    this.exposureSeen = new Set(); // residents who already reacted to the officer seeing them in underwear
+    this.politeDone = new Set();
+    this.clock = 0;
     advanceHaven(g, this.dayKey); // what happened in the Haven since the last day off
     this.companion = null; // a resident following the officer (to the tailor)
     this.scene = new THREE.Scene();
@@ -57,6 +61,8 @@ export class Haven {
     this.player.world = null;
     this.player.setTool('hand');
     this.player.toolGroup.visible = false;
+    this._saved.toolbar = this.ui.toolbarEl.style.display;
+    this.ui.toolbarEl.style.display = 'none'; // no checkpoint tools on a day off
     this.ui.onModalChange = () => this.onModalChange();
     this._key = (e) => this.onKey(e);
     window.addEventListener('keydown', this._key);
@@ -174,6 +180,16 @@ export class Haven {
     else if (soaked) { ch.setWetAll(0.75); ch.setHairWet(0.8); ch.setClothWet(0.7); }
     else if (WET_WEATHER.includes(this.weather)) ch.setHairWet(0.2);
     if (cold) ch.animator.shiver = 0.35;
+    // underwear on show: they know it, and it shows in how they stand
+    ch.exposed = ch.lying ? null : exposureOf(r, ch, bathing);
+    ch.shame = ch.exposed ? shameOf(r, ch.exposed) : 0;
+    ch.baseBlush = bathing ? (['shy', 'nervous', 'polite'].includes(r.spec.personality) ? 0.35 : 0.12) : 0;
+    if (ch.exposed) {
+      ch.baseBlush = Math.max(ch.baseBlush, ch.shame * 0.45);
+      ch.setBlush(ch.baseBlush);
+      if (!ch.seated && ch.shame > 0.3) { ch.animator.armStyle = ch.exposed.bra ? 'hug' : 'modest'; ch.animator.styleLock = true; }
+      if (ch.shame > 0.55) ch.animator.lookWeight = 0.3; // can't quite meet your eyes
+    }
     if (seq !== this._enterSeq) { ch.dispose(); return null; } // the officer already moved on
     this.scene.add(ch.root);
     for (let i = 0; i < 4; i++) ch.update(1 / 30);
@@ -272,8 +288,10 @@ export class Haven {
       if (!far || ch._acc > 0.2) { ch.update(Math.min(ch._acc, 0.25)); ch._acc = 0; }
       // look at the officer when nearby
       const near = this.player.pos.distanceTo(ch.root.position) < 3.2;
-      if (near !== !!ch._looking) { ch._looking = near; ch.lookAt(near ? cam : null); ch.animator.lookTarget = near ? cam : null; }
+      if (near !== !!ch._looking) { ch._looking = near; ch._glancing = 0; ch.lookAt(near ? cam : null); ch.animator.lookTarget = near ? cam : null; }
+      if (this.active && !this.ui.modalOpen && !this.game.paused) this.exposureTick(ch, dt, near, cam);
     }
+    this.clock += dt;
     if (this.ui.modalOpen && this.hover) { this.hover = null; this.ui.prompt(''); }
     if (this.active && !this.game.paused && !this.ui.modalOpen) {
       const prev = this.hover;
@@ -299,11 +317,19 @@ export class Haven {
       const b = el('button', { onclick: () => { if (asked.has(key)) return; asked.add(key); b.disabled = true; add('You', label, 'muted'); fn(); if (first) this.bond(r, 1); } }, label);
       opts.append(b);
     };
-    ask('settle', '"How are you settling in?"', () => speak(settleLine(r, ctx)));
+    if (ch.exposed) log.append(el('div', { class: 'muted', style: { fontStyle: 'italic', marginBottom: '4px' } }, officerNote(ch.knownName, ch.exposed)));
+    const exposedOther = this.chars.find((o) => o !== ch && o.exposed && !o.exposed.bath && o.resident.id !== r.id);
+    ask('settle', '"How are you settling in?"', () => speak(exposedOther && !ch.exposed && Math.random() < 0.4 ? aboutLine(r, exposedOther.knownName) : settleLine(r, ctx)));
+    if (ch.exposed && !ch.exposed.bath && !this.politeDone.has(r.id)) ask('polite', '"Sorry. I\'ll keep my eyes up."', () => {
+      this.politeDone.add(r.id);
+      speak(isFlirty(r, ch.exposed) ? pickL(["Aw. You don't have to, you know.", "So proper! Cute."]) : politeLine(r, ch.shame));
+      this.bond(r, ch.shame > 0.5 ? 2 : 1); hearts.innerHTML = heartsHTML(r);
+      ch.face.flash('happy', 0.4, 2);
+    });
     ask('gate', '"About the checkpoint…"', () => {
       const line = memoryLine(r);
       speak(line);
-      if (/underwear|pants|accident|what I had on/i.test(line)) { ch.setBlush(0.9); setTimeout(() => ch.setBlush(0.3), 5000); ch.face.flash('sad', 0.4, 2); }
+      if (/underwear|pants|accident|what I had on/i.test(line)) { this.blushFor(ch, 0.9, 5); ch.face.flash('sad', 0.4, 2); }
     });
     if (missingItems(r).length) ask('clothes', '"You\'re missing some clothes."', () => { speak(missingLine(r)); if (r.spec.sex !== 'male' || missingItems(r).length > 1) ch.setBlush(0.6); });
     if (missingItems(r).length && ch !== this.companion) {
@@ -353,7 +379,7 @@ export class Haven {
       this.complimented.add(r.id);
       const hi = tierOf(r).i >= 3 || bandOf(r) === 'warm';
       speak(pickL(COMPLIMENT[hi ? 'hi' : 'lo'][toneOf(r)]));
-      if (hi) { this.bond(r, 1); ch.setBlush(toneOf(r) === 'shy' ? 0.9 : 0.4); setTimeout(() => ch.setBlush(0), 5000); ch.face.flash('happy', 0.5, 2); }
+      if (hi) { this.bond(r, 1); ch.setBlush(toneOf(r) === 'shy' ? 0.9 : 0.4); setTimeout(() => ch.setBlush(ch.baseBlush || 0), 5000); ch.face.flash('happy', 0.5, 2); }
       hearts.innerHTML = heartsHTML(r);
     });
     // spending time together: once you know each other a little
@@ -393,6 +419,76 @@ export class Haven {
     if (r.romance === 'together') ch.setBlush(0.4);
     ch.face.flash(bandOf(r) === 'cold' ? 'angry' : 'happy', 0.4, 1.8);
   }
+  blushFor(ch, v, secs) {
+    ch.setBlush(Math.max(v, ch.baseBlush || 0));
+    clearTimeout(ch._blushT);
+    ch._blushT = setTimeout(() => ch.setBlush(ch.baseBlush || 0), secs * 1000);
+  }
+
+  // underwear on show: reacting when the officer walks up, catching the officer staring, and
+  // other residents glancing over (and saying something) when someone nearby is half-dressed
+  exposureTick(ch, dt, near, cam) {
+    const r = ch.resident, g = this.game;
+    const camPos = cam.getWorldPosition(this._cp || (this._cp = new THREE.Vector3()));
+    const dir = cam.getWorldDirection(this._cd || (this._cd = new THREE.Vector3()));
+    const angleTo = (p) => dir.angleTo(p.clone().sub(camPos));
+    const ex = ch.exposed;
+    if (ex && near && !this.busy) {
+      const head = ch.boneWorld('head');
+      // the first time today the officer comes close enough to see
+      if (!this.exposureSeen.has(r.id) && camPos.distanceTo(head) < 2.8 && angleTo(head) < 0.7) {
+        this.exposureSeen.add(r.id);
+        const bathNote = ex.bath && this._bathNoted !== this.place;
+        if (!ex.bath || bathNote) this.ui.toast(officerNote(ch.knownName, ex), '', 5);
+        if (ex.bath) this._bathNoted = this.place;
+        if (!ex.bath || ch.shame > 0.2 || Math.random() < 0.4) {
+          g.say(ch, noticedLine(r, ex, ch.shame));
+          this.blushFor(ch, 0.35 + ch.shame * 0.6, 4);
+          if (isFlirty(r, ex)) ch.face.flash('happy', 0.6, 2);
+          else { ch.face.flash(ch.shame > 0.5 ? 'sad' : 'surprised', 0.3 + ch.shame * 0.5, 2.5); if (ch.shame > 0.5 && !ch.lying) ch.animator.play('lookDown'); }
+        }
+      }
+      // staring: the view lingers on their underwear, not their face
+      const parts = [];
+      if (ex.bottom) parts.push(ch.boneWorld('hips').add(new THREE.Vector3(0, -0.06, 0)));
+      if (ex.bra) parts.push(ch.boneWorld('chest'));
+      const onPart = parts.some((p) => angleTo(p) < 0.16 && camPos.distanceTo(p) < 3);
+      if (onPart && angleTo(head) > 0.2) ch._stare = (ch._stare || 0) + dt;
+      else ch._stare = Math.max(0, (ch._stare || 0) - dt * 0.6);
+      if (ch._stare > 1.6 && this.clock - (ch._caughtAt ?? -99) > 25) {
+        ch._caughtAt = this.clock; ch._stare = 0;
+        const flirt = isFlirty(r, ex) || r.romance === 'together';
+        g.say(ch, caughtLine(r, ex));
+        this.blushFor(ch, 0.7 + ch.shame * 0.3, 5);
+        if (flirt) ch.face.flash('happy', 0.5, 2);
+        else {
+          ch.face.flash(toneOf(r) === 'shy' ? 'sad' : 'angry', 0.6, 2.5);
+          r.favor = (r.favor ?? 0) - (ex.bath ? 1 : 3);
+          this.bond(r, -1);
+          if (!ch.seated) { ch.animator.armStyle = ex.bra ? 'hug' : 'modest'; ch.animator.styleLock = true; }
+        }
+        this.ui.toast(flirt ? `${ch.knownName} noticed you looking, and doesn't seem to mind.` : `${ch.knownName} caught you staring.`, flirt ? '' : 'warn', 3);
+      }
+    }
+    // bystanders: a look over at whoever is walking about in their underwear
+    if (ex || near || ch.lying || this.place.bath) return;
+    ch._glanceT = (ch._glanceT ?? 4 + Math.random() * 8) - dt;
+    if (ch._glancing > 0) {
+      ch._glancing -= dt;
+      if (ch._glancing <= 0) { ch.lookAt(null); ch.animator.lookTarget = null; }
+      return;
+    }
+    if (ch._glanceT > 0) return;
+    ch._glanceT = 7 + Math.random() * 10;
+    const dist = (o) => o.root.position.distanceTo(ch.root.position);
+    const other = this.chars.filter((o) => o !== ch && o.exposed && dist(o) < 14).sort((a, b) => dist(a) - dist(b))[0];
+    if (!other || Math.random() > 0.5) return;
+    const h = other.bone('head');
+    ch.lookAt(h); ch.animator.lookTarget = h; ch._glancing = 2.2;
+    if (Math.random() < 0.15 && this.player.pos.distanceTo(ch.root.position) < 10) g.say(ch, aboutLine(r, other.knownName));
+    else if (['shy', 'nervous', 'polite'].includes(r.spec.personality)) this.blushFor(ch, 0.25, 2.5);
+  }
+
   // affection grows a little with every first conversation of a day off
   bond(r, v) { r.affection = clamp((r.affection || 0) + v, -20, 60); }
 
@@ -891,6 +987,7 @@ export class Haven {
     const g = this.game, s = this._saved;
     this.player.world = s.world;
     this.player.toolGroup.visible = s.tools;
+    this.ui.toolbarEl.style.display = s.toolbar || '';
     this.engine.renderer.toneMappingExposure = s.exposure;
     this.ui.onModalChange = s.onModal;
     this.engine.setScene(s.scene);
