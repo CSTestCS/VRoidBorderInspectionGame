@@ -121,9 +121,12 @@ function getAnalysis(modelId, parts, vrm) {
   let height = 0;
   for (const p of parts) {
     const box = new THREE.Box3().setFromBufferAttribute(p.mesh.geometry.attributes.position);
-    materials.push({ key: p.key, name: p.name, role: p.role, box, texture: !!(p.src.map || p.src.uniforms?.map?.value) });
+    const mat = { key: p.key, name: p.name, role: p.role, box, texture: !!(p.src.map || p.src.uniforms?.map?.value) };
+    materials.push(mat);
     if (p.role === 'bodySkin' || p.role === 'faceSkin') height = Math.max(height, box.max.y);
-    if (p.role === 'cloth' || p.role === 'other') {
+    // every material is split into pieces, not just the ones that look like clothes: any of them
+    // (hair strands made into a skirt, say) can be set to "Clothing" in the model workshop
+    if (p.mesh.geometry.index) {
       const comps = connectedComponents(p.mesh.geometry);
       // merge tiny fragments (<6 tris) into their nearest larger piece
       const big = comps.filter((c) => c.triCount >= 6);
@@ -137,6 +140,8 @@ function getAnalysis(modelId, parts, vrm) {
         best.triCount = best.tris.length;
       }
       big.forEach((c, i) => pieces.push({ id: `${p.key}:${i}`, matKey: p.key, index: i, tris: c.tris, triCount: c.triCount, center: c.center, box: c.box }));
+      // primitives often share one vertex buffer: the material's own bounds come from its triangles
+      if (big.length) { mat.box = new THREE.Box3(); for (const c of big) mat.box.union(c.box); }
     }
   }
   if (!height) {

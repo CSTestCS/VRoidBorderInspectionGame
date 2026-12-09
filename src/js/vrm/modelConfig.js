@@ -75,22 +75,34 @@ export function defaultConfig(modelEntry, analysis) {
     pieces: {},
     items: {},
   };
+  for (const m of analysis.materials) cfg.materials[m.key] = { role: m.role, visible: true, colorSlot: defaultSlot(m) };
+  addClothItems(cfg, analysis);
+  mergeBootShafts(cfg, analysis, H);
+  return cfg;
+}
+
+// Give every piece of a "Clothing" / "Other" material an item, guessing what kind of garment it
+// is. Only materials whose pieces have no item yet are touched, so it also picks up a material
+// whose role was changed to Clothing in the workshop (hair made into a skirt, for instance).
+function addClothItems(cfg, analysis) {
+  const H = analysis.height || 1.6;
   const slotSeq = ['A', 'B', 'C', 'D'];
-  let slotI = 0;
+  let slotI = Object.values(cfg.items).filter((it) => ['A', 'B', 'C'].includes(it.slot)).length;
   const baseToItem = {};
+  const newId = () => { let n = Object.keys(cfg.items).length + 1; while (cfg.items['item' + n]) n++; return 'item' + n; };
   for (const m of analysis.materials) {
-    cfg.materials[m.key] = { role: m.role, visible: true, colorSlot: defaultSlot(m) };
-    if (m.role !== 'cloth' && m.role !== 'other') continue;
-    const myPieces = analysis.pieces.filter((p) => p.matKey === m.key);
+    const role = cfg.materials[m.key]?.role || m.role;
+    if (role !== 'cloth' && role !== 'other') continue;
+    const myPieces = analysis.pieces.filter((p) => p.matKey === m.key && !cfg.pieces[p.id]);
     if (!myPieces.length) continue;
     // materials named X_01 / X_02 belong to the same garment
     const isGlasses = /glass|megane|eyewear|spectacle|goggle/i.test(m.name);
     // frame + lens (or _01/_02 parts) of one garment share an item
     const base = isGlasses ? '__glasses' : m.name.replace(/(_\d{2})$/, '').replace(/\s*#\d+$/, '');
-    const cat = m.role === 'other' ? 'fixed' : isGlasses ? 'accessory' : guessCategory(m.name, m.box, H, myPieces);
+    const cat = role === 'other' ? 'fixed' : isGlasses ? 'accessory' : guessCategory(m.name, m.box, H, myPieces);
     let itemId = baseToItem[base];
     if (!itemId) {
-      itemId = 'item' + (Object.keys(cfg.items).length + 1);
+      itemId = newId();
       baseToItem[base] = itemId;
       const def = { top: true, outer: true, bottom: true, onepiece: true, shoes: true };
       const nm = isGlasses ? 'Glasses' : cat === 'socks' && m.box.max.y > 0.3 * H ? 'Stockings' : DEFAULT_NAMES[cat] || 'Item';
@@ -100,7 +112,20 @@ export function defaultConfig(modelEntry, analysis) {
     if (isGlasses) cfg.items[itemId].fabric = 'plastic';
     for (const p of myPieces) cfg.pieces[p.id] = { item: itemId, colorSlot: lens ? 'fixed' : 'item', visible: true, ...(lens ? { fabric: 'glass' } : {}) };
   }
-  mergeBootShafts(cfg, analysis, H);
+}
+
+// After a material's role changes: pieces of materials that are no longer clothing lose their
+// item (and items left with no pieces go), new clothing materials get items.
+export function syncClothPieces(cfg, analysis) {
+  const roleOf = (key) => cfg.materials[key]?.role || analysis.materials.find((m) => m.key === key)?.role;
+  for (const p of analysis.pieces) {
+    if (!cfg.pieces[p.id]) continue;
+    const r = roleOf(p.matKey);
+    if (r !== 'cloth' && r !== 'other') delete cfg.pieces[p.id];
+  }
+  addClothItems(cfg, analysis);
+  const used = new Set(Object.values(cfg.pieces).map((p) => p.item));
+  for (const id of Object.keys(cfg.items)) if (!used.has(id)) delete cfg.items[id];
   return cfg;
 }
 
@@ -156,11 +181,12 @@ export function resolveConfig(modelEntry, analysis, saved) {
     cfg.materials[k] = merged;
   }
   cfg.rev = CONFIG_REV;
-  for (const [k, v] of Object.entries(saved.pieces || {})) if (cfg.pieces[k]) cfg.pieces[k] = { ...cfg.pieces[k], ...v };
-  // drop items no piece refers to
-  const used = new Set(Object.values(cfg.pieces).map((p) => p.item));
-  for (const id of Object.keys(cfg.items)) if (!used.has(id)) delete cfg.items[id];
-  return cfg;
+  for (const [k, v] of Object.entries(saved.pieces || {})) {
+    if (cfg.pieces[k]) cfg.pieces[k] = { ...cfg.pieces[k], ...v };
+    else if (analysis.pieces.some((p) => p.id === k)) cfg.pieces[k] = { ...v }; // a material made clothing in the workshop
+  }
+  // materials set to Clothing get items; ones taken off it lose theirs; unused items go
+  return syncClothPieces(cfg, analysis);
 }
 
 export function removableItems(cfg) {

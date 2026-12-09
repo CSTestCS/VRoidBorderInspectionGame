@@ -218,6 +218,19 @@ class App {
       row('Crouch', el('select', { onchange: (e) => { s.crouchMode = e.target.value; save(); } }, el('option', { value: 'toggle', selected: s.crouchMode !== 'hold' }, 'Toggle'), el('option', { value: 'hold', selected: s.crouchMode === 'hold' }, 'Hold'))),
       row('Zoom', el('select', { onchange: (e) => { s.zoomMode = e.target.value; save(); } }, el('option', { value: 'toggle', selected: s.zoomMode !== 'hold' }, 'Toggle'), el('option', { value: 'hold', selected: s.zoomMode === 'hold' }, 'Hold'))),
       row('Controls', el('button', { onclick: () => this.openControls() }, 'Keyboard & gamepad bindings…')),
+      row('Controller', (() => {
+        // live status: which controllers the game can see and the last input read from them
+        const out = el('span', { class: 'muted', style: { fontSize: '13px' } });
+        const show = () => {
+          if (out.isConnected) out._seen = true;
+          else if (out._seen) { clearInterval(t); return; }
+          const g = this.gamepad;
+          out.textContent = g.names.length ? `${g.names.join(', ')}${g.lastInput ? ` · last input: ${g.lastInput}` : ''}` : 'None detected. Connect it, then press any button on it (controllers stay hidden until a button is pressed).';
+        };
+        const t = setInterval(show, 250);
+        show();
+        return out;
+      })()),
       row('Gamepad look speed', el('input', { type: 'range', min: 0.8, max: 5, step: 0.1, value: s.padLook ?? 2.6, oninput: (e) => { s.padLook = Number(e.target.value); this.gamepad.lookSpeed = s.padLook; save(); } })),
       row('Fullscreen', el('button', { onclick: () => toggleFullscreen() }, 'Toggle (F11)')),
       el('div', { class: 'row' }, el('button', { onclick: () => m.close() }, 'Close'))), { title: 'Settings' });

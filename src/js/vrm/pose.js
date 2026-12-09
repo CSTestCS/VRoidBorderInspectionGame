@@ -104,39 +104,54 @@ const rnd = Math.random;
 
 // ---- two-bone IK (world space, on VRM normalized bones) ---------------------
 function wpos(o, v = new THREE.Vector3()) { return v.setFromMatrixPosition(o.matrixWorld); }
-function rotateWorld(bone, from, to) {
-  if (from.lengthSq() < 1e-10 || to.lengthSq() < 1e-10) return;
-  _qa.setFromUnitVectors(from.normalize(), to.normalize());
-  bone.getWorldQuaternion(_qb);
-  bone.parent.getWorldQuaternion(_qc);
-  _qa.multiply(_qb);
-  bone.quaternion.copy(_qc.invert().multiply(_qa));
-  bone.updateMatrixWorld(true);
-}
-function twoBoneIK(A, B, C, target, pole, weight) {
+// Two-bone IK that respects the middle joint: the elbow / knee is a hinge that bends only one
+// way (forearm toward the front, shin toward the back), and the upper bone twists so that the
+// hinge lands where the pole asks. Swinging the bones by the shortest arc instead lets the
+// forearm fold in any direction, which reads as an arm bent backwards.
+// `flex`: the way the lower bone folds, in the normalized rig's rest frame (+Z = forward).
+const FLEX_ARM = new THREE.Vector3(0, 0, 1), FLEX_LEG = new THREE.Vector3(0, 0, -1);
+const _b0 = new THREE.Matrix4(), _b1 = new THREE.Matrix4();
+function twoBoneIK(A, B, C, target, pole, weight, flex = FLEX_ARM) {
   if (weight <= 0.001) return;
   const qA0 = A.quaternion.clone(), qB0 = B.quaternion.clone();
   const a = wpos(A), b = wpos(B), c = wpos(C);
   const l1 = a.distanceTo(b), l2 = b.distanceTo(c);
+  if (l1 < 1e-5 || l2 < 1e-5) return;
   const toT = target.clone().sub(a);
   const d = THREE.MathUtils.clamp(toT.length(), Math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-3);
-  const dir = toT.normalize();
+  const dir = toT.lengthSq() > 1e-10 ? toT.normalize() : b.clone().sub(a).normalize();
   const cosA = THREE.MathUtils.clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
   const sinA = Math.sqrt(1 - cosA * cosA);
   const perp = pole.clone().addScaledVector(dir, -pole.dot(dir));
-  if (perp.lengthSq() < 1e-8) perp.set(0, 0, 1);
+  if (perp.lengthSq() < 1e-8) perp.set(0, 0, 1).addScaledVector(dir, -dir.z);
+  if (perp.lengthSq() < 1e-8) perp.set(0, 1, 0);
   perp.normalize();
-  const bWant = a.clone().addScaledVector(dir, l1 * cosA).addScaledVector(perp, l1 * sinA);
-  rotateWorld(A, b.clone().sub(a), bWant.clone().sub(a));
-  const b2 = wpos(B), c2 = wpos(C);
-  const end = a.clone().addScaledVector(dir, d);
-  rotateWorld(B, c2.clone().sub(b2), end.sub(b2));
+  // where the upper bone points, and the way the lower bone folds from there (away from the pole)
+  const X1 = dir.clone().multiplyScalar(cosA).addScaledVector(perp, sinA).normalize();
+  const W1 = dir.clone().multiplyScalar(sinA).addScaledVector(perp, -cosA).normalize();
+  const Z1 = X1.clone().cross(W1).normalize();
+  // the hinge: rest bones of the normalized rig carry no rotation, so the lower bone folds
+  // about (its own direction x flex) in the upper bone's frame
+  const X0 = B.position.clone().normalize();
+  const Z0 = C.position.clone().normalize().cross(flex);
+  Z0.addScaledVector(X0, -Z0.dot(X0));
+  if (Z0.lengthSq() < 1e-8) return;
+  Z0.normalize();
+  const W0 = Z0.clone().cross(X0);
+  const cosE = THREE.MathUtils.clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1);
+  B.quaternion.setFromAxisAngle(Z0, Math.PI - Math.acos(cosE));
+  // upper bone: rotate its rest frame (X0, W0, Z0) onto (X1, W1, Z1)
+  _b0.makeBasis(X0, W0, Z0);
+  _b1.makeBasis(X1, W1, Z1);
+  const qWorld = _qa.setFromRotationMatrix(_b1.multiply(_b0.transpose()));
+  A.parent.getWorldQuaternion(_qc);
+  A.quaternion.copy(_qc.invert().multiply(qWorld));
   if (weight < 0.999) {
     const qA = A.quaternion.clone(), qB = B.quaternion.clone();
     A.quaternion.copy(qA0).slerp(qA, weight);
     B.quaternion.copy(qB0).slerp(qB, weight);
-    A.updateMatrixWorld(true);
   }
+  A.updateMatrixWorld(true);
 }
 
 // Orient a hand so its fingers point along `fingerDir` and its palm faces
@@ -534,7 +549,7 @@ export class Animator {
       const tgt = this.footAnchors[side].clone();
       if (tap) { const f = tap.g.foot(tap.t, tap.side, tap.dur); if ((f.side > 0) === (side === 'right')) tgt.y += f.lift; }
       const pole = V(side === 'left' ? 0.15 : -0.15, 0, 1).applyQuaternion(rootQ);
-      twoBoneIK(A, B, C, root.localToWorld(tgt), pole, this.legIK);
+      twoBoneIK(A, B, C, root.localToWorld(tgt), pole, this.legIK, FLEX_LEG);
     }
   }
 

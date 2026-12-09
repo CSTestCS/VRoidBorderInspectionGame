@@ -18,6 +18,7 @@ export const pad = { ...DEFAULT_PAD };
 export function setPad(map) { for (const k of Object.keys(pad)) delete pad[k]; Object.assign(pad, DEFAULT_PAD, map || {}); }
 export const padName = (b) => (b == null ? '—' : PAD_BUTTONS[b] || 'Button ' + b);
 
+const shortName = (id) => (id || 'Controller').replace(/\s*\((?:STANDARD GAMEPAD\s*)?Vendor:.*$/i, '').replace(/\s+/g, ' ').trim().slice(0, 48) || 'Controller';
 const DEAD = 0.18;
 const dz = (v) => (Math.abs(v) < DEAD ? 0 : Math.sign(v) * (Math.abs(v) - DEAD) / (1 - DEAD));
 const TOOL_ACTION = { hand: 'tool1', flashlight: 'tool2', uv: 'tool3', geiger: 'tool4', hose: 'tool5', detector: 'tool6' };
@@ -31,11 +32,62 @@ export class GamepadInput {
     this.capture = null; // rebinding: called with the next button pressed
     this.lookSpeed = 2.6; // radians per second at full tilt
     this.connected = false;
+    this.names = []; // controllers seen in the last poll
+    this.lastInput = ''; // shown in Settings, so the player can see the pad is read
+    this.rest = new Map(); // non-standard pads: axis values at rest (pedals, sliders sit at -1)
+    this.announced = new Set();
     this._t = performance.now();
-    window.addEventListener('gamepadconnected', () => { this.connected = true; app.ui.toast?.('Controller connected.'); });
-    window.addEventListener('gamepaddisconnected', () => { this.connected = false; this.releaseAll(); });
-    const loop = () => { this.poll(); requestAnimationFrame(loop); };
+    this._err = 0;
+    window.addEventListener('gamepadconnected', (e) => { this.connected = true; this.announce(e.gamepad); });
+    window.addEventListener('gamepaddisconnected', (e) => { this.rest.delete(e.gamepad?.index); this.releaseAll(); });
+    // a thrown error must never stop the polling for good; rAF pauses in a hidden window,
+    // so a timer keeps the pad alive there too
+    const tick = () => { try { this.poll(); } catch (err) { if (this._err++ < 5) console.warn('gamepad poll', err); } };
+    const loop = () => { tick(); this._rafAt = performance.now(); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
+    setInterval(() => { if (performance.now() - (this._rafAt || 0) > 250) tick(); }, 50);
+  }
+
+  announce(gp) {
+    if (!gp || this.announced.has(gp.id)) return;
+    this.announced.add(gp.id);
+    this.app.ui?.toast?.(`Controller connected: ${shortName(gp.id)}`, 'good');
+  }
+
+  // Every connected controller is read and merged: some PCs list a phantom device (a headset,
+  // a wheel, a virtual joystick) before the real pad, which then would never be heard.
+  read() {
+    const all = [...(navigator.getGamepads?.() || [])].filter((g) => g && g.connected !== false && (g.buttons?.length || g.axes?.length));
+    this.names = all.map((g) => `${shortName(g.id)}${g.mapping === 'standard' ? '' : ' (non-standard layout)'}`);
+    if (!all.length) return null;
+    const std = all.filter((g) => g.mapping === 'standard');
+    const pads = std.length ? std : all;
+    const btn = Array(17).fill(false), axes = [0, 0, 0, 0];
+    for (const g of pads) {
+      g.buttons.forEach((b, i) => { if (b && (b.pressed || b.value > 0.5)) btn[i] = true; });
+      let rest = null;
+      if (g.mapping !== 'standard') {
+        rest = this.rest.get(g.index);
+        if (!rest) { rest = { v: [...g.axes], moved: g.axes.map(() => false) }; this.rest.set(g.index, rest); }
+        g.axes.forEach((v, i) => { if (Math.abs(v - rest.v[i]) > 0.3) rest.moved[i] = true; });
+        // D-pad reported as a hat switch on axis 9
+        const hat = g.axes[9];
+        if (hat != null && hat >= -1.05 && hat <= 1.05 && rest.moved[9]) {
+          const k = Math.round((hat + 1) * 3.5); // 0 up, 1 up-right, 2 right ... 7 up-left
+          if ([7, 0, 1].includes(k)) btn[12] = true;
+          if ([3, 4, 5].includes(k)) btn[13] = true;
+          if ([5, 6, 7].includes(k)) btn[14] = true;
+          if ([1, 2, 3].includes(k)) btn[15] = true;
+        }
+      }
+      for (let i = 0; i < 4; i++) {
+        if (rest && !rest.moved[i]) continue; // never moved since connecting: not a stick
+        const v = dz(g.axes[i] || 0);
+        if (Math.abs(v) > Math.abs(axes[i])) axes[i] = v;
+      }
+      if (btn.some(Boolean) || axes.some(Boolean)) this.announce(g);
+    }
+    return { btn, axes };
   }
 
   get player() { return this.app.game?.player || null; }
@@ -81,9 +133,9 @@ export class GamepadInput {
 
   poll() {
     const now = performance.now(), dt = Math.min(0.1, (now - this._t) / 1000); this._t = now;
-    const gp = [...(navigator.getGamepads?.() || [])].find((g) => g && g.connected);
-    if (!gp) return;
-    const btn = gp.buttons.map((b) => b.pressed || b.value > 0.5);
+    const gp = this.read();
+    if (!gp) { if (this.prev.some?.(Boolean)) { this.prev = []; this.releaseAll(); } return; }
+    const btn = gp.btn;
     const was = this.prev;
     this.prev = btn;
     const pressed = (i) => btn[i] && !was[i];
@@ -93,7 +145,10 @@ export class GamepadInput {
       if (i >= 0) { const cb = this.capture; this.capture = null; cb(i); }
       return;
     }
-    const [lx, ly, rx, ry] = [dz(gp.axes[0] || 0), dz(gp.axes[1] || 0), dz(gp.axes[2] || 0), dz(gp.axes[3] || 0)];
+    const [lx, ly, rx, ry] = gp.axes;
+    const down = btn.findIndex((b, k) => b && !was[k]);
+    if (down >= 0) this.lastInput = padName(down);
+    else if (lx || ly || rx || ry) this.lastInput = lx || ly ? 'Left stick' : 'Right stick';
     // the pad takes over from the mouse: no pointer lock needed to start playing
     const g = this.app.game, ui = this.app.ui;
     if (g && (g.active || g.haven?.active) && !g.player.enabled && !ui.modalOpen && !ui.screenRoot?.children.length && !this.app.paused && !g.haven?.busy

@@ -5,7 +5,7 @@ import { el, RNG, hex } from './util.js';
 import { listAllModels, importModels, deleteModel, storeSet, saveTextFile, pickTextFile } from './platform.js';
 import { loadVRM, forgetBuffer } from './vrm/loader.js';
 import { Character } from './vrm/character.js';
-import { CATEGORIES, MATERIAL_ROLES, COLOR_SLOTS, resolveConfig } from './vrm/modelConfig.js';
+import { CATEGORIES, MATERIAL_ROLES, COLOR_SLOTS, resolveConfig, syncClothPieces } from './vrm/modelConfig.js';
 import { chooseUnderwear, composeUnderwear } from './vrm/underwear.js';
 import { SKIN_TONES, HAIR_NATURAL, EYE_COLORS, clothColor } from './palettes.js';
 import { POSES } from './vrm/pose.js';
@@ -280,7 +280,7 @@ export class Workshop {
       const row = el('div', { class: 'ws-row' },
         el('input', { type: 'checkbox', title: 'Visible', checked: mc.visible !== false, onchange: (e) => { mc.visible = e.target.checked; this.markDirty(); this.applyPieceState(); } }),
         el('span', { class: 'name', title: m.name }, m.name.replace(/^N00_\d+_\d+_/, '')),
-        el('span', {}, sel(MATERIAL_ROLES, mc.role, async (v) => { mc.role = v; this.markDirty(); await this.rebuild(); this.renderPanel(); })));
+        el('span', {}, sel(MATERIAL_ROLES, mc.role, async (v) => { mc.role = v; syncClothPieces(cfg, this.analysis); this.markDirty(); await this.rebuild(); this.renderPanel(); })));
       P.append(row);
       if (!['cloth', 'other'].includes(mc.role)) {
         if (['faceDetail', 'other'].includes(mc.role)) P.append(el('div', { class: 'ws-row ws-sub' }, el('span'), el('span', { class: 'muted' }, 'Colour'), sel(COLOR_SLOTS, mc.colorSlot || 'fixed', (v) => { mc.colorSlot = v; this.markDirty(); this.applyPieceState(); })));
