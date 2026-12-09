@@ -1,7 +1,7 @@
 // A fully set-up character instance built from a VRM + model config + look.
 import * as THREE from 'three';
 import { loadVRM } from './loader.js';
-import { convertMaterial, patchMaterial, BLANK_TEXTURE, applyFabric, defaultFabric } from './materials.js';
+import { convertMaterial, patchMaterial, BLANK_TEXTURE, applyFabric, defaultFabric, isSeeThrough } from './materials.js';
 import { applyExpressionConfig } from './expressions.js';
 import { uvDensity } from './fabricTextures.js';
 import { Surface } from './fx.js';
@@ -30,7 +30,30 @@ function baseSkin() {
   }
   return baseSkinTex;
 }
-export function prepareModel() { baseSkin(); }
+// Face and hair textures of every loaded model, so a random visitor can borrow
+// another model's brows, lashes, eye lines, irises, eye shine, face or hair.
+// slot -> Map(modelId -> { tex, age })
+export const TEX_POOL = new Map();
+const SLOT_RE = /_(FaceBrow|FaceEyeline|FaceEyelash|EyeIris|EyeHighlight|HairBack|Hair|Face)_\d/i;
+const SLOT_ROLES = ['faceSkin', 'hair', 'eyeIris', 'eyeHighlight', 'faceDetail'];
+export function texSlotOf(name, role) {
+  if (!SLOT_ROLES.includes(role)) return null;
+  const m = SLOT_RE.exec(name || '');
+  return m ? m[1].toLowerCase() : null;
+}
+export function prepareModel(loaded, cfg) {
+  baseSkin();
+  if (!loaded) return;
+  for (const p of loaded.parts) {
+    const role = cfg?.materials?.[p.key]?.role || p.role;
+    const slot = texSlotOf(p.name, role);
+    const tex = p.src.map || p.src.uniforms?.map?.value;
+    if (!slot || !tex?.image) continue;
+    if (!TEX_POOL.has(slot)) TEX_POOL.set(slot, new Map());
+    TEX_POOL.get(slot).set(loaded.model.id, { tex, age: cfg?.age, sex: cfg?.sex });
+  }
+}
+
 
 const ANCHORS = { top: 'chest', outer: 'chest', bottom: 'hips', onepiece: 'spine', socks: 'leftLowerLeg', shoes: 'leftFoot', gloves: 'leftHand', hat: 'head', accessory: 'upperChest' };
 
@@ -123,6 +146,10 @@ export class Character {
       mesh.receiveShadow = true;
       let mat = convertMaterial(part.src, role);
       if (role === 'bodySkin' && part.src.map !== undefined) mat.map = baseSkin();
+      // a texture borrowed from another model (same VRoid UV layout)
+      const tslot = look.texFrom && mat.map ? texSlotOf(part.name, role) : null;
+      const donor = tslot && look.texFrom[tslot] !== model.id ? TEX_POOL.get(tslot)?.get(look.texFrom[tslot]) : null;
+      if (donor) mat.map = donor.tex;
       part.src.dispose();
       mesh.material = mat;
       this.ownedMaterials.push(mat);
@@ -219,7 +246,7 @@ export class Character {
       applyFabric(mat, g.fabric);
       patchMaterial(mat, 'cloth', { hvOverlay: { value: surf.layers.ov.tex }, hvGlow: { value: surf.layers.glow.tex }, hvOverlayOn: { value: 1 }, hvHighlight: { value: 0 }, hvClothWet: { value: 0 }, hvWetDark: { value: 0 }, hvWetSheer: { value: 0 }, ...this.waterU, hvRad: { value: 0 }, hvDamp: { value: BLANK_TEXTURE }, hvSweat: this.dampCloth.hvSweat, hvSoil: this.dampCloth.hvSoil });
       // which fabrics show wet patches (sweat / soaking) at all
-      mat.userData.hv.hvWetDark.value = ['cotton', 'knit', 'denim', 'silk', 'sheer'].includes(g.fabric) ? 1 : 0;
+      mat.userData.hv.hvWetDark.value = ['cotton', 'knit', 'denim', 'silk', 'sheer', 'sheerThick'].includes(g.fabric) ? 1 : 0;
       const sm = new THREE.SkinnedMesh(geom, mat);
       sm.bind(mesh.skeleton, mesh.bindMatrix);
       sm.morphTargetInfluences = mesh.morphTargetInfluences;
@@ -398,7 +425,7 @@ export class Character {
     for (const m of it.meshes) this._wetMat(m.material, w);
   }
   _wetMat(mat, w) {
-    const CLOTH = ['cotton', 'knit', 'denim', 'silk', 'sheer'];
+    const CLOTH = ['cotton', 'knit', 'denim', 'silk', 'sheer', 'sheerThick'];
     const u = mat.userData.hv;
     if (!u?.hvClothWet) return;
     const fab = mat.userData.fabric || 'cotton';
@@ -409,7 +436,7 @@ export class Character {
     if (seeThrough !== !!mat.userData.wetBlend) {
       mat.userData.wetBlend = seeThrough;
       if (mat.userData.dryAlphaTest === undefined) mat.userData.dryAlphaTest = mat.alphaTest;
-      mat.transparent = seeThrough || fab === 'sheer' || fab === 'glass';
+      mat.transparent = seeThrough || isSeeThrough(fab);
       mat.alphaTest = seeThrough ? 0.02 : mat.userData.dryAlphaTest;
       mat.needsUpdate = true;
     }

@@ -8,15 +8,15 @@ export const FABRIC_NAME = Object.fromEntries(FABRICS.map(([k, v]) => [k, v.repl
 
 // fabrics the tailor can make each kind of garment in
 const BY_CATEGORY = {
-  top: ['cotton', 'knit', 'denim', 'silk', 'sheer', 'leather', 'latex'],
-  bottom: ['cotton', 'knit', 'denim', 'silk', 'sheer', 'leather', 'latex'],
-  onepiece: ['cotton', 'knit', 'denim', 'silk', 'sheer', 'leather', 'latex'],
+  top: ['cotton', 'knit', 'denim', 'silk', 'sheerThick', 'sheer', 'leather', 'latex'],
+  bottom: ['cotton', 'knit', 'denim', 'silk', 'sheerThick', 'sheer', 'leather', 'latex'],
+  onepiece: ['cotton', 'knit', 'denim', 'silk', 'sheerThick', 'sheer', 'leather', 'latex'],
   outer: ['cotton', 'knit', 'denim', 'silk', 'leather', 'latex', 'rubber', 'plastic'],
   shoes: ['leather', 'denim', 'rubber', 'plastic', 'latex', 'cotton'],
-  socks: ['cotton', 'knit', 'silk', 'sheer', 'latex'],
+  socks: ['cotton', 'knit', 'silk', 'sheerThick', 'sheer', 'latex'],
   gloves: ['cotton', 'knit', 'leather', 'latex', 'rubber'],
   hat: ['cotton', 'knit', 'denim', 'leather', 'plastic', 'silk'],
-  accessory: ['cotton', 'leather', 'silk', 'plastic', 'metal'],
+  accessory: ['cotton', 'leather', 'silk', 'plastic', 'metal', 'tinted', 'crystal', 'glowcrystal', 'opal'],
 };
 export const fabricsFor = (category, current) => {
   const l = (BY_CATEGORY[category] || BY_CATEGORY.top).slice();
@@ -25,7 +25,7 @@ export const fabricsFor = (category, current) => {
 };
 
 const BASE = { top: 30, bottom: 30, onepiece: 48, outer: 55, shoes: 36, socks: 8, gloves: 12, hat: 16, accessory: 14 };
-const MULT = { cotton: 1, knit: 1.25, denim: 1.15, silk: 1.9, sheer: 1.4, leather: 2.3, latex: 2.1, rubber: 1.3, plastic: 0.9, metal: 2.6, glass: 2 };
+const MULT = { cotton: 1, knit: 1.25, denim: 1.15, silk: 1.9, sheer: 1.4, leather: 2.3, latex: 2.1, rubber: 1.3, plastic: 0.9, metal: 2.6, glass: 2, sheerThick: 1.5, tinted: 2.1, crystal: 3.2, glowcrystal: 3.8, opal: 3.5 };
 export const priceOf = (category, fabric, colored) => Math.round((BASE[category] || 25) * (MULT[fabric] || 1) + (colored ? 4 : 0));
 
 // colour groups on the tailor's shelves (sRGB)

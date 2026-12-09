@@ -7,7 +7,7 @@ import { WEAPONS, SUBSTANCES, BENIGN, OBJECTS } from './objects.js';
 import { chooseUnderwear, composeUnderwear, impressionOf, findUnderwear, IMPRESSIONS } from './vrm/underwear.js';
 import { rollBodyShape } from './vrm/shape.js';
 import { rollBodyExtras, attachBodyExtras } from './vrm/bodyExtras.js';
-import { Character } from './vrm/character.js';
+import { Character, TEX_POOL } from './vrm/character.js';
 import { removableItems } from './vrm/modelConfig.js';
 import { applyGrafts } from './vrm/grafts.js';
 import * as FX from './vrm/fx.js';
@@ -95,6 +95,19 @@ export function randomHeightCm(rng, sex, age) {
   return Math.round(Math.max(138, Math.min(208, h)));
 }
 
+// For each face/hair texture slot, sometimes use another model's texture. Faces
+// only come from the same age group and sex (no wrinkles on the young, no lipstick
+// on men); the rest from anyone.
+function rollTextures(rng, ownId, age, sex) {
+  const out = {};
+  for (const [slot, donors] of TEX_POOL) {
+    const pool = [...donors].filter(([, d]) => slot !== 'face' || (d.age === age && d.sex === sex));
+    if (pool.length < 2 || !rng.chance(0.65)) continue;
+    out[slot] = rng.pick(pool)[0];
+  }
+  return out;
+}
+
 // models: [{ entry, cfg, height }]
 export function generateVisitor(seed, models, opts = {}) {
   const rng = new RNG(seed);
@@ -114,6 +127,8 @@ export function generateVisitor(seed, models, opts = {}) {
   const look = { ...lookFor(rng, sex, cfg.age), slots: clothSlots(rng, cfg), scale };
   // build: its own random stream so existing visitors' other rolls don't shift
   if (!pm) look.shape = rollBodyShape(new RNG((seed ^ 0x5b0d) >>> 0), sex);
+  // face and hair textures borrowed from any loaded model (own stream, like the build)
+  if (!pm) look.texFrom = rollTextures(new RNG((seed ^ 0x7e11) >>> 0), M.entry.id, cfg.age, sex);
   // styles bought for residents at the Haven tailor turn up on new visitors of the same body now and then
   const styles = !pm && opts.clothingPool?.[M.entry.id];
   if (styles?.length) {

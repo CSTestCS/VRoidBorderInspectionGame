@@ -480,6 +480,29 @@ export class Game {
     run.events?.push('soiled');
   }
 
+  // A bared piece of underwear gets its remark when the officer, hands free, looks at it for a moment.
+  watchUnderwear(run, dt) {
+    const seen = run.uwSeen;
+    if (!seen || (seen.bottom !== 'pending' && seen.bra !== 'pending')) return;
+    if (!['decon', 'hose', 'inspect'].includes(run.phase) || run.washing || this.player.carrying || this.ui.modalOpen) { run.uwLook = 0; return; }
+    const cam = this.engine.camera, o = cam.getWorldPosition(new THREE.Vector3()), d = cam.getWorldDirection(new THREE.Vector3());
+    const ch = run.ch, sc = ch.look.scale || 1;
+    let part = null;
+    for (const [p, bone, dy] of [['bottom', 'hips', -0.06], ['bra', 'chest', 0.04]]) {
+      if (seen[p] !== 'pending') continue;
+      const at = ch.boneWorld(bone); at.y += dy * sc;
+      const v = at.sub(o), dist = v.length();
+      if (dist < 3.2 && v.normalize().dot(d) > Math.cos(0.17 + 0.05 / Math.max(0.5, dist))) { part = p; break; }
+    }
+    if (!part) { run.uwLook = Math.max(0, (run.uwLook || 0) - dt); return; }
+    run.uwLook = (run.uwLook || 0) + dt;
+    if (run.uwLook < 0.5) return;
+    run.uwLook = 0;
+    seen[part] = true;
+    const line = this.underwearSeen(run, part);
+    if (line) this.say(run.ch, line);
+  }
+
   // underwear just came into view: their reaction depends on how it makes them feel and who they are
   underwearSeen(run, part) {
     const ch = run.ch, tone = this.toneOf(run), P = personalityOf(run.spec);
@@ -1188,8 +1211,9 @@ export class Game {
     const worn = this.removableItems().filter((o) => !o.removed);
     run.uwSeen = run.uwSeen || {};
     let uwLine = null;
-    if (!run.uwSeen.bottom && !worn.some((o) => ['bottom', 'onepiece'].includes(o.category))) { run.uwSeen.bottom = true; uwLine = this.underwearSeen(run, 'bottom'); }
-    if (female && run.spec.underwear?.bra && !run.uwSeen.bra && !worn.some((o) => ['top', 'outer', 'onepiece'].includes(o.category))) { run.uwSeen.bra = true; uwLine = uwLine || this.underwearSeen(run, 'bra'); }
+    // bared underwear is only remarked on once the officer has put the clothes down and actually looks at it
+    if (!run.uwSeen.bottom && !worn.some((o) => ['bottom', 'onepiece'].includes(o.category))) run.uwSeen.bottom = 'pending';
+    if (female && run.spec.underwear?.bra && !run.uwSeen.bra && !worn.some((o) => ['top', 'outer', 'onepiece'].includes(o.category))) run.uwSeen.bra = 'pending';
     // soiled clothes coming off are a fresh humiliation
     if (!uwLine && ['bottom', 'onepiece'].includes(cat) && (run.clothSoil || 0) > 0.2) { uwLine = pick(SOIL_CLOTHES); this.blush(run, 0.9); }
     if (uwLine) {
@@ -2292,7 +2316,7 @@ export class Game {
     }
     this.updateXray();
     // sweat, fear and the rest; then drips from anyone wet nearby
-    if (run?.ch) { this.updateBody(run, dt); this.updateExtras(run); }
+    if (run?.ch) { this.updateBody(run, dt); this.updateExtras(run); this.watchUnderwear(run, dt); }
     if (this.interro?.run?.ch && this.interro.run !== run) this.updateBody(this.interro.run, dt);
     for (const ch of chars) if (ch.root.visible && this.player.pos.distanceTo(ch.root.position) < 12) emitDrips(ch, this.drips, dt);
     this.drips.update(dt);

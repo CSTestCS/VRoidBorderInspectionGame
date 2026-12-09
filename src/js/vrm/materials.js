@@ -47,6 +47,11 @@ export function patchMaterial(material, kind, uniforms) {
   material.userData.hvKind = kind;
   // per-character values: irradiated (scanner glow), shower line (wet above), bath level (wet below)
   if (['skin', 'cloth', 'hair'].includes(kind)) { u.hvRad = u.hvRad || { value: 0 }; u.hvWashLine = u.hvWashLine || { value: 100 }; u.hvBathLevel = u.hvBathLevel || { value: -100 }; }
+  if (kind === 'cloth') {
+    const fab = material.userData.fab || {};
+    u.hvFabGloss = u.hvFabGloss || { value: fab.gloss || 0 }; u.hvFabFres = u.hvFabFres || { value: fab.fres || 0 }; u.hvFabGlow = u.hvFabGlow || { value: fab.glow || 0 };
+    u.hvFabMilk = u.hvFabMilk || { value: fab.milk || 0 }; u.hvFabFire = u.hvFabFire || { value: fab.fire || 0 };
+  }
   material.customProgramCacheKey = () => 'hv2-' + kind + (u.hvUw ? '-uw' : '') + (u.hvSkinLayer ? '-sl' : '');
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
@@ -79,6 +84,7 @@ float hvConeIn(vec3 p, vec3 dir, float cosA){ vec3 v = vHvWorld - p; return smoo
     let roughCode = '';
     let emissiveCode = '';
     let lightCode = '';
+    let endCode = '';
 
     if (kind === 'skin') {
       decl += `
@@ -155,6 +161,17 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
   diffuseColor.rgb *= 1.0 - hvHW * 0.38;`;
       roughCode = 'roughnessFactor = mix(roughnessFactor, 0.22, hvHW);';
     } else if (kind === 'cloth') {
+      decl += 'uniform float hvFabGloss; uniform float hvFabFres; uniform float hvFabGlow; uniform float hvFabMilk; uniform float hvFabFire;';
+      endCode = `
+  // clear materials: reflections and glancing edges stay visible on a nearly invisible surface
+  if (hvFabGloss + hvFabFres > 0.0) {
+    float hvSpecL = dot(reflectedLight.directSpecular + reflectedLight.indirectSpecular, vec3(0.333));
+    #ifdef USE_CLEARCOAT
+    hvSpecL += dot(clearcoatSpecularDirect + clearcoatSpecularIndirect, vec3(0.333)) * material.clearcoat;
+    #endif
+    float hvFr = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
+    gl_FragColor.a = min(1.0, gl_FragColor.a + hvFabFres * hvFr + hvFabGloss * hvSpecL);
+  }`;
       decl += 'uniform sampler2D hvOverlay; uniform sampler2D hvGlow; uniform float hvOverlayOn; uniform float hvHighlight; uniform float hvClothWet; uniform float hvWetDark; uniform float hvWetSheer; uniform sampler2D hvDamp; uniform float hvSweat; uniform float hvSoil;';
       colorCode = `
   ${xrayCut}
@@ -176,6 +193,8 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
   diffuseColor.rgb *= 1.0 - hvSw * (1.0 - hvClothWet) * 0.4;
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.72, 0.5), hvSo * 0.85);
   float hvDampW = max(hvSw, hvSo);
+  // opal: a milky, pale body whatever its tint
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.95) * (0.75 + 0.25 * diffuseColor.rgb / max(0.05, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)))), hvFabMilk);
 `;
       roughCode = 'roughnessFactor = mix(roughnessFactor, 0.35, step(0.5, hvO.a) * hvO.a * 0.6); roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.55, max(hvClothWet * hvWetDark, hvDampW));';
       emissiveCode = `
@@ -183,6 +202,16 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
   totalEmissiveRadiance += hvGlowColor * hvGl * 3.0;
   diffuseColor.a = max(diffuseColor.a, min(1.0, hvGl * 1.5)); // glowing residue shows on clear lenses too
   totalEmissiveRadiance += vec3(0.25, 0.55, 0.9) * hvHighlight * (0.55 + 0.45 * sin(hvTime * 6.0));
+  // glowing crystal: its own colour, brightened so dark tints still glow
+  vec3 hvGc = diffuseColor.rgb / max(0.08, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
+  totalEmissiveRadiance += hvGc * hvFabGlow * 0.55 * (0.9 + 0.1 * sin(hvTime * 1.7));
+  // play of colour (opal fire, crystal dispersion): a rainbow that shifts with the viewing angle
+  if (hvFabFire > 0.0) {
+    float hvVf = 1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0);
+    float hvPh = hvVf * 2.2 + dot(vHvWorld, vec3(3.1, 4.7, 2.3));
+    vec3 hvRb = 0.5 + 0.5 * cos(6.2832 * (hvPh + vec3(0.0, 0.33, 0.67)));
+    totalEmissiveRadiance += hvRb * hvFabFire * (0.06 + 0.25 * hvVf * hvVf);
+  }
   ${radGlow}
 `;
     } else if (kind === 'iris') {
@@ -210,7 +239,8 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + colorCode)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + roughCode)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + emissiveCode)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + lightCode);
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + lightCode)
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n' + endCode);
   };
   material.needsUpdate = true;
   return material;
@@ -297,6 +327,8 @@ export const FABRICS = [
   ['cotton', 'Soft cloth (cotton)'], ['knit', 'Knit / wool'], ['denim', 'Denim / canvas'], ['silk', 'Silk / satin'],
   ['sheer', 'Sheer cloth (see-through)'], ['leather', 'Leather'], ['latex', 'Latex / vinyl'], ['rubber', 'Rubber'],
   ['plastic', 'Plastic'], ['metal', 'Metal'], ['glass', 'Glass / clear lens'],
+  ['sheerThick', 'Thick sheer cloth (mostly opaque)'], ['tinted', 'Tinted glass'], ['crystal', 'Crystal'],
+  ['glowcrystal', 'Glowing crystal'], ['opal', 'Opal'],
 ];
 const P = {
   cotton: { roughness: 0.9, metalness: 0, sheen: 0.25, sheenRoughness: 0.75, clearcoat: 0, normal: 0.35, anisotropy: 0 },
@@ -308,9 +340,19 @@ const P = {
   latex: { roughness: 0.14, metalness: 0, sheen: 0, sheenRoughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.05, normal: 0.15, anisotropy: 0 },
   rubber: { roughness: 0.7, metalness: 0, sheen: 0, sheenRoughness: 0.5, clearcoat: 0.1, clearcoatRoughness: 0.6, normal: 0.4, anisotropy: 0 },
   plastic: { roughness: 0.35, metalness: 0, sheen: 0, sheenRoughness: 0.5, clearcoat: 0.4, clearcoatRoughness: 0.2, normal: 0.3, anisotropy: 0 },
-  glass: { roughness: 0.04, metalness: 0, sheen: 0, sheenRoughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.02, normal: 0, anisotropy: 0, opacity: 0.16 },
+  // see-through: opacity is the base alpha; gloss lets reflections show on the clear surface, fres makes
+  // edges at a glancing angle visible, glow makes it shine with its own colour
+  sheerThick: { roughness: 0.62, metalness: 0, sheen: 0.35, sheenRoughness: 0.55, clearcoat: 0, normal: 0.2, anisotropy: 0, opacity: 0.8 },
+  glass: { roughness: 0.03, metalness: 0, sheen: 0, sheenRoughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.02, normal: 0, anisotropy: 0, opacity: 0.1, gloss: 1.4, fres: 0.4, ior: 1.5 },
+  tinted: { roughness: 0.04, metalness: 0, sheen: 0, sheenRoughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.03, normal: 0, anisotropy: 0, opacity: 0.55, gloss: 1.2, fres: 0.3, ior: 1.5 },
+  crystal: { roughness: 0.02, metalness: 0, sheen: 0, sheenRoughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.01, normal: 1, anisotropy: 0, opacity: 0.3, gloss: 1.8, fres: 0.5, ior: 2.4, iridescence: 0.5, iridescenceIOR: 1.8, fire: 0.5 },
+  glowcrystal: { roughness: 0.03, metalness: 0, sheen: 0, sheenRoughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.02, normal: 1, anisotropy: 0, opacity: 0.6, gloss: 1.2, fres: 0.45, ior: 2.0, iridescence: 0.2, glow: 1.0 },
+  opal: { roughness: 0.14, metalness: 0, sheen: 0.4, sheenRoughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.06, normal: 0.6, anisotropy: 0, opacity: 0.9, gloss: 0.5, fres: 0.1, ior: 1.45, iridescence: 1, iridescenceIOR: 1.5, milk: 0.6, fire: 1 },
   metal: { roughness: 0.3, metalness: 0.9, sheen: 0, sheenRoughness: 0.5, clearcoat: 0, normal: 0.4, anisotropy: 0.2 },
 };
+// fabrics drawn see-through (blended) rather than opaque
+export const isSeeThrough = (fabric) => P[fabric]?.opacity != null;
+
 export function defaultFabric(category) {
   return { shoes: 'leather', socks: 'cotton', gloves: 'cotton', hat: 'cotton', outer: 'denim', bottom: 'cotton', top: 'cotton', onepiece: 'cotton', accessory: 'cotton' }[category] || 'cotton';
 }
@@ -323,6 +365,13 @@ export function applyFabric(m, fabric) {
   m.clearcoat = p.clearcoat;
   m.clearcoatRoughness = p.clearcoatRoughness ?? 0.2;
   m.anisotropy = p.anisotropy;
+  m.ior = p.ior ?? 1.5;
+  m.iridescence = p.iridescence ?? 0;
+  m.iridescenceIOR = p.iridescenceIOR ?? 1.3;
+  if (m.iridescenceThicknessRange) { m.iridescenceThicknessRange[0] = 150; m.iridescenceThicknessRange[1] = p.iridescence ? 800 : 400; }
+  m.userData.fab = { gloss: p.gloss || 0, fres: p.fres || 0, glow: p.glow || 0, milk: p.milk || 0, fire: p.fire || 0 };
+  const hv = m.userData.hv;
+  if (hv?.hvFabGloss) { hv.hvFabGloss.value = p.gloss || 0; hv.hvFabFres.value = p.fres || 0; hv.hvFabGlow.value = p.glow || 0; hv.hvFabMilk.value = p.milk || 0; hv.hvFabFire.value = p.fire || 0; }
   const ft = scaledFabricTextures(fabric, m.userData.uvDensity);
   m.normalMap = ft.flat ? null : ft.normal;
   m.roughnessMap = ft.flat ? null : ft.rough;
