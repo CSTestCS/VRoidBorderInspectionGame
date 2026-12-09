@@ -244,6 +244,7 @@ export class Haven {
       const near = this.player.pos.distanceTo(ch.root.position) < 3.2;
       if (near !== !!ch._looking) { ch._looking = near; ch.lookAt(near ? cam : null); ch.animator.lookTarget = near ? cam : null; }
     }
+    if (this.ui.modalOpen && this.hover) { this.hover = null; this.ui.prompt(''); }
     if (this.active && !this.game.paused && !this.ui.modalOpen) {
       const prev = this.hover;
       this.hover = this.findHover();
@@ -357,7 +358,7 @@ export class Haven {
       ch.animator.setPose('sit', true);
       ch.seated = true;
       const me = this.partnerSeat(seat, P) || seat.pos.clone().add(new THREE.Vector3(Math.sin(seat.yaw), 0, Math.cos(seat.yaw)).multiplyScalar(1.3));
-      this.player.eye = 1.12;
+      this.player.eye = P.indoor ? 1.22 : 1.12;
       const head = seat.pos.clone(); head.y = 1.0;
       this.player.teleport(me, lookYaw(me, seat.pos), -0.12);
     }
