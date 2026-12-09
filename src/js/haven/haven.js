@@ -22,6 +22,15 @@ const faceYaw = (from, to) => Math.atan2(to.x - from.x, to.z - from.z); // a cha
 const lookYaw = (from, to) => Math.atan2(-(to.x - from.x), -(to.z - from.z)); // the officer's camera yaw
 const hipHeight = (ch) => ch.animator.hipsRest.y * (ch.vrm.scene.scale.x || 1);
 
+// The day off runs on a clock (minutes since midnight). Walking around passes time
+// slowly, moving between places takes a short walk, and spending time with someone
+// takes a couple of hours. The part of the day (and so who is where) follows the clock.
+const DAY_START = 8 * 60, DAY_END = 24 * 60;
+const MINUTES_PER_SECOND = 0.25; // about 4 real minutes per game hour
+const TRAVEL_MINUTES = 20, HANGOUT_MINUTES = 120;
+const slotOf = (m) => (m < 12 * 60 ? 0 : m < 17 * 60 ? 1 : m < 21 * 60 ? 2 : 3);
+const clockText = (m) => { const h = Math.floor(m / 60) % 24, mm = Math.floor(m % 60); return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; };
+
 export class Haven {
   constructor(game) {
     this.game = game;
@@ -42,7 +51,8 @@ export class Haven {
     const base = rng.weighted([['clear', 3], ['cloudy', 2], ['rain', 2], ['wind', 1.5], ['fog', 1], ['snow', 0.8], ['storm', 0.8]]);
     // the weather can turn later in the day (snow only on a cold day, storms only when it was already grey)
     this.weathers = TIMES.map((t, i) => (i >= 2 && rng.chance(0.3) ? rng.pick(WEATHERS.filter((w) => (w !== 'snow' || base === 'snow') && (w !== 'storm' || ['rain', 'cloudy', 'wind'].includes(base)))) : base));
-    this.ti = 0;
+    this.minutes = DAY_START;
+    this.ti = 0; // part of the day the current place was built for
     this.talked = new Set();
     this.hungOut = new Set(); // residents already spent time with today
     this.complimented = new Set();
@@ -75,7 +85,7 @@ export class Haven {
     this.done = new Promise((res) => { this._finish = res; });
     await this.enter('square', null);
     this.showBulletin();
-    this.ui.toast(`Day off. ${WEATHER_LABEL[this.weathers[0]]} ${TIME_LABEL[TIMES[0]].toLowerCase()}. Walk the Haven and see how the people you let in are getting on.`, '', 7);
+    this.ui.toast(`Day off. ${WEATHER_LABEL[this.weathers[0]]} ${TIME_LABEL[TIMES[0]].toLowerCase()}, 08:00; you have until midnight. Walk the Haven and see how the people you let in are getting on.`, '', 7);
     return this.done;
   }
 
@@ -210,8 +220,10 @@ export class Haven {
   }
 
   updateHUD() {
-    const left = TIMES.length - 1 - this.ti;
-    this.ui.dayInfo(`<b>DAY OFF</b> · after day ${this.dayKey}<br>${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}<br>${LOCATIONS[this.place.id].name}<br><span class="muted">${left ? left + ' part' + (left > 1 ? 's' : '') + ' of the day left' : 'Last stop of the day'}</span>`);
+    const left = DAY_END - this.minutes;
+    const lt = left <= 0 ? 'Past midnight: time to head home' : left < 60 ? `${Math.ceil(left)} min until midnight` : `${Math.floor(left / 60)} h ${Math.floor(left % 60)} min until midnight`;
+    this._hudMin = Math.floor(this.minutes);
+    this.ui.dayInfo(`<b>DAY OFF</b> · after day ${this.dayKey}<br>${clockText(this.minutes)} · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}<br>${LOCATIONS[this.place.id].name}<br><span class="muted">${lt}</span>`);
     const n = this.chars.length;
     if (this.companion) { this.ui.objective(`${this.companion.knownName} is walking with you. Take them to the <b>tailor's stall</b> in the Market Square (east side).`); return; }
     const oc = openCases(this.game).length;
@@ -296,6 +308,7 @@ export class Haven {
       if (this.active && !this.ui.modalOpen && !this.game.paused) this.exposureTick(ch, dt, near, cam);
     }
     this.clock += dt;
+    if (this.active && !this.game.paused && !this.busy) this.passTime(dt * MINUTES_PER_SECOND);
     if (this.ui.modalOpen && this.hover) { this.hover = null; this.ui.prompt(''); }
     if (this.active && !this.game.paused && !this.ui.modalOpen) {
       const prev = this.hover;
@@ -706,7 +719,8 @@ export class Haven {
     await finished;
     // time passes
     this.player.eye = saved.eye;
-    if (this.ti >= TIMES.length - 1) {
+    this.minutes = Math.min(DAY_END + 60, this.minutes + HANGOUT_MINUTES);
+    if (this.minutes >= DAY_END) {
       this.ui.toast(`It's late. You walk ${ch.knownName} home, then head home yourself.`, '', 6);
       for (let t = 0; t <= 1; t += 0.1) { this.engine.fade = t; await sleep(16); }
       this.busy = false;
@@ -716,13 +730,13 @@ export class Haven {
     }
     const where = this.player.pos.clone(), yaw = this.player.yaw;
     for (let t = 0; t <= 1; t += 0.1) { this.engine.fade = t; await sleep(16); }
-    this.ti++;
+    this.ti = slotOf(this.minutes);
     await this.enter(P.id, null);
     this.player.teleport(where, yaw, -0.05);
     for (let t = 1; t >= 0; t -= 0.1) { this.engine.fade = t; await sleep(16); }
     this.engine.fade = 0;
     this.busy = false;
-    this.ui.toast(`Time flies. ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
+    this.ui.toast(`Time flies. ${clockText(this.minutes)} · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
   }
   // where the officer sits: the other half of a bench, or across the table
   partnerSeat(sp, P) {
@@ -957,8 +971,8 @@ export class Haven {
       if (ok) this.finish();
       return;
     }
-    if (this.ti >= TIMES.length - 1) {
-      const ok = await this.ui.confirm('It\'s late', 'It is the middle of the night. Head home and end your day off?', 'Go home', 'Stay a while');
+    if (this.minutes >= DAY_END) {
+      const ok = await this.ui.confirm('It\'s late', 'It is past midnight. Head home and end your day off?', 'Go home', 'Stay a while');
       if (ok) this.finish();
       return;
     }
@@ -966,12 +980,31 @@ export class Haven {
     audio.step?.();
     for (let t = 0; t <= 1; t += 0.1) { this.engine.fade = t; await sleep(16); }
     const from = this.place.id;
-    this.ti++;
+    this.minutes = Math.min(DAY_END, this.minutes + TRAVEL_MINUTES);
+    this.ti = slotOf(this.minutes);
     await this.enter(to, from);
     for (let t = 1; t >= 0; t -= 0.1) { this.engine.fade = t; await sleep(16); }
     this.engine.fade = 0;
     this.busy = false;
-    this.ui.toast(`${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
+    this.ui.toast(`${clockText(this.minutes)} · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
+  }
+
+  // the clock runs on while the officer is out; the light changes with the part of the day
+  passTime(min) {
+    const before = this.minutes;
+    this.minutes += min;
+    if (before < DAY_END && this.minutes >= DAY_END) this.ui.toast('It\'s past midnight. Time to head home soon: use any exit.', 'warn', 6);
+    const slot = slotOf(this.minutes);
+    if (slot !== this.ti && this.place) {
+      // the people here stay put until the officer moves on; only the sky and lamps change
+      this.ti = slot;
+      const P = this.place;
+      this.sky.set(this.time, this.weather, { indoor: P.indoor, renderer: this.engine.renderer, scene: this.scene });
+      P.setLamps(P.indoor ? 1 : this.sky.lampLevel);
+      P.setWindows(this.sky.windowColor, this.time === 'night', P.indoor);
+      this.ui.toast(`${clockText(this.minutes)} · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
+    }
+    if (Math.floor(this.minutes) !== this._hudMin && this.place) this.updateHUD();
   }
 
   finish() {
