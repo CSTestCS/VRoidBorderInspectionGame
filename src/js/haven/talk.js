@@ -58,6 +58,8 @@ const WEATHER = {
   fog: { shy: ["The fog makes me nervous. You can't see who's coming."], bold: ["Can't see a thing out there. Spooky!"], gruff: ["Fog. Bad for watch duty."] },
   clear: { shy: ["It's a lovely day, isn't it?"], bold: ["Gorgeous out! You picked a good day off."], gruff: ["Sun's out. Makes a change."] },
   cloudy: { shy: ["Grey skies today."], bold: ["Bit gloomy, but no rain yet!"], gruff: ["Grey. Like everything."] },
+  snow: { shy: ["It's so pretty... but my fingers are numb.", "I haven't seen snow since I was little."], bold: ["Snow! Want to have a snowball fight? No? Coward.", "Brr! I can't feel my nose!"], gruff: ["Snow. Means the roads out there are closed.", "Cold enough to freeze a raider solid."] },
+  storm: { shy: ["*flinches at the thunder* S-sorry. I hate storms.", "Can we... stay under cover? Please?"], bold: ["What a storm! Listen to that thunder!", "I love a good storm. Makes you feel alive."], gruff: ["Storm's bad tonight.", "The wall's stood through worse."] },
 };
 const MISSING = {
   shy: ["I... I don't have anything to wear but this. It's a bit embarrassing.", "Everyone can see I'm missing my {item}. I try not to go out much."],
@@ -78,8 +80,14 @@ export function greeting(r) {
   const b = bandOf(r), t = toneOf(r);
   return pick(GREET[r.met ? 'again' : 'first'][b][t]);
 }
+const PATIENT = {
+  shy: ["The nurses are kind. I'm feeling a little better.", "Thank you for visiting me... it's lonely in here."],
+  bold: ["Stuck in bed! The food's terrible, but I'm on the mend.", "They say I'll be out in a day or two. Can't wait."],
+  gruff: ["Bed rest. Hate it.", "I'll be out soon. Don't fuss."],
+};
 export function settleLine(r, ctx) {
   const b = bandOf(r), t = toneOf(r);
+  if (r.away && r.away > ctx.day) return pick(PATIENT[t]);
   const days = ctx.day - r.day;
   if (r.flags.infected && days > 1 && Math.random() < 0.7) return pick(ILL);
   if (r.flags.dangerous && Math.random() < 0.5) return pick(MENACE);

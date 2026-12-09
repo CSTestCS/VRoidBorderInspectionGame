@@ -3,8 +3,9 @@ import * as THREE from 'three';
 
 export const TIMES = ['morning', 'afternoon', 'evening', 'night'];
 export const TIME_LABEL = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night' };
-export const WEATHERS = ['clear', 'cloudy', 'rain', 'wind', 'fog'];
-export const WEATHER_LABEL = { clear: 'Clear', cloudy: 'Overcast', rain: 'Rain', wind: 'Windy', fog: 'Fog' };
+export const WEATHERS = ['clear', 'cloudy', 'rain', 'wind', 'fog', 'snow', 'storm'];
+export const WEATHER_LABEL = { clear: 'Clear', cloudy: 'Overcast', rain: 'Rain', wind: 'Windy', fog: 'Fog', snow: 'Snow', storm: 'Thunderstorm' };
+export const WET_WEATHER = ['rain', 'storm'];
 
 const C = (h) => new THREE.Color(h);
 // sky top / horizon, sun colour and height, light levels
@@ -17,7 +18,7 @@ const TIME_SET = {
 
 const skyVert = 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }';
 const skyFrag = `
-uniform vec3 top; uniform vec3 hor; uniform vec3 sunDir; uniform vec3 sunCol; uniform float cloud; uniform float stars; uniform float time; uniform float moon;
+uniform vec3 top; uniform vec3 hor; uniform vec3 sunDir; uniform vec3 sunCol; uniform float cloud; uniform float stars; uniform float time; uniform float moon; uniform float flash;
 varying vec3 vDir;
 float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
@@ -38,6 +39,7 @@ void main(){
   col = mix(col, cc, c * smoothstep(0.0, 0.12, d.y) * (0.45 + cloud * 0.55));
   // below the horizon: dark ground haze
   col = mix(col, hor * 0.55, smoothstep(0.0, -0.08, d.y));
+  col += vec3(0.75, 0.8, 1.0) * flash * (0.4 + 0.6 * c);
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`;
@@ -45,7 +47,7 @@ void main(){
 export class Sky {
   constructor(scene) {
     this.scene = scene;
-    this.u = { top: { value: C(0) }, hor: { value: C(0) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: C(0) }, cloud: { value: 0 }, stars: { value: 0 }, time: { value: 0 }, moon: { value: 0 } };
+    this.u = { top: { value: C(0) }, hor: { value: C(0) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: C(0) }, cloud: { value: 0 }, stars: { value: 0 }, time: { value: 0 }, moon: { value: 0 }, flash: { value: 0 } };
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(150, 48, 24), new THREE.ShaderMaterial({ uniforms: this.u, vertexShader: skyVert, fragmentShader: skyFrag, side: THREE.BackSide, depthWrite: false, fog: false }));
     this.dome.renderOrder = -10;
     this.dome.frustumCulled = false;
@@ -60,6 +62,9 @@ export class Sky {
     scene.add(this.sun, this.sun.target);
     this.rain = this._rain();
     scene.add(this.rain);
+    this.snow = this._snow();
+    scene.add(this.snow);
+    this.flash = 0; this.nextBolt = 4;
     this.wind = new THREE.Vector2();
     this.gust = 0;
     this.t = 0;
@@ -77,12 +82,27 @@ export class Sky {
     return m;
   }
 
+  _snow() {
+    const N = 2200, pos = new Float32Array(N * 3);
+    this._snowSeed = new Float32Array(N * 4);
+    for (let i = 0; i < N; i++) { const s = this._snowSeed; s[i * 4] = Math.random() * 30 - 15; s[i * 4 + 1] = Math.random() * 12; s[i * 4 + 2] = Math.random() * 30 - 15; s[i * 4 + 3] = Math.random() * 6.28; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const x = c.getContext('2d'), gr = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
+    const m = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.07, map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, opacity: 0.9 }));
+    m.frustumCulled = false; m.visible = false;
+    return m;
+  }
+
   // indoor: no dome or sun; the light that falls in through windows still follows the time
   set(time, weather, { indoor = false, renderer = null, scene = this.scene } = {}) {
     this.time = time; this.weather = weather; this.indoor = indoor;
     const T = TIME_SET[time];
-    const cloud = { clear: 0.12, cloudy: 0.85, rain: 1, wind: 0.45, fog: 0.7 }[weather];
-    const dim = 1 - cloud * 0.55;
+    const cloud = { clear: 0.12, cloudy: 0.85, rain: 1, wind: 0.45, fog: 0.7, snow: 0.9, storm: 1 }[weather];
+    const dim = (1 - cloud * 0.55) * (weather === 'storm' ? 0.7 : 1);
     const grey = (c, k) => c.clone().lerp(new THREE.Color(c.r * 0.3 + c.g * 0.59 + c.b * 0.11, c.r * 0.3 + c.g * 0.59 + c.b * 0.11, c.r * 0.3 + c.g * 0.59 + c.b * 0.11), k);
     this.u.top.value.copy(grey(T.top, cloud * 0.75)).multiplyScalar(0.7 + dim * 0.3);
     this.u.hor.value.copy(grey(T.hor, cloud * 0.6)).multiplyScalar(0.75 + dim * 0.25);
@@ -100,23 +120,28 @@ export class Sky {
     this.hemi.groundColor.set(0x3a342c).multiplyScalar(T.hemi + 0.2);
     this.hemi.intensity = indoor ? T.hemi * 0.25 + 0.15 : T.hemi * (0.85 + cloud * 0.45);
     this.dome.visible = !indoor;
-    this.rain.visible = !indoor && weather === 'rain';
-    this.lampLevel = Math.max(T.lamps, weather === 'rain' || weather === 'fog' ? (time === 'afternoon' ? 0.2 : 0.4) : 0);
+    this.rain.visible = !indoor && WET_WEATHER.includes(weather);
+    this.rain.material.opacity = weather === 'storm' ? 0.5 : 0.35;
+    this.snow.visible = !indoor && weather === 'snow';
+    this.flash = 0; this.nextBolt = 2 + Math.random() * 5;
+    this.lampLevel = Math.max(T.lamps, ['rain', 'fog', 'storm', 'snow'].includes(weather) ? (time === 'afternoon' ? 0.2 : weather === 'storm' ? 0.6 : 0.4) : 0);
     // fog: always a little haze outdoors, thick in fog and rain
     const fogCol = this.u.hor.value.clone().lerp(this.u.top.value, 0.25).multiplyScalar(time === 'night' ? 0.8 : 0.95);
     if (indoor) scene.fog = new THREE.Fog(0x0b0b0c, 30, 60);
-    else scene.fog = new THREE.Fog(fogCol, weather === 'fog' ? 2 : weather === 'rain' ? 8 : 25, weather === 'fog' ? 22 : weather === 'rain' ? 45 : 110);
+    else scene.fog = new THREE.Fog(fogCol, { fog: 2, rain: 8, storm: 5, snow: 6 }[weather] ?? 25, { fog: 22, rain: 45, storm: 36, snow: 55 }[weather] ?? 110);
     scene.background = indoor ? C(0x050505) : fogCol;
     scene.environmentIntensity = indoor ? 0.25 : 0.25 + T.hemi * 0.4 * dim;
     if (renderer) renderer.toneMappingExposure = T.exp;
-    this.windBase = weather === 'wind' ? 1 : weather === 'rain' ? 0.35 : weather === 'cloudy' ? 0.15 : 0.06;
+    this.windBase = { wind: 1, storm: 1.25, rain: 0.35, snow: 0.22, cloudy: 0.15 }[weather] ?? 0.06;
+    this.hemiBase = this.hemi.intensity;
     this.windDir = new THREE.Vector2(Math.cos(az * 1.7 + 0.5), Math.sin(az * 1.7 + 0.5)).normalize();
     // the colour windows glow with from inside
     this.windowColor = this.u.hor.value.clone().lerp(this.u.top.value, 0.5).multiplyScalar(time === 'night' ? 0.25 : 1.2);
   }
 
   // rain is wet and the wind gusts
-  get raining() { return this.weather === 'rain' && !this.indoor; }
+  get raining() { return WET_WEATHER.includes(this.weather) && !this.indoor; }
+  get snowing() { return this.weather === 'snow' && !this.indoor; }
 
   update(dt, center) {
     this.t += dt;
@@ -130,9 +155,39 @@ export class Sky {
       this.sun.position.copy(center).addScaledVector(this.sunDir, 40);
       this.sun.target.position.copy(center);
     }
+    // lightning: a flash, then thunder a moment later (indoors it only shows at the windows)
+    if (this.weather === 'storm') {
+      this.nextBolt -= dt;
+      if (this.nextBolt <= 0) {
+        this.flash = 1; this.nextBolt = 5 + Math.random() * 12;
+        const far = Math.random();
+        setTimeout(() => this.onThunder?.(far), 300 + far * 2500);
+      }
+      // a bolt flickers: two or three quick pulses as it fades
+      this.flash = Math.max(0, this.flash - dt * 2.6);
+      const f = this.flash * (0.6 + 0.4 * Math.sin(this.t * 60));
+      this.u.flash.value = this.indoor ? 0 : f;
+      this.hemi.intensity = this.hemiBase + f * (this.indoor ? 0.6 : 3);
+      this.flashLevel = f;
+    }
+    if (this.snow.visible && center) {
+      const a = this.snow.geometry.attributes.position, p = a.array, s = this._snowSeed;
+      const wx = this.wind.x * 1.5, wz = this.wind.y * 1.5;
+      for (let i = 0; i < s.length / 4; i++) {
+        let y = s[i * 4 + 1] - 0.9 * dt;
+        if (y < 0) y += 12;
+        s[i * 4 + 1] = y;
+        s[i * 4] += wx * dt; s[i * 4 + 2] += wz * dt;
+        if (s[i * 4] > 15) s[i * 4] -= 30; if (s[i * 4] < -15) s[i * 4] += 30;
+        if (s[i * 4 + 2] > 15) s[i * 4 + 2] -= 30; if (s[i * 4 + 2] < -15) s[i * 4 + 2] += 30;
+        const ph = s[i * 4 + 3] + this.t * 1.3;
+        p[i * 3] = center.x + s[i * 4] + Math.sin(ph) * 0.25; p[i * 3 + 1] = y; p[i * 3 + 2] = center.z + s[i * 4 + 2] + Math.cos(ph * 0.8) * 0.25;
+      }
+      a.needsUpdate = true;
+    }
     if (this.rain.visible && center) {
       const a = this.rain.geometry.attributes.position, p = a.array, s = this._rainSeed;
-      const fall = 11, wx = this.wind.x * 3, wz = this.wind.y * 3;
+      const fall = this.weather === 'storm' ? 15 : 11, wx = this.wind.x * 3, wz = this.wind.y * 3;
       for (let i = 0; i < s.length / 3; i++) {
         let y = s[i * 3 + 1] - fall * dt;
         if (y < 0) y += 14;
@@ -146,7 +201,8 @@ export class Sky {
   }
 
   dispose() {
-    this.scene.remove(this.dome, this.hemi, this.sun, this.sun.target, this.rain);
+    this.scene.remove(this.dome, this.hemi, this.sun, this.sun.target, this.rain, this.snow);
+    this.snow.geometry.dispose(); this.snow.material.map.dispose(); this.snow.material.dispose();
     this.dome.geometry.dispose(); this.dome.material.dispose();
     this.rain.geometry.dispose(); this.rain.material.dispose();
   }

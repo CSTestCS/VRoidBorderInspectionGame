@@ -167,4 +167,27 @@ const GENERATORS = {
     if (seam) return { c: [0.08, 0.06, 0.04], r: 0.9, h: 0 };
     return { c: [tone, tone * 0.74, tone * 0.52], r: 0.55 + grain * 0.2, h: 0.8 + grain * 0.2 };
   }, 2), params: { metalness: 0 } }),
+  // ---- Haven gardens, the wall walk, the bathhouse ----
+  grass: () => ({ ...build(512, (u, v) => {
+    const n = tileFbm(u * 6, v * 6, 6, 5, 91), blades = tileNoise(u * 220, v * 220, 220, 92), patch = tileFbm(u * 2, v * 2, 2, 3, 93);
+    const g = 0.24 + (n - 0.5) * 0.1 + blades * 0.08;
+    const dry = Math.max(0, patch - 0.6) * 0.8;
+    return { c: [g * (0.62 + dry), g * (1.05 - dry * 0.2), g * (0.42 + dry * 0.2)], r: 0.92, h: blades * 0.7 + n * 0.3 };
+  }, 2), params: { metalness: 0 } }),
+  soil: () => ({ ...build(512, (u, v) => {
+    const n = tileFbm(u * 10, v * 10, 10, 5, 101), m = tileNoise(u * 120, v * 120, 120, 102);
+    const furrow = 0.5 + 0.5 * Math.sin(v * Math.PI * 2 * 12);
+    const g = 0.2 + (n - 0.5) * 0.08 + m * 0.05 - furrow * 0.04;
+    return { c: [g, g * 0.78, g * 0.6], r: 0.97, h: furrow * 0.6 + m * 0.4 };
+  }, 3), params: { metalness: 0 } }),
+  flagstone: () => ({ ...build(512, (u, v) => {
+    const N = 4, row = Math.floor(v * N), off = row % 2 ? 0.37 : 0;
+    const cu = u * N + off, fu = cu - Math.floor(cu), fv = v * N - row;
+    const id = Math.floor(cu) * 11 + row * 5;
+    const joint = Math.min(fu, 1 - fu, fv, 1 - fv) < 0.025;
+    const n = tileFbm(u * 14, v * 14, 14, 4, 111);
+    const tone = 0.42 + tileNoise(id * 2.1, row * 1.3, 997, 112) * 0.1 + (n - 0.5) * 0.1;
+    if (joint) return { c: [0.15, 0.15, 0.14], r: 0.98, h: 0 };
+    return { c: [tone, tone * 0.98, tone * 0.94], r: 0.75 + (n - 0.5) * 0.2, h: 0.8 + n * 0.2 };
+  }, 3), params: { metalness: 0 } }),
 };

@@ -54,20 +54,46 @@ export function makeResident(game, run, how) {
 
 // where someone spends a given part of a day off: by personality, time and weather
 const HOME_CHANCE = { morning: 0.25, afternoon: 0.15, evening: 0.25, night: 0.55 };
+const BAD = ['rain', 'storm', 'snow'];
+// how much each place draws people at each time (before weather and personality)
+const DRAW = {
+  square: { morning: 1, afternoon: 1.2, evening: 0.8, night: 0.35 },
+  canteen: { morning: 0.8, afternoon: 0.6, evening: 1.3, night: 0.8 },
+  gardens: { morning: 1.1, afternoon: 1.1, evening: 0.45, night: 0.1 },
+  rampart: { morning: 0.3, afternoon: 0.4, evening: 0.9, night: 0.4 },
+  bathhouse: { morning: 0.2, afternoon: 0.45, evening: 1.0, night: 0.9 },
+};
+const LIKES = {
+  shy: { gardens: 1.5, bathhouse: 0.6, square: 0.8 }, nervous: { gardens: 1.3, rampart: 0.5, bathhouse: 0.6 }, polite: { gardens: 1.3, canteen: 1.2 },
+  friendly: { square: 1.4, canteen: 1.3 }, proud: { rampart: 1.4, bathhouse: 1.3 }, cheerful: { square: 1.4, gardens: 1.2 }, chatty: { canteen: 1.6, bathhouse: 1.3 },
+  grumpy: { canteen: 1.3, square: 0.7 }, suspicious: { rampart: 1.6, square: 0.7 }, stoic: { rampart: 1.5, gardens: 1.1 }, weary: { bathhouse: 1.6, canteen: 1.2 }, calm: { gardens: 1.4, bathhouse: 1.2 },
+};
 export function scheduleResidents(residents, dayKey, time, weather) {
-  const out = { square: [], canteen: [] };
+  const out = { square: [], canteen: [], gardens: [], rampart: [], bathhouse: [], clinic: [] };
   for (const r of residents) {
-    if (r.gone || (r.away && r.away > dayKey)) continue; // left, died, arrested, or in the clinic
+    if (r.gone) continue;
+    // patients stay in bed at the clinic
+    if (r.away && r.away > dayKey) { out.clinic.push(r); continue; }
     const rng = new RNG(((r.spec.seed ^ (dayKey * 7919) ^ (time.length * 104729)) >>> 0) + time.charCodeAt(0));
     const pers = r.spec.personality;
     let home = HOME_CHANCE[time] + (['shy', 'weary', 'suspicious'].includes(pers) ? 0.15 : 0) - (['chatty', 'cheerful', 'friendly'].includes(pers) ? 0.1 : 0);
     if (r.flags.infected && dayKey - r.day > 2) home += 0.25; // feeling unwell
+    if (weather === 'storm') home += 0.15;
     if (rng.chance(home)) continue;
-    let inside = { morning: 0.35, afternoon: 0.3, evening: 0.6, night: 0.75 }[time];
-    if (weather === 'rain') inside += 0.35;
-    if (weather === 'wind' || weather === 'fog') inside += 0.12;
-    if (['chatty', 'friendly', 'cheerful'].includes(pers)) inside += 0.05;
-    out[rng.chance(Math.min(0.95, inside)) ? 'canteen' : 'square'].push(r);
+    const w = {};
+    for (const [k, byTime] of Object.entries(DRAW)) {
+      let v = byTime[time] * (LIKES[pers]?.[k] || 1);
+      const outdoor = ['square', 'gardens', 'rampart'].includes(k);
+      if (outdoor && BAD.includes(weather)) v *= k === 'square' ? 0.35 : 0.08;
+      if (outdoor && weather === 'fog') v *= 0.6;
+      if (k === 'rampart' && weather === 'wind') v *= 0.4;
+      if (k === 'gardens' && weather === 'clear') v *= 1.4;
+      if (k === 'rampart' && weather === 'clear' && time === 'evening') v *= 1.5; // the sunset
+      if (k === 'bathhouse' && (weather === 'snow' || weather === 'rain')) v *= 1.8;
+      if (k === 'canteen' && BAD.includes(weather)) v *= 1.6;
+      w[k] = v;
+    }
+    out[rng.weighted(Object.entries(w))].push(r);
   }
   // only so many people fit in a scene (each one is a full character)
   for (const k of Object.keys(out)) out[k] = out[k].slice(0, 6);

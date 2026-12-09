@@ -7,7 +7,8 @@ import { keys as KB, K } from '../keys.js';
 import { audio } from '../audio.js';
 import { buildVisitorCharacter } from '../visitor.js';
 import { applyGraft, graftId } from '../vrm/grafts.js';
-import { Sky, TIMES, TIME_LABEL, WEATHERS, WEATHER_LABEL } from './sky.js';
+import { Sky, TIMES, TIME_LABEL, WEATHERS, WEATHER_LABEL, WET_WEATHER } from './sky.js';
+import { placeAtRest } from '../beds.js';
 import { LOCATIONS, buildLocation } from './locations.js';
 import { scheduleResidents } from './residents.js';
 import { advanceHaven, openCases, nextClue, rumourLine, nothingLine, deflectLine, ACCUSE, SPARE_ASK, BOUNTIES, CASE_TITLE, CASE_HEAD, SICK } from './cases.js';
@@ -37,8 +38,9 @@ export class Haven {
     this.dayKey = g.day;
     const rng = new RNG((g.day * 2654435761) >>> 0);
     // one weather for the day, sometimes changing in the evening
-    const base = rng.weighted([['clear', 3], ['cloudy', 2], ['rain', 2], ['wind', 1.5], ['fog', 1]]);
-    this.weathers = TIMES.map((t, i) => (i >= 2 && rng.chance(0.3) ? rng.pick(WEATHERS) : base));
+    const base = rng.weighted([['clear', 3], ['cloudy', 2], ['rain', 2], ['wind', 1.5], ['fog', 1], ['snow', 0.8], ['storm', 0.8]]);
+    // the weather can turn later in the day (snow only on a cold day, storms only when it was already grey)
+    this.weathers = TIMES.map((t, i) => (i >= 2 && rng.chance(0.3) ? rng.pick(WEATHERS.filter((w) => (w !== 'snow' || base === 'snow') && (w !== 'storm' || ['rain', 'cloudy', 'wind'].includes(base)))) : base));
     this.ti = 0;
     this.talked = new Set();
     this.hungOut = new Set(); // residents already spent time with today
@@ -49,6 +51,7 @@ export class Haven {
     this.companion = null; // a resident following the officer (to the tailor)
     this.scene = new THREE.Scene();
     this.sky = new Sky(this.scene);
+    this.sky.onThunder = (far) => this.thunder(far);
     this._saved = { scene: g.scene, world: this.player.world, tools: this.player.toolGroup.visible, tool: this.player.tool, exposure: this.engine.renderer.toneMappingExposure, onModal: this.ui.onModalChange };
     g.active = false;
     this.player.world = null;
@@ -89,7 +92,12 @@ export class Haven {
     this.sky.set(this.time, this.weather, { indoor: P.indoor, renderer: this.engine.renderer, scene: this.scene });
     P.setLamps(P.indoor ? 1 : this.sky.lampLevel);
     P.setWindows(this.sky.windowColor, this.time === 'night', P.indoor);
-    const wet = !P.indoor && this.weather === 'rain';
+    const wet = !P.indoor && WET_WEATHER.includes(this.weather);
+    // snow settles on the ground
+    if (!P.indoor && this.weather === 'snow') {
+      const snowMat = P.std({ color: 0xf4f6f8, roughness: 0.9, transparent: true, opacity: 0.72, depthWrite: false });
+      for (const m of P.snowGround || []) { const sm = new THREE.Mesh(m.geometry, snowMat); sm.position.copy(m.position); sm.position.y += 0.015; sm.rotation.copy(m.rotation); sm.receiveShadow = true; P.group.add(sm); }
+    }
     for (const pd of P.puddles) pd.material.opacity = wet ? 0.75 : 0;
     this.engine.setScene(this.scene);
     const at = (from && P.arrive?.[from]) || P.spawn;
@@ -103,12 +111,13 @@ export class Haven {
     for (const r of here) {
       this.app.loading(`${LOCATIONS[id].name} · ${TIME_LABEL[this.time]}`, 0.2 + (0.75 * n++) / Math.max(1, here.length));
       // in the rain, outdoors, people take shelter if they can
-      let pool = spots;
-      if (wet) { const sh = spots.filter((s) => s.shelter); if (sh.length && srng.chance(0.8)) pool = sh; }
+      let pool = spots.filter((sp) => (sp.pose === 'lie') === !!(r.away && r.away > this.dayKey)); // patients in beds, visitors on their feet
+      if (!pool.length) pool = spots;
+      if (wet || (this.weather === 'snow' && !P.indoor)) { const sh = pool.filter((s) => s.shelter); if (sh.length && srng.chance(0.8)) pool = sh; }
       if (!pool.length) break;
       const spot = pool[Math.floor(srng.next() * pool.length)];
       spots.splice(spots.indexOf(spot), 1);
-      try { await this.placeResident(r, spot, wet && !spot.shelter, seq); } catch (e) { console.warn('resident', e); }
+      try { await this.placeResident(r, spot, wet && !spot.shelter, seq, !P.indoor && this.weather === 'snow' && !spot.shelter); } catch (e) { console.warn('resident', e); }
       if (seq !== this._enterSeq) return;
     }
     this.placeClues(P, id, seq);
@@ -129,7 +138,7 @@ export class Haven {
     if (!this.ui.modalOpen) this.player.enabled = true;
   }
 
-  async placeResident(r, spot, soaked, seq = this._enterSeq) {
+  async placeResident(r, spot, soaked, seq = this._enterSeq, cold = false) {
     // clothes bought at the tailor: remade in another fabric or colour
     const cu = r.custom || {};
     const spec = Object.keys(cu).length ? { ...r.spec, look: { ...r.spec.look,
@@ -137,7 +146,8 @@ export class Haven {
       itemColor: { ...(r.spec.look.itemColor || {}), ...Object.fromEntries(Object.entries(cu).filter(([, v]) => v.color).map(([k, v]) => [k, v.color])) } } } : r.spec;
     const spec2 = r.grafts?.length ? { ...spec, look: { ...spec.look, grafts: [...(spec.look.grafts || []), ...r.grafts] } } : spec;
     const ch = await buildVisitorCharacter(spec2, this.game.modelsById, { lowRes: true });
-    for (const it of ch.items.values()) if (!['underwear', 'fixed'].includes(it.category)) ch.setItemVisible(it.id, r.wearing.includes(it.id));
+    const bathing = this.place?.bath && !spot.bed;
+    for (const it of ch.items.values()) if (!['underwear', 'fixed'].includes(it.category)) ch.setItemVisible(it.id, !bathing && r.wearing.includes(it.id));
     for (const e of ch.bodyExtras || []) e.obj.visible = false;
     ch.knownName = `${r.spec.card.first} ${r.spec.card.last}`;
     ch.resident = r;
@@ -148,7 +158,10 @@ export class Haven {
     ch.root.rotation.y = spot.yaw;
     ch.homeYaw = spot.yaw;
     ch.turnTarget = null;
-    if (spot.pose === 'sit') {
+    if (spot.pose === 'lie' && spot.bed) {
+      placeAtRest(ch, spot.bed);
+      ch.seated = true; ch.lying = true;
+    } else if (spot.pose === 'sit') {
       ch.animator.sitDrop = hipHeight(ch) - (spot.seatH || 0.46);
       ch.animator.setPose('sit', true);
       ch.seated = true;
@@ -157,8 +170,10 @@ export class Haven {
     if (r.flags.infected && (r.sev || 0) >= 2) { ch.setSweat(Math.min(0.85, 0.12 * r.sev)); ch.face.setBase({ sad: Math.min(0.6, 0.1 * r.sev) }); }
     if (r.hurt && this.dayKey - r.hurt < 4) ch.face.setBase({ sad: 0.4 });
     // the weather on them
-    if (soaked) { ch.setWetAll(0.75); ch.setHairWet(0.8); ch.setClothWet(0.7); }
-    else if (this.weather === 'rain') ch.setHairWet(0.2);
+    if (bathing) { ch.setWetAll(0.55); ch.setHairWet(0.6); ch.setBlush(['shy', 'nervous', 'polite'].includes(r.spec.personality) ? 0.35 : 0.12); }
+    else if (soaked) { ch.setWetAll(0.75); ch.setHairWet(0.8); ch.setClothWet(0.7); }
+    else if (WET_WEATHER.includes(this.weather)) ch.setHairWet(0.2);
+    if (cold) ch.animator.shiver = 0.35;
     if (seq !== this._enterSeq) { ch.dispose(); return null; } // the officer already moved on
     this.scene.add(ch.root);
     for (let i = 0; i < 4; i++) ch.update(1 / 30);
@@ -214,7 +229,8 @@ export class Haven {
     const seg = new THREE.Ray(o, d);
     for (const ch of this.chars) {
       const h = (ch.resident.spec.scale || 1) * (ch.seated ? 1.2 : 1.6);
-      a.copy(ch.root.position).y += 0.3; b.copy(ch.root.position).y += h;
+      if (ch.lying) { const hp = ch.boneWorld('hips'), hd = ch.boneWorld('head'); a.copy(hp); b.copy(hd); }
+      else { a.copy(ch.root.position).y += 0.3; b.copy(ch.root.position).y += h; }
       const dist2 = seg.distanceSqToSegment(a, b, pr, ps);
       const t = pr.distanceTo(o);
       if (dist2 < 0.3 * 0.3 && t < 3 && (!best || t < best.distance)) best = { distance: t, label: `Talk to ${ch.knownName} <span class="muted">(${this.game.attitudeLabel((ch.resident.favor ?? 0) + (ch.resident.affection || 0) * 2, ch.resident.admire)})</span>`, action: () => this.talk(ch) };
@@ -249,7 +265,8 @@ export class Haven {
         while (diff < -Math.PI) diff += Math.PI * 2;
         ch.root.rotation.y += diff * Math.min(1, dt * 3);
       }
-      if (!P.indoor) ch.setWind(wind.x * 1.6, wind.y * 1.6);
+      const wb = 1.6 * (P.windBoost || 1);
+      if (!P.indoor && !ch.lying) ch.setWind(wind.x * wb, wind.y * wb);
       const far = this.player.pos.distanceTo(ch.root.position) > 14;
       ch._acc = (ch._acc || 0) + dt;
       if (!far || ch._acc > 0.2) { ch.update(Math.min(ch._acc, 0.25)); ch._acc = 0; }
@@ -340,9 +357,10 @@ export class Haven {
       hearts.innerHTML = heartsHTML(r);
     });
     // spending time together: once you know each other a little
-    if (tierOf(r).i >= 2 && bandOf(r) !== 'cold' && !this.hungOut.has(r.id)) {
-      const meal = this.place.indoor;
-      const label = r.romance === 'together' ? (meal ? '"Have dinner with me?" (8 cr)' : '"Spend some time with me?"') : meal ? '"Let me buy you a meal." (8 cr)' : '"Sit with me by the fountain for a while?"';
+    if (tierOf(r).i >= 2 && bandOf(r) !== 'cold' && !this.hungOut.has(r.id) && !ch.lying && !this.place.clinic) {
+      const meal = this.place.id === 'canteen';
+      const sitLine = { square: '"Sit with me by the fountain for a while?"', gardens: '"Sit with me in the garden for a while?"', rampart: '"Keep me company up here for a while?"', bathhouse: '"Mind if I join you for a soak?"' }[this.place.id] || '"Spend some time with me?"';
+      const label = r.romance === 'together' ? (meal ? '"Have dinner with me?" (8 cr)' : '"Spend some time with me?"') : meal ? '"Let me buy you a meal." (8 cr)' : sitLine;
       opts.append(el('button', { disabled: meal && g.credits < 8, onclick: () => {
         add('You', label.replace(/ \(8 cr\)/, ''), 'muted');
         speak(pickL({ shy: ["I'd... like that. Yes.", "Oh! Okay... yes."], bold: ["Thought you'd never ask!", "Absolutely."], gruff: ["...Sure. Why not.", "Alright."] }[toneOf(r)]));
@@ -377,6 +395,15 @@ export class Haven {
   }
   // affection grows a little with every first conversation of a day off
   bond(r, v) { r.affection = clamp((r.affection || 0) + v, -20, 60); }
+
+  // thunder after a lightning flash; people nearby flinch
+  thunder(far) {
+    if (!this.place) return;
+    const k = this.place.indoor ? 0.45 : 1;
+    audio.burst({ dur: 2.2 + far * 1.5, freq: 110 - far * 40, type: 'lowpass', gain: (0.9 - far * 0.5) * k, attack: 0.02 + far * 0.2 });
+    audio.burst({ dur: 0.35, freq: 400, type: 'lowpass', gain: (0.5 - far * 0.4) * k });
+    if (far < 0.4) for (const ch of this.chars) if (Math.random() < 0.6) ch.face.flash('surprised', 0.6, 1.2);
+  }
 
   // ---------------------------------------------------------------- consequences and cases
   removeChar(ch) {
@@ -490,7 +517,7 @@ export class Haven {
     for (let t = 0; t <= 1; t += 0.1) { this.engine.fade = t; await sleep(16); }
     // a free seat (a table in the canteen), and the officer's place beside or across from it
     const taken = (sp) => this.chars.some((c) => c !== ch && c.root.position.distanceTo(sp.pos) < 0.5);
-    const seats = P.spots.filter((sp) => sp.pose === 'sit' && (!P.indoor || sp.table) && !taken(sp));
+    const seats = P.spots.filter((sp) => sp.pose === 'sit' && (!P.indoor || sp.table || P.bath) && !sp.counter && !taken(sp));
     seats.sort((a, b) => a.pos.distanceTo(ch.root.position) - b.pos.distanceTo(ch.root.position));
     const seat = seats.find((sp) => {
       const other = this.partnerSeat(sp, P);
@@ -504,7 +531,7 @@ export class Haven {
       ch.animator.sitDrop = hipHeight(ch) - (seat.seatH || 0.46);
       ch.animator.setPose('sit', true);
       ch.seated = true;
-      const me = this.partnerSeat(seat, P) || seat.pos.clone().add(new THREE.Vector3(Math.sin(seat.yaw), 0, Math.cos(seat.yaw)).multiplyScalar(1.3));
+      const me = this.partnerSeat(seat, P) || seat.pos.clone().add(new THREE.Vector3(Math.cos(seat.yaw), 0, -Math.sin(seat.yaw)).multiplyScalar(0.8)); // beside them
       this.player.eye = P.indoor ? 1.22 : 1.12;
       const head = seat.pos.clone(); head.y = 1.0;
       this.player.teleport(me, lookYaw(me, seat.pos), -0.12);
