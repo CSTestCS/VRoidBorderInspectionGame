@@ -10,6 +10,7 @@ import { applyGraft, graftId } from '../vrm/grafts.js';
 import { Sky, TIMES, TIME_LABEL, WEATHERS, WEATHER_LABEL } from './sky.js';
 import { LOCATIONS, buildLocation } from './locations.js';
 import { scheduleResidents } from './residents.js';
+import { tierOf, heartsHTML, pickTopics, shuffleAnswers, react, CONFESS, CONFESS_YES, CONFESS_NO, SWEET_GREET, COMPLIMENT } from './hangout.js';
 import { tasteOf, judge, fabricsFor, priceOf, COLORS, FABRIC_NAME, THANKS, GRUDGING } from './tailor.js';
 import { greeting, settleLine, memoryLine, missingLine, byeLine, likeLine, missingItems, bandOf, toneOf } from './talk.js';
 
@@ -39,6 +40,8 @@ export class Haven {
     this.weathers = TIMES.map((t, i) => (i >= 2 && rng.chance(0.3) ? rng.pick(WEATHERS) : base));
     this.ti = 0;
     this.talked = new Set();
+    this.hungOut = new Set(); // residents already spent time with today
+    this.complimented = new Set();
     this.companion = null; // a resident following the officer (to the tailor)
     this.scene = new THREE.Scene();
     this.sky = new Sky(this.scene);
@@ -281,12 +284,32 @@ export class Haven {
       opts.append(b);
     }
     if (ch === this.companion) opts.append(el('button', { onclick: () => { add('You', '"Never mind, you can go."', 'muted'); speak(pickL(["Oh. Okay.", "Alright then.", "Maybe another time."])); this.stopFollow(); } }, '"Never mind, you can go."'));
+    if (!this.complimented.has(r.id)) ask('compliment', '"You look nice today."', () => {
+      this.complimented.add(r.id);
+      const hi = tierOf(r).i >= 3 || bandOf(r) === 'warm';
+      speak(pickL(COMPLIMENT[hi ? 'hi' : 'lo'][toneOf(r)]));
+      if (hi) { this.bond(r, 1); ch.setBlush(toneOf(r) === 'shy' ? 0.9 : 0.4); setTimeout(() => ch.setBlush(0), 5000); ch.face.flash('happy', 0.5, 2); }
+      hearts.innerHTML = heartsHTML(r);
+    });
+    // spending time together: once you know each other a little
+    if (tierOf(r).i >= 2 && bandOf(r) !== 'cold' && !this.hungOut.has(r.id)) {
+      const meal = this.place.indoor;
+      const label = r.romance === 'together' ? (meal ? '"Have dinner with me?" (8 cr)' : '"Spend some time with me?"') : meal ? '"Let me buy you a meal." (8 cr)' : '"Sit with me by the fountain for a while?"';
+      opts.append(el('button', { disabled: meal && g.credits < 8, onclick: () => {
+        add('You', label.replace(/ \(8 cr\)/, ''), 'muted');
+        speak(pickL({ shy: ["I'd... like that. Yes.", "Oh! Okay... yes."], bold: ["Thought you'd never ask!", "Absolutely."], gruff: ["...Sure. Why not.", "Alright."] }[toneOf(r)]));
+        ch.face.flash('happy', 0.6, 2);
+        opts.replaceChildren();
+        setTimeout(() => { m.close(); this.hangout(ch, meal); }, 1200);
+      } }, label));
+    }
     ask('chat', '"Just wanted to say hello."', () => {
       if (bandOf(r) === 'warm' && (r.affection || 0) >= 3) { speak(likeLine(r)); ch.setBlush(0.5); ch.face.flash('happy', 0.6, 2.5); }
       else speak(byeLine(r) === '...' ? '...' : bandOf(r) === 'cold' ? "Hello. Is that all?" : "Hello to you too!");
       if (first) this.bond(r, 1);
     });
-    const content = el('div', { style: { width: '520px' } }, log, opts,
+    const hearts = el('div', { style: { marginBottom: '6px' } }); hearts.innerHTML = heartsHTML(r);
+    const content = el('div', { style: { width: '520px' } }, hearts, log, opts,
       el('div', { class: 'row' }, el('button', { class: 'primary', onclick: () => m.close() }, 'Goodbye')));
     const m = this.ui.modal(content, {
       title: ch.knownName,
@@ -299,11 +322,132 @@ export class Haven {
         this.talked.add(r.id);
       },
     });
-    speak(greeting(r));
+    speak(r.romance === 'together' ? pickL(SWEET_GREET[toneOf(r)]) : greeting(r));
+    if (r.romance === 'together') ch.setBlush(0.4);
     ch.face.flash(bandOf(r) === 'cold' ? 'angry' : 'happy', 0.4, 1.8);
   }
   // affection grows a little with every first conversation of a day off
-  bond(r, v) { r.affection = clamp((r.affection || 0) + v, -20, 50); }
+  bond(r, v) { r.affection = clamp((r.affection || 0) + v, -20, 60); }
+
+  // ---------------------------------------------------------------- spending time together
+  async hangout(ch, meal) {
+    const P = this.place, r = ch.resident, g = this.game;
+    this.hungOut.add(r.id);
+    if (this.companion === ch) this.stopFollow();
+    this.busy = true;
+    for (let t = 0; t <= 1; t += 0.1) { this.engine.fade = t; await sleep(16); }
+    // a free seat (a table in the canteen), and the officer's place beside or across from it
+    const taken = (sp) => this.chars.some((c) => c !== ch && c.root.position.distanceTo(sp.pos) < 0.5);
+    const seats = P.spots.filter((sp) => sp.pose === 'sit' && (!P.indoor || sp.table) && !taken(sp));
+    seats.sort((a, b) => a.pos.distanceTo(ch.root.position) - b.pos.distanceTo(ch.root.position));
+    const seat = seats.find((sp) => {
+      const other = this.partnerSeat(sp, P);
+      return other && !this.chars.some((c) => c !== ch && c.root.position.distanceTo(other) < 0.5);
+    }) || seats[0];
+    const saved = { eye: this.player.eye };
+    if (seat) {
+      ch.root.position.copy(seat.pos);
+      ch.root.rotation.y = seat.yaw; ch.homeYaw = seat.yaw; ch.turnTarget = null;
+      ch.animator.walking = false;
+      ch.animator.sitDrop = hipHeight(ch) - (seat.seatH || 0.46);
+      ch.animator.setPose('sit', true);
+      ch.seated = true;
+      const me = this.partnerSeat(seat, P) || seat.pos.clone().add(new THREE.Vector3(Math.sin(seat.yaw), 0, Math.cos(seat.yaw)).multiplyScalar(1.3));
+      this.player.eye = 1.12;
+      const head = seat.pos.clone(); head.y = 1.0;
+      this.player.teleport(me, lookYaw(me, seat.pos), -0.12);
+    }
+    this.player.enabled = false;
+    for (let i = 0; i < 6; i++) ch.update(1 / 30);
+    for (let t = 1; t >= 0; t -= 0.1) { this.engine.fade = t; await sleep(16); }
+    this.engine.fade = 0;
+    if (meal) g.credits -= 8;
+    const tone = toneOf(r);
+    let gained = meal ? 2 : 1;
+    const log = el('div', { class: 'dialog-log', style: { maxHeight: '260px' } });
+    const hearts = el('div'); hearts.innerHTML = heartsHTML(r);
+    const opts = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } });
+    const add = (who, text, cls = '') => { log.append(el('div', { class: cls }, el('b', {}, who + ': '), text)); log.scrollTop = 1e6; };
+    const speak = (text) => { add(ch.knownName, text); g.say(ch, text); };
+    const content = el('div', { style: { width: '400px' } }, hearts, log, opts);
+    let done = null;
+    const finished = new Promise((res) => { done = res; });
+    const m = this.ui.modal(content, { title: meal ? `A meal with ${ch.knownName}` : `Time with ${ch.knownName}`, side: true, closable: false, onClose: () => done() });
+    const topics = pickTopics(r, 3);
+    speak(meal ? pickL({ shy: ["This is nice... thank you for the food.", "I haven't eaten with anyone in a long time."], bold: ["Free food and good company. Perfect.", "You're paying, so I'm getting dessert."], gruff: ["Food's better with company. Don't tell anyone I said that.", "...Thanks for the meal."] }[tone])
+      : pickL({ shy: ["It's peaceful here, isn't it?", "I like listening to the fountain."], bold: ["Best seat in the Haven!", "So! Officer. Tell me things."], gruff: ["Good spot.", "Quiet. I like it."] }[tone]));
+    const round = (k) => {
+      if (k >= topics.length) return ending();
+      const { t, i } = topics[k];
+      setTimeout(() => {
+        speak(t.say);
+        (r.topics ||= []).includes(i) || r.topics.push(i);
+        opts.replaceChildren(...shuffleAnswers(t).map(([style, text]) => el('button', { style: { textAlign: 'left' }, onclick: () => {
+          opts.replaceChildren();
+          add('You', text, 'muted');
+          setTimeout(() => {
+            const re = react(r, style);
+            speak(re.line);
+            gained += re.delta;
+            if (re.blush) { ch.setBlush(re.blush); setTimeout(() => ch.setBlush(r.romance === 'together' ? 0.3 : 0), 4500); }
+            ch.face.flash(re.mood, 0.6, 2.5);
+            this.bond(r, re.delta);
+            hearts.innerHTML = heartsHTML(r);
+            round(k + 1);
+          }, 700);
+        } }, text)));
+      }, k ? 1400 : 900);
+    };
+    const ending = () => {
+      this.bond(r, meal ? 2 : 1);
+      r.hangouts = (r.hangouts || 0) + 1;
+      hearts.innerHTML = heartsHTML(r);
+      // a confession, once they've fallen for you
+      if (!r.romance && (r.affection || 0) >= 35 && bandOf(r) === 'warm') {
+        setTimeout(() => {
+          speak(CONFESS[tone]);
+          ch.setBlush(1.6);
+          ch.face.flash('surprised', 0.4, 2);
+          opts.replaceChildren(
+            el('button', { onclick: () => { add('You', '"I feel the same way."', 'muted'); r.romance = 'together'; this.bond(r, 5); hearts.innerHTML = heartsHTML(r); setTimeout(() => { speak(pickL(CONFESS_YES[tone])); ch.face.flash('happy', 1, 5); ch.setBlush(1.2); finale(); }, 700); } }, '"I feel the same way."'),
+            el('button', { onclick: () => { add('You', '"I care about you. But as a friend."', 'muted'); r.romance = 'friends'; this.bond(r, -3); hearts.innerHTML = heartsHTML(r); setTimeout(() => { speak(pickL(CONFESS_NO[tone])); ch.face.flash('sad', 0.8, 4); ch.setBlush(0.4); finale(); }, 700); } }, '"I care about you. But as a friend."'));
+        }, 1600);
+        return;
+      }
+      setTimeout(() => { speak(pickL({ shy: ["Thank you for today. I mean it.", "Can we do this again sometime?"], bold: ["That was fun! Same time next week?", "You're good company, officer."], gruff: ["...That was alright. Thanks.", "Good talk."] }[tone])); finale(); }, 1500);
+    };
+    const finale = () => {
+      const net = gained;
+      opts.replaceChildren(el('div', { class: net > 2 ? 'ok' : net < 0 ? 'bad' : 'muted' }, net > 4 ? 'That went really well.' : net > 1 ? 'A pleasant time together.' : net >= 0 ? 'A quiet, slightly awkward time.' : 'That didn\'t go well.'),
+        el('button', { class: 'primary', onclick: () => m.close() }, 'Continue'));
+    };
+    round(0);
+    await finished;
+    // time passes
+    this.player.eye = saved.eye;
+    this.busy = false;
+    if (this.ti >= TIMES.length - 1) {
+      this.ui.toast(`It's late. You walk ${ch.knownName} home, then head home yourself.`, '', 6);
+      for (let t = 0; t <= 1; t += 0.1) { this.engine.fade = t; await sleep(16); }
+      this.finish();
+      this.engine.fade = 0;
+      return;
+    }
+    const where = this.player.pos.clone(), yaw = this.player.yaw;
+    for (let t = 0; t <= 1; t += 0.1) { this.engine.fade = t; await sleep(16); }
+    this.ti++;
+    await this.enter(P.id, null);
+    this.player.teleport(where, yaw, -0.05);
+    for (let t = 1; t >= 0; t -= 0.1) { this.engine.fade = t; await sleep(16); }
+    this.engine.fade = 0;
+    this.ui.toast(`Time flies. ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
+  }
+  // where the officer sits: the other half of a bench, or across the table
+  partnerSeat(sp, P) {
+    if (sp.table) return sp.pos.clone().add(new THREE.Vector3(Math.sin(sp.yaw), 0, Math.cos(sp.yaw)).multiplyScalar(1.48));
+    const o = P.spots.find((q) => q !== sp && q.pose === 'sit' && !q.table && !q.counter && q.pos.distanceTo(sp.pos) < 1.2 && Math.abs(q.yaw - sp.yaw) < 0.01);
+    return o ? o.pos.clone() : null;
+  }
 
   // ---------------------------------------------------------------- walking together
   startFollow(ch) {
