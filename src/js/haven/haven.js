@@ -71,6 +71,7 @@ export class Haven {
   // build a place and fill it with whoever is there at this time of day
   async enter(id, from) {
     const comp = this.companion?.resident || null; // comes along to the next place
+    const seq = this._enterSeq = (this._enterSeq || 0) + 1; // a newer enter() supersedes this one
     this.active = false;
     this.player.enabled = false;
     this.ui.prompt('');
@@ -102,7 +103,8 @@ export class Haven {
       if (!pool.length) break;
       const spot = pool[Math.floor(srng.next() * pool.length)];
       spots.splice(spots.indexOf(spot), 1);
-      try { await this.placeResident(r, spot, wet && !spot.shelter); } catch (e) { console.warn('resident', e); }
+      try { await this.placeResident(r, spot, wet && !spot.shelter, seq); } catch (e) { console.warn('resident', e); }
+      if (seq !== this._enterSeq) return;
     }
     // whoever is walking with the officer comes along, a step behind
     if (comp) {
@@ -110,7 +112,8 @@ export class Haven {
       const pos = at.pos.clone().add(back).add(new THREE.Vector3(Math.cos(at.yaw), 0, -Math.sin(at.yaw)).multiplyScalar(0.5));
       P.collide(pos, 0.3);
       try {
-        const ch = await this.placeResident(comp, { pos, yaw: faceYaw(pos, at.pos), pose: 'stand' }, false);
+        const ch = await this.placeResident(comp, { pos, yaw: faceYaw(pos, at.pos), pose: 'stand' }, false, seq);
+        if (seq !== this._enterSeq) return;
         this.companion = ch;
       } catch (e) { console.warn('companion', e); }
     }
@@ -120,7 +123,7 @@ export class Haven {
     if (!this.ui.modalOpen) this.player.enabled = true;
   }
 
-  async placeResident(r, spot, soaked) {
+  async placeResident(r, spot, soaked, seq = this._enterSeq) {
     // clothes bought at the tailor: remade in another fabric or colour
     const cu = r.custom || {};
     const spec = Object.keys(cu).length ? { ...r.spec, look: { ...r.spec.look,
@@ -147,6 +150,7 @@ export class Haven {
     // the weather on them
     if (soaked) { ch.setWetAll(0.75); ch.setHairWet(0.8); ch.setClothWet(0.7); }
     else if (this.weather === 'rain') ch.setHairWet(0.2);
+    if (seq !== this._enterSeq) { ch.dispose(); return null; } // the officer already moved on
     this.scene.add(ch.root);
     for (let i = 0; i < 4; i++) ch.update(1 / 30);
     this.chars.push(ch);
@@ -425,10 +429,10 @@ export class Haven {
     await finished;
     // time passes
     this.player.eye = saved.eye;
-    this.busy = false;
     if (this.ti >= TIMES.length - 1) {
       this.ui.toast(`It's late. You walk ${ch.knownName} home, then head home yourself.`, '', 6);
       for (let t = 0; t <= 1; t += 0.1) { this.engine.fade = t; await sleep(16); }
+      this.busy = false;
       this.finish();
       this.engine.fade = 0;
       return;
@@ -440,6 +444,7 @@ export class Haven {
     this.player.teleport(where, yaw, -0.05);
     for (let t = 1; t >= 0; t -= 0.1) { this.engine.fade = t; await sleep(16); }
     this.engine.fade = 0;
+    this.busy = false;
     this.ui.toast(`Time flies. ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
   }
   // where the officer sits: the other half of a bench, or across the table
