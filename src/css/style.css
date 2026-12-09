@@ -48,6 +48,13 @@ kbd { background: #2a3237; border: 1px solid #44525b; border-bottom-width: 2px; 
 .modal-back.side { justify-content: flex-end; background: none; }
 .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 18px 20px; min-width: 380px; max-width: 900px; max-height: 88vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.6); }
 .modal-back.side .modal { margin-right: 24px; max-height: 94vh; }
+.modal-back.corner { background: none; pointer-events: none; align-items: flex-end; justify-content: flex-start; }
+.modal-back.corner .modal { pointer-events: auto; margin: 0 0 24px 24px; min-width: 0; width: 340px; max-height: 70vh; padding: 12px 14px; background: rgba(16,19,23,.92); }
+.modal-back.corner .modal h2 { font-size: 17px; margin-bottom: 2px; }
+.modal-back.corner .modal .row { gap: 5px; margin-top: 6px; }
+.modal-back.corner .modal button { font-size: 13px; padding: 5px 9px; }
+/* the talk box sits in the lower left: subtitles move to the right of it */
+body.talking #subtitle { left: 390px; right: 24px; transform: none; max-width: none; }
 .modal h2 { margin: 0 0 12px; font-size: 20px; color: var(--accent); letter-spacing: .5px; }
 .modal .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .modal .col { display: flex; flex-direction: column; gap: 6px; }

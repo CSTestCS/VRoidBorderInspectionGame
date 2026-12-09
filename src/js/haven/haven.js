@@ -326,8 +326,8 @@ export class Haven {
     const r = ch.resident, g = this.game;
     const ctx = { day: this.dayKey, weather: this.weather, indoor: this.place.indoor, time: this.time };
     if (!ch.seated) ch.turnTarget = Math.atan2(this.player.pos.x - ch.root.position.x, this.player.pos.z - ch.root.position.z);
-    const log = el('div', { class: 'dialog-log', style: { maxHeight: '300px' } });
-    const add = (who, text, cls = '') => { log.append(el('div', { class: cls }, el('b', {}, who + ': '), text)); log.scrollTop = 1e6; };
+    // the talk box only holds the choices: what they say shows as subtitles
+    const add = () => {};
     const speak = (text) => { add(ch.knownName, text); g.say(ch, text); };
     const whisper = (text) => { add(ch.knownName, text); g.say(ch, text, undefined, null, { emotion: 'whisper' }); }; // gossip is said quietly
     const asked = new Set();
@@ -337,7 +337,6 @@ export class Haven {
       const b = el('button', { onclick: () => { if (asked.has(key)) return; asked.add(key); b.disabled = true; add('You', label, 'muted'); fn(); if (first) this.bond(r, 1); } }, label);
       opts.append(b);
     };
-    if (ch.exposed) log.append(el('div', { class: 'muted', style: { fontStyle: 'italic', marginBottom: '4px' } }, officerNote(ch.knownName, ch.exposed)));
     const exposedOther = this.chars.find((o) => o !== ch && o.exposed && !o.exposed.bath && o.resident.id !== r.id);
     ask('settle', '"How are you settling in?"', () => speak(exposedOther && !ch.exposed && Math.random() < 0.4 ? aboutLine(r, exposedOther.knownName) : settleLine(r, ctx)));
     if (ch.exposed && !ch.exposed.bath && !this.politeDone.has(r.id)) ask('polite', '"Sorry. I\'ll keep my eyes up."', () => {
@@ -417,6 +416,8 @@ export class Haven {
     }
     // getting to know them: a second row of personal questions
     const personal = el('div', { class: 'row', style: { flexWrap: 'wrap', display: 'none', marginTop: '4px' } });
+    const known = el('div', { style: { flexBasis: '100%' } }); known.innerHTML = knownHTML(r);
+    personal.append(known);
     for (const [key, label] of QUESTIONS) {
       const b = el('button', { onclick: () => {
         b.disabled = true;
@@ -435,12 +436,11 @@ export class Haven {
       else speak(byeLine(r) === '...' ? '...' : bandOf(r) === 'cold' ? "Hello. Is that all?" : "Hello to you too!");
       if (first) this.bond(r, 1);
     });
-    const hearts = el('div', { style: { marginBottom: '6px' } }); hearts.innerHTML = heartsHTML(r);
-    const known = el('div'); known.innerHTML = knownHTML(r);
-    const content = el('div', { style: { width: '520px' } }, hearts, known, log, opts, personal,
+    const hearts = el('div'); hearts.innerHTML = heartsHTML(r);
+    const content = el('div', {}, hearts, opts, personal,
       el('div', { class: 'row' }, el('button', { class: 'primary', onclick: () => m.close() }, 'Goodbye')));
     const m = this.ui.modal(content, {
-      title: ch.knownName,
+      title: ch.knownName, corner: true,
       onClose: () => {
         const bye = byeLine(r);
         g.say(ch, bye);

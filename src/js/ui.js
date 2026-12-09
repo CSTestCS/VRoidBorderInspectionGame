@@ -85,7 +85,7 @@ export class UI {
   get modalOpen() { return this.modals.length > 0; }
   // content: Node; opts: { side, onClose, closable }
   modal(content, opts = {}) {
-    const back = el('div', { class: 'modal-back' + (opts.side ? ' side' : '') });
+    const back = el('div', { class: 'modal-back' + (opts.side ? ' side' : '') + (opts.corner ? ' corner' : '') });
     const box = el('div', { class: 'modal ' + (opts.cls || '') });
     if (opts.title) box.append(el('h2', {}, opts.title));
     box.append(content);
@@ -98,12 +98,14 @@ export class UI {
         if (!back.isConnected) return;
         back.remove();
         this.modals = this.modals.filter((m) => m !== handle);
+        document.body.classList.toggle('talking', this.modals.some((m) => m.el.classList.contains('corner')));
         opts.onClose?.();
         this.onModalChange?.();
       },
     };
     handle.closable = opts.closable !== false;
     this.modals.push(handle);
+    if (opts.corner) document.body.classList.add('talking');
     this.onModalChange?.();
     return handle;
   }
