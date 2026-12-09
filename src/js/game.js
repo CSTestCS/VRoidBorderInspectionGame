@@ -2229,7 +2229,7 @@ export class Game {
     else if (c === KB.idcard && this.run?.cardFront && this.run.phase !== 'booth') this.openCard();
     else if (c === KB.turn) this.visitorCommand('turn');
     else if (c === KB.arms) this.visitorCommand('arms');
-    else if ([KB.tool1, KB.tool2, KB.tool3, KB.tool4, KB.tool5].includes(c)) {
+    else if ([KB.tool1, KB.tool2, KB.tool3, KB.tool4, KB.tool5, KB.tool6].includes(c)) {
       const id = ['hand', 'flashlight', 'uv', 'geiger', 'hose', 'detector'][[KB.tool1, KB.tool2, KB.tool3, KB.tool4, KB.tool5, KB.tool6].indexOf(c)];
       if (!this.player.setTool(id)) {
         if (!this.player.owns(id)) this.ui.toast({ uv: 'You have no UV light yet — buy one at the supply terminal.', geiger: 'You have no radiation detector yet — buy one at the supply terminal.', hose: this.lv.wash < 1 ? 'There is no hose yet — visitors wash in the bathtub.' : '', detector: 'You have no metal detector yet — buy one at the supply terminal.' }[id] || 'Not available.', 'warn');

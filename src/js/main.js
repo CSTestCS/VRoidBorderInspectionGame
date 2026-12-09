@@ -20,6 +20,7 @@ import { openPronunciation } from './pronEditor.js';
 import { openRulebook } from './rulebook.js';
 import { audio } from './audio.js';
 import { ACTIONS, keys as KB, setKeys, keyName } from './keys.js';
+import { GamepadInput, PAD_ACTIONS, pad, setPad, padName } from './gamepad.js';
 
 class App {
   constructor() {
@@ -42,6 +43,9 @@ class App {
     this.loading('Starting…', 0.02);
     this.settings = { ...this.settings, ...((await storeGet('settings')) || {}) };
     setKeys(this.settings.keys);
+    setPad(this.settings.pad);
+    this.gamepad = new GamepadInput(this);
+    this.gamepad.lookSpeed = this.settings.padLook ?? 2.6;
     GLOBAL_UNIFORMS.hvBlushGain.value = this.settings.blush ?? 1;
     audio.voiceMode = this.settings.voiceMode;
     audio.setVolume(this.settings.volume);
@@ -213,7 +217,8 @@ class App {
       row('Pronunciation', el('button', { onclick: () => openPronunciation(this.ui) }, 'Words & emphasis…')),
       row('Crouch', el('select', { onchange: (e) => { s.crouchMode = e.target.value; save(); } }, el('option', { value: 'toggle', selected: s.crouchMode !== 'hold' }, 'Toggle'), el('option', { value: 'hold', selected: s.crouchMode === 'hold' }, 'Hold'))),
       row('Zoom', el('select', { onchange: (e) => { s.zoomMode = e.target.value; save(); } }, el('option', { value: 'toggle', selected: s.zoomMode !== 'hold' }, 'Toggle'), el('option', { value: 'hold', selected: s.zoomMode === 'hold' }, 'Hold'))),
-      row('Controls', el('button', { onclick: () => this.openControls() }, 'Key bindings…')),
+      row('Controls', el('button', { onclick: () => this.openControls() }, 'Keyboard & gamepad bindings…')),
+      row('Gamepad look speed', el('input', { type: 'range', min: 0.8, max: 5, step: 0.1, value: s.padLook ?? 2.6, oninput: (e) => { s.padLook = Number(e.target.value); this.gamepad.lookSpeed = s.padLook; save(); } })),
       row('Fullscreen', el('button', { onclick: () => toggleFullscreen() }, 'Toggle (F11)')),
       el('div', { class: 'row' }, el('button', { onclick: () => m.close() }, 'Close'))), { title: 'Settings' });
   }
@@ -222,12 +227,26 @@ class App {
     const s = this.settings;
     let waiting = null;
     const list = el('div');
+    let padWaiting = null;
+    const savePad = () => { s.pad = { ...pad }; storeSet('settings', s); };
     const draw = () => {
       list.innerHTML = '';
-      for (const [id, label] of ACTIONS) {
-        const btn = el('button', { style: { minWidth: '110px' }, onclick: () => { waiting = id; draw(); } }, waiting === id ? 'Press a key…' : keyName(KB[id]));
-        const clash = ACTIONS.some(([o]) => o !== id && KB[o] === KB[id]);
-        list.append(el('div', { class: 'ws-field', style: { gridTemplateColumns: '220px 1fr' } }, el('label', { class: clash ? 'warn' : '' }, label + (clash ? ' (conflict)' : '')), btn));
+      list.append(el('div', { class: 'ws-field', style: { gridTemplateColumns: '220px 120px 120px' } }, el('label', {}, ''), el('b', {}, 'Keyboard'), el('b', {}, 'Gamepad')));
+      const ids = [...new Set([...ACTIONS.map(([id]) => id), ...PAD_ACTIONS.map(([id]) => id)])];
+      for (const id of ids) {
+        const label = ACTIONS.find((a) => a[0] === id)?.[1] || PAD_ACTIONS.find((a) => a[0] === id)[1];
+        const hasKey = ACTIONS.some((a) => a[0] === id), hasPad = PAD_ACTIONS.some((a) => a[0] === id);
+        const kb = hasKey ? el('button', { style: { minWidth: '110px' }, onclick: () => { waiting = id; padWaiting = null; draw(); } }, waiting === id ? 'Press a key…' : keyName(KB[id])) : el('span', { class: 'muted' }, 'mouse');
+        const pb = hasPad ? el('button', { style: { minWidth: '110px' }, onclick: () => {
+          padWaiting = id; waiting = null; draw();
+          this.gamepad.capture = (b) => {
+            // one action per button: whatever had it gives it up
+            for (const [o, v] of Object.entries(pad)) if (v === b && o !== id) pad[o] = null;
+            pad[id] = b; padWaiting = null; savePad(); draw();
+          };
+        } }, padWaiting === id ? 'Press a button…' : padName(pad[id])) : el('span', { class: 'muted' }, 'left stick');
+        const clash = hasKey && ACTIONS.some(([o]) => o !== id && KB[o] === KB[id]);
+        list.append(el('div', { class: 'ws-field', style: { gridTemplateColumns: '220px 120px 120px' } }, el('label', { class: clash ? 'warn' : '' }, label + (clash ? ' (conflict)' : '')), kb, pb));
       }
     };
     const onKey = (e) => {
@@ -239,12 +258,12 @@ class App {
     window.addEventListener('keydown', onKey, true);
     draw();
     const m = this.ui.modal(el('div', { style: { width: '460px' } },
-      el('p', { class: 'muted' }, 'Click an action, then press the new key (Esc cancels). Arrow keys always move; right mouse always zooms.'),
+      el('p', { class: 'muted' }, 'Click an action, then press the new key or gamepad button (Esc cancels a key). Arrow keys always move; right mouse always zooms. On a gamepad the left stick moves and the right stick looks; in menus the D-pad or left stick moves between buttons, A selects and B goes back.'),
       list,
       el('div', { class: 'row' },
-        el('button', { onclick: () => { setKeys({}); s.keys = {}; storeSet('settings', s); draw(); } }, 'Reset to defaults'),
+        el('button', { onclick: () => { setKeys({}); s.keys = {}; setPad({}); s.pad = {}; storeSet('settings', s); draw(); } }, 'Reset to defaults'),
         el('button', { class: 'primary', onclick: () => m.close() }, 'Done'))),
-      { title: 'Key Bindings', onClose: () => window.removeEventListener('keydown', onKey, true) });
+      { title: 'Controls', onClose: () => { window.removeEventListener('keydown', onKey, true); this.gamepad.capture = null; } });
   }
 
   async openUnderwear() {

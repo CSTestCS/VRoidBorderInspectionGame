@@ -258,10 +258,14 @@ export class Player {
     const moving = this.enabled;
     // movement
     const speed = (k[KB.run] ? 3.8 : 2.3) * (1 - this.crouch * 0.5);
-    const f = (moving && (k[KB.forward] || k.ArrowUp) ? 1 : 0) - (moving && (k[KB.back] || k.ArrowDown) ? 1 : 0);
-    const s = (moving && (k[KB.right] || k.ArrowRight) ? 1 : 0) - (moving && (k[KB.left] || k.ArrowLeft) ? 1 : 0);
+    let f = (moving && (k[KB.forward] || k.ArrowUp) ? 1 : 0) - (moving && (k[KB.back] || k.ArrowDown) ? 1 : 0);
+    let s = (moving && (k[KB.right] || k.ArrowRight) ? 1 : 0) - (moving && (k[KB.left] || k.ArrowLeft) ? 1 : 0);
+    // a gamepad's left stick: analogue, so a light tilt walks slowly
+    const pm = moving && this.padMove;
+    if (pm) { f -= pm.y; s += pm.x; }
     const dir = new THREE.Vector3(Math.sin(this.yaw) * -f + Math.cos(this.yaw) * s, 0, Math.cos(this.yaw) * -f - Math.sin(this.yaw) * s);
-    if (dir.lengthSq() > 0) dir.normalize().multiplyScalar(speed);
+    const tilt = Math.min(1, dir.length());
+    if (dir.lengthSq() > 0) dir.normalize().multiplyScalar(speed * (pm ? tilt : 1));
     this.vel.x = damp(this.vel.x, dir.x, 12, dt);
     this.vel.z = damp(this.vel.z, dir.z, 12, dt);
     const before = this.pos.clone();
