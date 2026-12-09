@@ -1,9 +1,9 @@
-// Formant speech synthesis: a glottal source through a formant filter bank,
-// noise consonants, syllable timing and intonation. In word mode the text is
-// converted to phonemes and the voice tries to pronounce it; otherwise it
-// babbles in an unknown language. Returns a syllable timeline for lip-sync.
+// Speech: text to phonemes (or babble), syllable timing, intonation and emotion. The waveform
+// itself is rendered by voiceKlatt.js (a cascade formant synthesizer). Returns a syllable
+// timeline for lip-sync.
 import { RNG } from './util.js';
 import { textToPhonemes, VOWEL_PH } from './phonemes.js';
+import { renderVoice } from './voiceKlatt.js';
 
 // ---- phoneme table for word mode (adult male formants, Hz) ----
 const PV = {
@@ -105,7 +105,7 @@ export function makeVoiceProfile(seed, sex = 'female', age = 'adult') {
   if (age === 'old') pitch *= female ? 0.86 : 0.97;
   if (age === 'young') pitch *= female ? 1.08 : 1.05;
   // vocal tract length varied from 14 to 17.6 cm among the women (much less among the men)
-  const formant = (female ? rng.float(1.03, 1.2) + (high ? 0.03 : 0) : rng.float(0.95, 1.06)) * (age === 'old' ? 0.97 : 1);
+  const formant = (female ? rng.float(1.03, 1.2) + (high ? 0.03 : 0) : rng.float(0.97, 1.08)) * (age === 'old' ? 0.97 : 1);
   return {
     pitch,
     formant,
@@ -121,17 +121,6 @@ export function makeVoiceProfile(seed, sex = 'female', age = 'adult') {
   };
 }
 
-const glottalWaves = new Map();
-// tilt: how fast the harmonics fall off (~ -12 dB/octave like a real glottal pulse; shrill voices less)
-function getGlottal(ctx, tilt = 1.3) {
-  const key = ctx.sampleRate + ':' + tilt.toFixed(2);
-  if (glottalWaves.has(key) && glottalWaves.get(key).ctx === ctx) return glottalWaves.get(key).w;
-  const N = 48, re = new Float32Array(N), im = new Float32Array(N);
-  for (let n = 1; n < N; n++) { im[n] = Math.pow(n, -tilt) * (n % 2 ? 1 : 0.9); }
-  const w = ctx.createPeriodicWave(re, im, { disableNormalization: false });
-  glottalWaves.set(key, { ctx, w });
-  return w;
-}
 
 function wordsOf(text) {
   // split into words and pauses; estimate syllables from vowel groups
@@ -259,182 +248,52 @@ const EMO_DEF = { st: 0, range: 1, rate: 1, pause: 1, breath: 0, rasp: 0, bright
 // Schedules an utterance. opts: { profile, emotion, radio, pan, bus }
 export function speak(ctx, destination, noiseBuffer, text, opts = {}) {
   const P = opts.profile || makeVoiceProfile(1);
-  // shrillness (0..1): brighter source, higher/narrower resonances, less chest
-  const sh = Math.max(0, Math.min(1, P.shrill || 0));
-  const rng = new RNG(((Math.random() * 1e9) | 0) ^ P.seed);
+  const seed = ((Math.random() * 1e9) | 0) ^ P.seed;
+  const rng = new RNG(seed);
   const emo = opts.emotion || 'neutral';
   const E = { ...EMO_DEF, ...(EMOTIONS[emo] || {}) };
-  const emoPitch = ST(E.st);
   const rate = P.rate * E.rate;
   const built = opts.words ? wordSegs(text, P, rate, E, rng, opts) : babbleSegs(text, P, rate, E, rng);
-  const { segs, T, question, exclaim } = built;
+  const { segs, T, exclaim } = built;
   intonate(segs, P, E, rng, built.firstWord);
   const bright = Math.max(0, Math.min(1.6, (P.bright ?? (P.female ? 0.85 : 0.35)) + E.bright));
+  const breath = Math.max(0, (P.breath ?? 0.1) + E.breath);
+  // the waveform itself (see voiceKlatt.js): a few milliseconds of work for a line
+  // rendered at half the output rate (speech has little above 11 kHz; the browser resamples)
+  const vsr = ctx.sampleRate >= 44100 ? ctx.sampleRate / 2 : ctx.sampleRate;
+  const data = renderVoice(segs, T, P, E, vsr, seed, { bright, breath, amp: E.amp * (exclaim ? 1.08 : 1) });
+  const buf = ctx.createBuffer(1, data.length, vsr);
+  buf.getChannelData(0).set(data);
   const t0 = ctx.currentTime + 0.03;
 
-  // ---- audio graph ----
+  // ---- playback: intercom and panning ----
+  const src = ctx.createBufferSource(); src.buffer = buf;
   const out = ctx.createGain(); out.gain.value = 0.9;
-  // tame the upper mids (where a formant synth turns nasal / heady) and the hiss above
-  const warm = ctx.createBiquadFilter(); warm.type = 'peaking'; warm.frequency.value = 3600; warm.Q.value = 1.2; warm.gain.value = -1.5 + 7.5 * sh;
-  const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = E.whisper ? 6000 : 9000; air.Q.value = 0.5;
-  const chest = ctx.createBiquadFilter(); chest.type = 'lowshelf'; chest.frequency.value = 300; chest.gain.value = 1 - 5 * sh;
-  out.connect(warm).connect(air).connect(chest);
-  let tail = chest;
+  src.connect(out);
+  let tail = out;
   if (opts.radio) {
     // intercom: band-limited and slightly crunchy
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 380;
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
-    const sh = ctx.createWaveShaper(); const curve = new Float32Array(256);
+    const ws = ctx.createWaveShaper(); const curve = new Float32Array(256);
     for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(x * 2.2) / Math.tanh(2.2); }
-    sh.curve = curve;
-    chest.connect(hp).connect(lp).connect(sh); tail = sh;
+    ws.curve = curve;
+    out.connect(hp).connect(lp).connect(ws); tail = ws;
   }
   if (ctx.createStereoPanner && opts.pan != null) {
     const pn = ctx.createStereoPanner(); pn.pan.value = Math.max(-1, Math.min(1, opts.pan));
     tail.connect(pn); tail = pn;
   }
   tail.connect(destination);
-
-  const fs = P.formant * (1 + 0.12 * sh);
-  const open = E.open; // a shout opens the mouth wider: higher first formant
-  const QD = [100, 130, 180].map((q) => q / (1 + 0.5 * sh));
-  const src = ctx.createOscillator();
-  // brighter voices: harmonics fall off more slowly
-  src.setPeriodicWave(getGlottal(ctx, Math.round(Math.max(0.55, 1.42 - 0.45 * sh - 0.45 * bright) * 20) / 20));
-  const voiced = ctx.createGain(); voiced.gain.value = 0;
-  // breath / aspiration noise into the formants
-  const nz = ctx.createBufferSource(); nz.buffer = noiseBuffer; nz.loop = true;
-  nz.loopStart = rng.float(0, 1); nz.playbackRate.value = 1;
-  // a whisper: no voicing at all, the breath alone shaped by the mouth
-  if (E.whisper) { const wg = ctx.createGain(); wg.gain.value = 0.9; nz.connect(wg).connect(voiced); }
-  else src.connect(voiced);
-  // vibrato + jitter (rasp); fear makes the voice tremble
-  const vib = ctx.createOscillator(); vib.frequency.value = (E.tremble ? 7 : 5.2) + rng.float(-0.6, 0.6);
-  const vibG = ctx.createGain(); vibG.gain.value = P.pitch * emoPitch * (E.tremble ? 0.03 : 0.012);
-  vib.connect(vibG).connect(src.frequency);
-  const jit = ctx.createBufferSource(); jit.buffer = noiseBuffer; jit.loop = true; jit.playbackRate.value = 0.02;
-  const jitG = ctx.createGain(); jitG.gain.value = P.pitch * emoPitch * (0.012 + Math.max(0, P.rasp + E.rasp) * 0.05);
-  jit.connect(jitG).connect(src.frequency);
-  const asp = ctx.createGain(); asp.gain.value = 0;
-  nz.connect(asp);
-  // fricative / burst noise (bypasses the formants)
-  const fricF = ctx.createBiquadFilter(); fricF.type = 'bandpass'; fricF.Q.value = 2.2;
-  const fric = ctx.createGain(); fric.gain.value = 0;
-  const fricK = E.whisper ? 0.55 : 1; // a whisper's consonants are soft too
-  const crisp = ctx.createBiquadFilter(); crisp.type = 'highshelf'; crisp.frequency.value = 3500; crisp.gain.value = 4;
-  const fricOut = ctx.createGain(); fricOut.gain.value = fricK;
-  nz.connect(fricF).connect(fric).connect(fricOut).connect(crisp).connect(chest);
-  // formant bank
-  const FG = [1.0, 1.7 * (1 + 0.7 * sh) * (1 + 0.25 * bright), 1.15 * (1 + 1.4 * sh) * (1 + 0.35 * bright)], Fg = [];
-  const F = [0, 1, 2].map((k) => {
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
-    const g = ctx.createGain(); g.gain.value = FG[k]; Fg.push(g);
-    voiced.connect(bp); asp.connect(bp); bp.connect(g).connect(out);
-    return bp;
-  });
-  // a fourth resonance: the 'presence' of a real voice (fixed, it barely moves between vowels)
-  const f4 = ctx.createBiquadFilter(); f4.type = 'bandpass'; f4.frequency.value = 3350 * fs; f4.Q.value = 3350 * fs / 260;
-  const f4g = ctx.createGain(); f4g.gain.value = (0.35 + 0.45 * bright) * (E.whisper ? 0.4 : 1);
-  voiced.connect(f4); asp.connect(f4); f4.connect(f4g).connect(out);
-  // a little low-passed direct sound for body/warmth
-  const body = ctx.createBiquadFilter(); body.type = 'lowpass'; body.frequency.value = 750 * fs;
-  const bodyG = ctx.createGain(); bodyG.gain.value = 0.05 * (1 - sh);
-  voiced.connect(body).connect(bodyG).connect(out);
-
-  // Every change is anchored at its own start time. (A bare linearRamp starts from the
-  // previous event, which smeared each transition across the whole previous sound.)
-  const track = (param, v) => ({
-    v, t: 0,
-    to(val, at, dur) { at = Math.max(at, this.t); param.setValueAtTime(this.v, at); param.linearRampToValueAtTime(val, at + Math.max(0.002, dur)); this.v = val; this.t = at + Math.max(0.002, dur); },
-  });
-  const v0 = (segs.find((s) => s.kind === 'vowel') || { F: VOWELS['@'] }).F;
-  const VG = track(voiced.gain, 0), AG = track(asp.gain, 0), FR = track(fric.gain, 0);
-  const FF = F.map((bp, k) => { bp.frequency.setValueAtTime(v0[k] * fs, t0); bp.Q.setValueAtTime(v0[k] * fs / QD[k], t0); return track(bp.frequency, v0[k] * fs); });
-  const UG = Fg.map((g, k) => track(g.gain, FG[k]));
-  const setF = (vals, at, glide) => vals.forEach((hz, k) => { FF[k].to(hz * fs, at, glide); F[k].Q.setValueAtTime(hz * fs / QD[k], Math.max(at, FF[k].t - glide)); });
-  // high voices lift the first resonance above the pitch (otherwise vowels turn hollow / heady)
-  const tune = (vals, f0) => [Math.max(vals[0] * open, (f0 * 1.15) / fs), vals[1], vals[2]];
-  // nasals: the upper formants are damped (the nose absorbs them), vowels restore them
-  const upper = (k1, k2, at, glide = 0.012) => { UG[1].to(FG[1] * k1, at, glide); UG[2].to(FG[2] * k2, at, glide); };
-  src.frequency.setValueAtTime(P.pitch * emoPitch, t0);
-  fricF.frequency.setValueAtTime(4000, t0);
-  const amp = E.amp * (exclaim ? 1.08 : 1);
-  const breath = Math.max(0, P.breath + E.breath) + (E.whisper ? 0.5 : 0);
-  const syllables = [];
-
-  let prev = null;
-  for (const s of segs) {
-    const a = t0 + s.t, e = a + s.d;
-    const after = prev; prev = s;
-    if (s.kind === 'pause') {
-      VG.to(0, a, 0.03);
-      AG.to(breath * 0.02, a, 0.04);
-      AG.to(0, a + 0.04, Math.max(0.01, s.d - 0.04));
-      continue;
-    }
-    if (s.kind === 'vowel') {
-      const lvl = (s.reduced ? 0.45 : 0.55 + 0.45 * s.stress) * (s.emph ? 1.2 : 1) * amp;
-      // after p/t/k the voice starts late (aspiration first): the main cue that tells p from b
-      const vot = after?.kind === 'cons' && after.cons.t === 'plosive' && !after.cons.v ? Math.min(0.035, s.d * 0.3) : 0;
-      upper(1, 1, a);
-      if (vot) VG.to(0, a, 0.002);
-      VG.to(lvl, a + vot, 0.014);
-      VG.to(lvl * (s.last ? 0.3 : 0.88), a + vot + 0.014, Math.max(0.01, s.d - vot - 0.014));
-      AG.to(breath * lvl * 0.22, a + vot, 0.02);
-      if (s.F2) { setF(tune(s.F, s.f0), a, Math.min(0.03, s.d * 0.3)); setF(tune(s.F2, s.f0), a + s.d * 0.4, s.d * 0.45); }
-      else setF(tune(s.F, s.f0), a, Math.min(0.03, s.d * 0.35));
-      src.frequency.linearRampToValueAtTime(s.f0, a + s.d * (s.f1 ? 0.35 : 0.5));
-      if (s.f1) src.frequency.linearRampToValueAtTime(s.f1, a + s.d * 0.95); // the boundary glide
-      syllables.push({ t: s.t, d: s.d, v: s.vis, w: s.reduced ? 0.3 : 0.35 + 0.55 * (s.stress ? 1 : 0.7) });
-      continue;
-    }
-    const c = s.cons;
-    if (c.loc) setF(c.loc, a, Math.min(0.025, s.d * 0.4)); // formant transition toward the consonant
-    if (c.t === 'plosive' || c.t === 'affric') {
-      // closure (near silence, a voice bar for voiced stops), then a burst / frication
-      VG.to(c.v ? 0.05 : 0, a, 0.01);
-      AG.to(0, a, 0.01);
-      const rel = c.t === 'affric' ? a + s.d * 0.4 : e - 0.016;
-      fricF.frequency.setValueAtTime(c.f, rel);
-      fricF.Q.setValueAtTime(c.t === 'affric' ? 2 : 1.6, rel);
-      if (c.t === 'affric') { FR.to(0.28 * amp, rel, 0.006); FR.to(0, e - 0.01, 0.01); }
-      else {
-        FR.to((c.v ? 0.26 : 0.42) * amp, rel, 0.003);
-        FR.to(0, rel + 0.005, 0.016);
-        // voiceless stops are aspirated going into the vowel
-        if (!c.v) AG.to(0.14 * amp, e - 0.004, 0.004);
-      }
-    } else if (c.t === 'fric') {
-      const g = (c.g ?? 0.16) * 1.3 * amp;
-      VG.to(c.v ? 0.2 : 0, a, 0.012);
-      AG.to(0, a, 0.012);
-      fricF.frequency.setValueAtTime(c.f, a);
-      fricF.Q.setValueAtTime(c.q ?? 2.2, a);
-      FR.to(g, a, 0.01);
-      FR.to(0, e - 0.01, 0.01);
-    } else if (c.t === 'h') {
-      VG.to(0, a, 0.012);
-      AG.to(0.22 * amp, a, 0.015);
-    } else if (c.t === 'nasal') {
-      VG.to(0.08 * amp, a, 0.01);
-      upper(0.35, 0.25, a);
-      setF(c.F || [280, 1300, 2500], a, 0.012);
-    } else { // liquid / glide
-      VG.to(0.2 * amp, a, 0.015);
-      upper(0.75, 0.6, a);
-      setF(c.F || [380, rng.pick([1000, 1250, 2100]), 2400], a, s.d * 0.5);
-    }
-  }
-  const end = t0 + T;
-  VG.to(0, Math.max(VG.t, end - 0.04), 0.04);
-  AG.to(0, Math.max(AG.t, end - 0.04), 0.04);
-  for (const n of [src, vib, jit, nz]) { n.start(t0); n.stop(end + 0.1); }
+  src.start(t0);
+  src.onended = () => { try { out.disconnect(); } catch {} };
+  // lip-sync: one entry per vowel
+  const syllables = segs.filter((s) => s.kind === 'vowel').map((s) => ({ t: s.t, d: s.d, v: s.vis, w: s.reduced ? 0.3 : 0.35 + 0.55 * (s.stress ? 1 : 0.7) }));
   let stopped = false;
-  src.onended = () => { try { out.disconnect(); chest.disconnect(); } catch {} };
   const stop = () => {
     if (stopped) return; stopped = true;
     const now = ctx.currentTime;
-    try { out.gain.cancelScheduledValues(now); out.gain.setValueAtTime(out.gain.value, now); out.gain.linearRampToValueAtTime(0, now + 0.06); for (const n of [src, vib, jit, nz]) n.stop(now + 0.08); } catch {}
+    try { out.gain.cancelScheduledValues(now); out.gain.setValueAtTime(out.gain.value, now); out.gain.linearRampToValueAtTime(0, now + 0.06); src.stop(now + 0.08); } catch {}
   };
   return { duration: T, syllables, stop };
 }
