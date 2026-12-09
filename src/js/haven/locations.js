@@ -162,8 +162,38 @@ function buildSquare(P) {
   stall(-9.5, -9, 0, '#8c2f2a'); stall(-3.5, -10, 0, '#2f5d7c'); stall(3.5, -10, 0, '#3f6b3a'); stall(9.5, -9, 0, '#b07a2a');
   stall(10.5, 6.5, Math.PI, '#6a3a7a'); stall(-10.5, 7, Math.PI, '#2f5d7c');
 
+  // the tailor: bolts of cloth, a mannequin, made-to-measure clothes (bring someone who needs them)
+  {
+    const g = new THREE.Group(); g.position.set(14.6, 0, 0.2); g.rotation.y = -Math.PI / 2; P.group.add(g);
+    P.box(2.6, 0.92, 0.9, wood, 0, 0.46, 0, { parent: g });
+    for (const [a, b] of [[-1.25, -0.45], [1.25, -0.45], [-1.25, 0.95], [1.25, 0.95]]) P.box(0.07, 2.4, 0.07, wood, a, 1.2, b, { parent: g });
+    const can = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.7), P.std({ map: stripeTex('#7a2f5c', '#f1e6d2', 12), side: THREE.DoubleSide, roughness: 0.9 }));
+    can.rotation.x = -Math.PI / 2 + 0.2; can.position.set(0, 2.45, 0.25); can.castShadow = true; g.add(can);
+    const sign = P.box(1.9, 0.45, 0.05, P.std({ map: signTex(['TAILOR · CLOTHES'], { w: 512, h: 120, font: 'bold 52px Georgia, serif' }), roughness: 0.7 }), 0, 2.05, 0.97, { parent: g, cast: false });
+    // bolts of cloth lying on the counter, and a rack of them behind
+    const cols = [0x8c2f2a, 0x2f5d7c, 0xd8c8a8, 0x3f6b3a, 0x1f1f24, 0xb07a2a, 0x7a2f5c, 0xe8e4dc, 0x4a5a8c];
+    for (let i = 0; i < 6; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.62, 14), P.std({ color: cols[i], roughness: 0.85 })); b.rotation.z = Math.PI / 2; b.position.set(-0.95 + i * 0.38, 1.01, -0.05 + (i % 2) * 0.12); b.castShadow = true; g.add(b); }
+    for (let i = 0; i < 9; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.2, 12), P.std({ color: cols[i], roughness: 0.85 })); b.position.set(-1.0 + i * 0.25, 0.6, -0.75); b.rotation.x = 0.12; b.castShadow = true; g.add(b); }
+    // a dressmaker's dummy beside the counter
+    const dummy = P.std({ color: 0xcdb9a0, roughness: 0.7 });
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), dummy); torso.scale.set(1, 1.7, 0.75); torso.position.set(-1.75, 1.3, 0.55); torso.castShadow = true; g.add(torso);
+    const dress = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.36, 0.7, 16, 1, true), P.std({ color: 0x7a2f5c, roughness: 0.8, side: THREE.DoubleSide })); dress.position.set(-1.75, 1.0, 0.55); g.add(dress);
+    P.box(0.04, 0.7, 0.04, iron, -1.75, 0.35, 0.55, { parent: g });
+    P.box(0.4, 0.03, 0.4, iron, -1.75, 0.015, 0.55, { parent: g });
+    g.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(g.children[0]);
+    P.colliders.push([bb.min.x, bb.max.x, bb.min.z, bb.max.z]);
+    const dp = new THREE.Vector3(-1.75, 0, 0.55).applyMatrix4(g.matrixWorld); P.circles.push({ x: dp.x, z: dp.z, r: 0.3 });
+    P.exit(sign, 'Tailor', 'tailor');
+    P.exit(g.children[0], 'Tailor', 'tailor');
+    // where a customer stands to be fitted, and where the officer watches from
+    const c = new THREE.Vector3(0.5, 0, 1.25).applyMatrix4(g.matrixWorld);
+    const v = new THREE.Vector3(0.3, 0, 3.9).applyMatrix4(g.matrixWorld);
+    P.tailor = { fit: c, view: v };
+  }
+
   // lamp posts
-  for (const [lx, lz] of [[-7, -4], [7, -4], [-7, 4.5], [7, 4.5], [0, -12], [0, 12.5], [-14, 0], [14, 0]]) {
+  for (const [lx, lz] of [[-7, -4], [7, -4], [-7, 4.5], [7, 4.5], [0, -12], [0, 12.5], [-14, 0], [14.9, -2.7]]) {
     P.cyl(0.07, 0.1, 3.6, iron, lx, 1.8, lz, { seg: 10, collide: true });
     P.box(0.3, 0.35, 0.3, iron, lx, 3.75, lz);
     P.lamp(lx, 3.45, lz, { intensity: 9, distance: 13 });

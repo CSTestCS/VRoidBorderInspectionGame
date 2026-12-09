@@ -9,8 +9,12 @@ import { buildVisitorCharacter } from '../visitor.js';
 import { Sky, TIMES, TIME_LABEL, WEATHERS, WEATHER_LABEL } from './sky.js';
 import { LOCATIONS, buildLocation } from './locations.js';
 import { scheduleResidents } from './residents.js';
-import { greeting, settleLine, memoryLine, missingLine, byeLine, likeLine, missingItems, bandOf } from './talk.js';
+import { tasteOf, judge, fabricsFor, priceOf, COLORS, FABRIC_NAME, THANKS, GRUDGING } from './tailor.js';
+import { greeting, settleLine, memoryLine, missingLine, byeLine, likeLine, missingItems, bandOf, toneOf } from './talk.js';
 
+const pickL = (a) => a[Math.floor(Math.random() * a.length)];
+const faceYaw = (from, to) => Math.atan2(to.x - from.x, to.z - from.z); // a character at `from` facing `to`
+const lookYaw = (from, to) => Math.atan2(-(to.x - from.x), -(to.z - from.z)); // the officer's camera yaw
 const hipHeight = (ch) => ch.animator.hipsRest.y * (ch.vrm.scene.scale.x || 1);
 
 export class Haven {
@@ -34,6 +38,7 @@ export class Haven {
     this.weathers = TIMES.map((t, i) => (i >= 2 && rng.chance(0.3) ? rng.pick(WEATHERS) : base));
     this.ti = 0;
     this.talked = new Set();
+    this.companion = null; // a resident following the officer (to the tailor)
     this.scene = new THREE.Scene();
     this.sky = new Sky(this.scene);
     this._saved = { scene: g.scene, world: this.player.world, tools: this.player.toolGroup.visible, tool: this.player.tool, exposure: this.engine.renderer.toneMappingExposure, onModal: this.ui.onModalChange };
@@ -61,6 +66,7 @@ export class Haven {
 
   // build a place and fill it with whoever is there at this time of day
   async enter(id, from) {
+    const comp = this.companion?.resident || null; // comes along to the next place
     this.active = false;
     this.player.enabled = false;
     this.ui.prompt('');
@@ -80,7 +86,7 @@ export class Haven {
     this.player.teleport(at.pos, at.yaw, -0.05);
     // residents
     const sched = scheduleResidents(this.game.residents, this.dayKey, this.time, this.weather);
-    const here = this.forceAll ? this.game.residents.slice(0, 6) : sched[id]; // forceAll: testing
+    const here = (this.forceAll ? this.game.residents.slice(0, 6) : sched[id]).filter((r) => r !== comp).slice(0, comp ? 5 : 6); // forceAll: testing
     const spots = P.spots.slice();
     const srng = new RNG((this.dayKey * 31 + this.ti * 7 + id.length) >>> 0);
     let n = 0;
@@ -94,6 +100,16 @@ export class Haven {
       spots.splice(spots.indexOf(spot), 1);
       try { await this.placeResident(r, spot, wet && !spot.shelter); } catch (e) { console.warn('resident', e); }
     }
+    // whoever is walking with the officer comes along, a step behind
+    if (comp) {
+      const back = new THREE.Vector3(Math.sin(at.yaw), 0, Math.cos(at.yaw)).multiplyScalar(1.3);
+      const pos = at.pos.clone().add(back).add(new THREE.Vector3(Math.cos(at.yaw), 0, -Math.sin(at.yaw)).multiplyScalar(0.5));
+      P.collide(pos, 0.3);
+      try {
+        const ch = await this.placeResident(comp, { pos, yaw: faceYaw(pos, at.pos), pose: 'stand' }, false);
+        this.companion = ch;
+      } catch (e) { console.warn('companion', e); }
+    }
     this.app.doneLoading();
     this.updateHUD();
     this.active = true;
@@ -101,7 +117,12 @@ export class Haven {
   }
 
   async placeResident(r, spot, soaked) {
-    const ch = await buildVisitorCharacter(r.spec, this.game.modelsById, { lowRes: true });
+    // clothes bought at the tailor: remade in another fabric or colour
+    const cu = r.custom || {};
+    const spec = Object.keys(cu).length ? { ...r.spec, look: { ...r.spec.look,
+      itemFabric: { ...(r.spec.look.itemFabric || {}), ...Object.fromEntries(Object.entries(cu).filter(([, v]) => v.fabric).map(([k, v]) => [k, v.fabric])) },
+      itemColor: { ...(r.spec.look.itemColor || {}), ...Object.fromEntries(Object.entries(cu).filter(([, v]) => v.color).map(([k, v]) => [k, v.color])) } } } : r.spec;
+    const ch = await buildVisitorCharacter(spec, this.game.modelsById, { lowRes: true });
     for (const it of ch.items.values()) if (!['underwear', 'fixed'].includes(it.category)) ch.setItemVisible(it.id, r.wearing.includes(it.id));
     for (const e of ch.bodyExtras || []) e.obj.visible = false;
     ch.knownName = `${r.spec.card.first} ${r.spec.card.last}`;
@@ -124,9 +145,11 @@ export class Haven {
     this.scene.add(ch.root);
     for (let i = 0; i < 4; i++) ch.update(1 / 30);
     this.chars.push(ch);
+    return ch;
   }
 
   clearPlace() {
+    this.companion = null;
     for (const ch of this.chars) { this.scene.remove(ch.root); ch.dispose(); }
     this.chars = [];
     this.place?.dispose();
@@ -137,6 +160,7 @@ export class Haven {
     const left = TIMES.length - 1 - this.ti;
     this.ui.dayInfo(`<b>DAY OFF</b> · after day ${this.dayKey}<br>${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}<br>${LOCATIONS[this.place.id].name}<br><span class="muted">${left ? left + ' part' + (left > 1 ? 's' : '') + ' of the day left' : 'Last stop of the day'}</span>`);
     const n = this.chars.length;
+    if (this.companion) { this.ui.objective(`${this.companion.knownName} is walking with you. Take them to the <b>tailor's stall</b> in the Market Square (east side).`); return; }
     this.ui.objective(n ? `${n} of your residents ${n > 1 ? 'are' : 'is'} here. Walk up and press <kbd>E</kbd> to talk.` : 'Nobody you know is here right now. Try somewhere else (moving on takes time).');
   }
 
@@ -179,7 +203,9 @@ export class Haven {
     const hits = this.raycaster.intersectObjects(this.place.exits.map((x) => x.mesh), false);
     if (hits.length && (!best || hits[0].distance < best.distance)) {
       const ex = this.place.exits.find((x) => x.mesh === hits[0].object);
-      best = { distance: hits[0].distance, label: ex.label, action: () => this.travel(ex.to) };
+      best = ex.to === 'tailor'
+        ? { distance: hits[0].distance, label: this.companion ? `Shop for ${this.companion.knownName} at the tailor's` : 'Tailor <span class="muted">(clothes made to measure)</span>', action: () => this.openTailor() }
+        : { distance: hits[0].distance, label: ex.label, action: () => this.travel(ex.to) };
     }
     return best;
   }
@@ -194,7 +220,8 @@ export class Haven {
     const wind = this.sky.wind;
     const cam = this.engine.camera;
     for (const ch of this.chars) {
-      if (ch.turnTarget != null) {
+      if (ch === this.companion) this.follow(ch, dt);
+      if (ch.turnTarget != null && !ch.animator.walking) {
         let diff = ch.turnTarget - ch.root.rotation.y;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
@@ -239,6 +266,19 @@ export class Haven {
       if (/underwear|pants|accident|what I had on/i.test(line)) { ch.setBlush(0.9); setTimeout(() => ch.setBlush(0.3), 5000); ch.face.flash('sad', 0.4, 2); }
     });
     if (missingItems(r).length) ask('clothes', '"You\'re missing some clothes."', () => { speak(missingLine(r)); if (r.spec.sex !== 'male' || missingItems(r).length > 1) ch.setBlush(0.6); });
+    if (missingItems(r).length && ch !== this.companion) {
+      const b = el('button', { onclick: () => {
+        add('You', '"Come with me to the tailor. I\'ll buy you something to wear."', 'muted');
+        const t = toneOf(r), band = bandOf(r);
+        speak(band === 'cold' ? pickL(["...Fine. If you're paying.", "Hmph. Don't expect a thank-you yet."]) : pickL({ shy: ["R-really? You'd do that? ...Okay.", "Oh! I... yes. Thank you."], bold: ["Shopping? With you? Lead the way!", "Ha! You don't have to ask twice."], gruff: ["...You'd do that? Alright.", "Huh. Fine. Lead on."] }[t]));
+        if (band !== 'cold') ch.face.flash('happy', 0.6, 2);
+        this.startFollow(ch);
+        opts.replaceChildren();
+        setTimeout(() => m.close(), 1400);
+      } }, '"Come with me to the tailor. I\'ll buy you something."');
+      opts.append(b);
+    }
+    if (ch === this.companion) opts.append(el('button', { onclick: () => { add('You', '"Never mind, you can go."', 'muted'); speak(pickL(["Oh. Okay.", "Alright then.", "Maybe another time."])); this.stopFollow(); } }, '"Never mind, you can go."'));
     ask('chat', '"Just wanted to say hello."', () => {
       if (bandOf(r) === 'warm' && (r.affection || 0) >= 3) { speak(likeLine(r)); ch.setBlush(0.5); ch.face.flash('happy', 0.6, 2.5); }
       else speak(byeLine(r) === '...' ? '...' : bandOf(r) === 'cold' ? "Hello. Is that all?" : "Hello to you too!");
@@ -262,6 +302,157 @@ export class Haven {
   }
   // affection grows a little with every first conversation of a day off
   bond(r, v) { r.affection = clamp((r.affection || 0) + v, -20, 50); }
+
+  // ---------------------------------------------------------------- walking together
+  startFollow(ch) {
+    if (this.companion && this.companion !== ch) this.stopFollow();
+    this.companion = ch;
+    if (ch.seated) { ch.seated = false; ch.animator.sitDrop = 0; ch.animator.setPose('idle'); }
+    ch.turnTarget = null;
+    this.updateHUD();
+  }
+  stopFollow() {
+    const ch = this.companion;
+    if (!ch) return;
+    this.companion = null;
+    ch.animator.walking = false;
+    ch.homeYaw = ch.root.rotation.y;
+    this.updateHUD();
+  }
+  // keep a step behind the officer, a little to one side
+  follow(ch, dt) {
+    if (ch.fitting) return;
+    const p = ch.root.position, pl = this.player.pos;
+    const f = this.player.forward(new THREE.Vector3()); f.y = 0; f.normalize();
+    const tx = pl.x - f.x * 1.25 + f.z * 0.55, tz = pl.z - f.z * 1.25 - f.x * 0.55;
+    const dx = tx - p.x, dz = tz - p.z, dist = Math.hypot(dx, dz);
+    const toPl = Math.hypot(pl.x - p.x, pl.z - p.z);
+    const an = ch.animator;
+    if ((an.walking && dist > 0.3 && toPl > 1.05) || (!an.walking && toPl > 2.3)) {
+      if (!an.walking) { an.clipName = ch.resident.spec.sex === 'male' ? 'male' : 'female'; an.walking = true; }
+      const speed = clamp(dist * 1.1, 0.8, 2.8);
+      an.walkSpeed = speed;
+      let diff = Math.atan2(dx, dz) - ch.root.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      ch.root.rotation.y += diff * Math.min(1, dt * 6);
+      const step = Math.min(dist, speed * dt * (Math.abs(diff) > 1.2 ? 0.3 : 1));
+      p.x += (dx / dist) * step; p.z += (dz / dist) * step;
+      this.place.collide(p, 0.28);
+      ch.turnTarget = null;
+    } else {
+      if (an.walking) an.walking = false;
+      ch.turnTarget = Math.atan2(pl.x - p.x, pl.z - p.z);
+    }
+  }
+
+  // ---------------------------------------------------------------- the tailor
+  openTailor() {
+    const ch = this.companion, T = this.place.tailor;
+    if (!ch) {
+      this.ui.toast('The tailor makes clothes to measure, in any fabric or colour. Bring along someone who needs clothes: ask them while you talk.', '', 6);
+      return;
+    }
+    if (ch.root.position.distanceTo(this.player.pos) > 6) { this.ui.toast(`Wait for ${ch.knownName} to catch up.`); return; }
+    const r = ch.resident, g = this.game;
+    const missing = missingItems(r).filter((id) => ch.items.has(id));
+    if (!missing.length) { this.stopFollow(); return; }
+    // the customer steps up to be fitted; the officer stands back to look
+    ch.fitting = true;
+    ch.animator.walking = false;
+    ch.root.position.copy(T.fit);
+    ch.root.rotation.y = faceYaw(T.fit, T.view);
+    ch.turnTarget = ch.root.rotation.y;
+    this.player.teleport(T.view, lookYaw(T.view, T.fit) - 0.22, -0.12);
+    const taste = tasteOf(r);
+    const orig = Object.fromEntries(missing.map((id) => [id, ch.itemFabric(id)]));
+    const say = (text) => { line.textContent = `${ch.knownName}: "${text}"`; g.say(ch, text); };
+    let cur = null, fabric = null, color = null, react = 0;
+    const line = el('div', { class: 'dialog-log', style: { minHeight: '44px' } });
+    const body = el('div');
+    const credits = el('div', { class: 'muted' });
+    const tabs = el('div', { class: 'row', style: { flexWrap: 'wrap' } });
+    const content = el('div', { style: { width: '360px' } }, line, tabs, body, credits);
+    const restore = (id) => { ch.setItemFabric(id, orig[id]); ch.setItemColor(id, null); ch.setItemVisible(id, false); };
+    const tryOn = () => {
+      ch.setItemVisible(cur, true);
+      ch.setItemFabric(cur, fabric);
+      ch.setItemColor(cur, color ? { [ch.itemSlots(cur)[0]]: color } : null);
+      clearTimeout(react);
+      react = setTimeout(() => {
+        const j = judge(r, taste, ch.items.get(cur).category, fabric, orig[cur], color);
+        say(j.line);
+        if (j.blush) { ch.setBlush(j.blush); setTimeout(() => ch.setBlush(0), 4000); }
+        ch.face.flash(j.score >= 1 ? 'happy' : j.score <= -2 ? (taste.tone === 'shy' ? 'sad' : 'angry') : 'surprised', 0.5, 2);
+      }, 450);
+    };
+    const render = () => {
+      const it = ch.items.get(cur);
+      const price = priceOf(it.category, fabric, !!color);
+      credits.innerHTML = `Your credits: <b class="${g.credits >= price ? 'ok' : 'bad'}">${g.credits}</b>`;
+      const fab = el('div', { class: 'row', style: { flexWrap: 'wrap', gap: '4px' } }, ...fabricsFor(it.category, orig[cur]).map((f) =>
+        el('button', { class: f === fabric ? 'primary' : '', onclick: () => { fabric = f; tryOn(); render(); } }, (f === orig[cur] ? '★ ' : '') + FABRIC_NAME[f])));
+      const sw = (name, rgb) => el('button', { title: name, class: 'swatch' + ((rgb === color) ? ' on' : ''), style: { width: '30px', height: '30px', padding: 0, border: rgb === color ? '3px solid #fff' : '1px solid #555', background: rgb ? `rgb(${rgb.map((v) => Math.round(v * 255)).join(',')})` : 'repeating-linear-gradient(45deg,#666 0 4px,#999 4px 8px)' }, onclick: () => { color = rgb; tryOn(); render(); } });
+      const cols = el('div', { class: 'row', style: { flexWrap: 'wrap', gap: '4px' } }, sw('Its usual colour', null), ...COLORS.map(([n, c]) => sw(n, c)));
+      body.replaceChildren(
+        el('h4', {}, it.name, el('span', { class: 'muted' }, ` · ${it.category}`)),
+        el('div', { class: 'muted' }, 'Fabric (★ = what it was made of)'), fab,
+        el('div', { class: 'muted', style: { marginTop: '6px' } }, 'Colour (striped = its usual colour)'), cols,
+        el('div', { class: 'row', style: { marginTop: '10px' } },
+          el('button', { class: 'primary', disabled: g.credits < price, onclick: () => buy(price) }, `Buy · ${price} cr`)),
+      );
+    };
+    const select = (id) => {
+      if (cur && cur !== id) restore(cur);
+      cur = id; fabric = orig[id]; color = null;
+      tryOn(); renderTabs(); render();
+    };
+    const renderTabs = () => tabs.replaceChildren(...missingItems(r).filter((id) => ch.items.has(id)).map((id) =>
+      el('button', { class: id === cur ? 'primary' : '', onclick: () => select(id) }, r.names?.[id] || ch.items.get(id).name)));
+    const buy = (price) => {
+      const it = ch.items.get(cur);
+      const j = judge(r, taste, it.category, fabric, orig[cur], color);
+      g.credits -= price;
+      r.burned = (r.burned || []).filter((x) => x !== cur);
+      r.lost = (r.lost || []).filter((x) => x !== cur);
+      if (!r.wearing.includes(cur)) r.wearing.push(cur);
+      const colorMap = color ? { [ch.itemSlots(cur)[0]]: color } : null;
+      (r.custom ||= {})[cur] = { fabric: fabric !== orig[cur] ? fabric : null, color: colorMap };
+      if (!r.memories.includes('gift')) r.memories.push('gift');
+      r.gifts = (r.gifts || 0) + 1;
+      this.bond(r, j.score >= 0 ? 3 + Math.round(j.score) : 1);
+      // a new style for this body: future visitors may turn up wearing it
+      if (fabric !== orig[cur] || colorMap) {
+        const pool = (g.clothingPool[r.spec.modelId] ||= []);
+        if (!pool.some((x) => x.itemId === cur && x.fabric === (fabric !== orig[cur] ? fabric : null) && JSON.stringify(x.color) === JSON.stringify(colorMap))) pool.push({ itemId: cur, fabric: fabric !== orig[cur] ? fabric : null, color: colorMap });
+      }
+      orig[cur] = fabric; // bought: it stays on
+      const bought = cur;
+      cur = null;
+      clearTimeout(react);
+      say(pickL((j.score >= 0 ? THANKS : GRUDGING)[taste.tone]));
+      ch.face.flash(j.score >= 0 ? 'happy' : 'sad', 0.7, 3);
+      if (j.score >= 1 && bandOf(r) === 'warm') { ch.setBlush(0.6); setTimeout(() => ch.setBlush(0), 4000); }
+      audio.good();
+      this.ui.toast(`Bought ${r.names?.[bought] || 'clothes'} for ${ch.knownName} (−${price} cr).`, 'ok');
+      const left = missingItems(r).filter((id) => ch.items.has(id));
+      if (left.length) select(left[0]);
+      else { renderTabs(); body.replaceChildren(el('p', {}, `${ch.knownName} has everything they lost at the checkpoint now.`)); credits.innerHTML = `Your credits: <b>${g.credits}</b>`; }
+    };
+    const m = this.ui.modal(content, {
+      title: `Tailor · fitting ${ch.knownName}`, side: true,
+      onClose: () => {
+        if (cur) restore(cur);
+        clearTimeout(react);
+        ch.fitting = false;
+        this.stopFollow();
+        ch.homeYaw = ch.root.rotation.y;
+      },
+    });
+    content.append(el('div', { class: 'row', style: { marginTop: '8px' } }, el('button', { onclick: () => m.close() }, 'Done')));
+    say(taste.tone === 'shy' ? 'So... what do you think would suit me?' : taste.tone === 'bold' ? 'Alright, dress me up!' : 'Go on then. Pick something.');
+    select(missing[0]);
+  }
 
   // ---------------------------------------------------------------- moving around
   async travel(to) {

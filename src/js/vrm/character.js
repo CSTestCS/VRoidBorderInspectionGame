@@ -125,6 +125,7 @@ export class Character {
     }) : null;
 
     // this visitor's build (hips / bust / biceps), baked into the bind pose of every mesh
+    this._lookInit = look; // per-item fabric overrides are read while splitting the clothes
     if (look.shape) applyBodyShape(this.vrm, loaded.parts, look.shape, this.analysis.height);
     const fxOn = opts.fx !== false;
     let t0 = performance.now();
@@ -206,7 +207,10 @@ export class Character {
       const pc = this.cfg.pieces[p.id] || { item: 'loose', colorSlot: 'item', visible: true };
       const it = this.cfg.items[pc.item] || { name: 'Item', category: 'fixed', slot: 'fixed' };
       const slot = pc.colorSlot && pc.colorSlot !== 'item' ? pc.colorSlot : it.slot || 'A';
-      const fabric = pc.fabric && pc.fabric !== 'item' ? pc.fabric : it.fabric || defaultFabric(it.category);
+      let fabric = pc.fabric && pc.fabric !== 'item' ? pc.fabric : it.fabric || defaultFabric(it.category);
+      // a garment remade in another fabric (bought at the Haven market); lenses and fixed parts stay as they are
+      const fo = this._lookInit?.itemFabric?.[pc.item];
+      if (fo && (!pc.fabric || pc.fabric === 'item') && slot !== 'fixed') fabric = fo;
       const key = this.opts.workshop ? p.id : `${pc.item}|${slot}|${fabric}`;
       if (!groups.has(key)) groups.set(key, { itemId: pc.item, slot, fabric, tris: [], pieceIds: [], visible: pc.visible !== false && mc.visible !== false });
       const g = groups.get(key);
@@ -284,7 +288,8 @@ export class Character {
     }
     this.root.traverse((o) => {
       if (!o.isSkinnedMesh || !o.userData.slot) return;
-      const c = this.slotColor(o.userData.slot, o.material);
+      const ic = o.userData.slot !== 'fixed' && look.itemColor?.[o.userData.itemId]?.[o.userData.slot]; // {slot: rgb} per garment
+      const c = ic || this.slotColor(o.userData.slot, o.material);
       setSRGB(o.material.color, c);
       // sheen takes on the cloth's own colour so dark fabric doesn't glow white
       if (o.material.sheenColor) setSRGB(o.material.sheenColor, c.map((v) => Math.min(1, v * 0.8 + 0.12)));
@@ -301,6 +306,32 @@ export class Character {
       default: return (L.slots && L.slots[slot]) || [0.6, 0.6, 0.6];
     }
   }
+
+  // restyle one garment at runtime (market try-ons): another fabric, another colour (null = its usual colour)
+  setItemFabric(id, fabric) {
+    const it = this.items.get(id);
+    if (!it) return;
+    for (const m of it.meshes) {
+      if (m.userData.slot === 'fixed' || m.material.userData.fabric === 'glass') continue;
+      applyFabric(m.material, fabric);
+      m.userData.fabric = fabric;
+      m.material.userData.wetBlend = false; // applyFabric left it in its dry state
+      m.material.userData.dryAlphaTest = m.material.alphaTest;
+      this._wetMat(m.material, it.wet || 0);
+    }
+  }
+  setItemColor(id, slots) {
+    const ic = { ...(this.look.itemColor || {}) };
+    if (slots) ic[id] = slots; else delete ic[id];
+    this.applyColors({ ...this.look, itemColor: ic });
+  }
+  // the colour slots a garment uses, most-covering first
+  itemSlots(id) {
+    const n = new Map();
+    for (const m of this.items.get(id)?.meshes || []) { const s = m.userData.slot; if (s && s !== 'fixed') n.set(s, (n.get(s) || 0) + (m.geometry.index?.count || 1)); }
+    return [...n.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]);
+  }
+  itemFabric(id) { return this.items.get(id)?.meshes.find((m) => m.userData.slot !== 'fixed')?.userData.fabric || 'cotton'; }
 
   setItemVisible(id, v) {
     const it = this.items.get(id);

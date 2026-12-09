@@ -53,6 +53,7 @@ export class Game {
     this.idCompare = {};
     this.dayLog = [];
     this.residents = []; // everyone let into the Haven (for days off)
+    this.clothingPool = {}; // {modelId: [{itemId, fabric, color}]} styles bought at the Haven tailor; new visitors may wear them
     this.tutorial = null;
     this.paused = false;
     this.busy = false;
@@ -165,7 +166,7 @@ export class Game {
     this.dayLog = resume?.dayLog || [];
     const rng = new RNG((Date.now() ^ (dayNumber * 7919)) >>> 0);
     const n = count ?? (dayNumber === 1 ? rng.int(3, 4) : rng.int(3, 7));
-    this.queue = preset ? preset.slice() : Array.from({ length: n }, () => generateVisitor(rng.int(1, 2 ** 31 - 1), this.models, { tools: this.owned }));
+    this.queue = preset ? preset.slice() : Array.from({ length: n }, () => generateVisitor(rng.int(1, 2 ** 31 - 1), this.models, { tools: this.owned, clothingPool: this.clothingPool }));
     if (!preset && !resume) this.addPremades(rng);
     this.dayTotal = resume?.dayTotal ?? this.queue.length;
     this.rainy = resume ? !!resume.rainy : !preset && dayNumber >= 2 && rng.chance(0.08);
@@ -1958,7 +1959,7 @@ export class Game {
   async save(day = this.day, { midDay = false } = {}) {
     if (this.app.tutorial || this.noSave) return;
     const tank = (t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, washer: t.run?.washer || [], favor: t.run?.favor ?? 0, checkedToday: midDay ? !!t.checkedToday : false } : null);
-    const data = { version: 3, day, credits: this.credits, residents: this.residents, tanks: this.tanks.map(tank), premadeSeen: [...this.premadeSeen], upgrades: { ...this.owned } };
+    const data = { version: 3, day, credits: this.credits, residents: this.residents, clothingPool: this.clothingPool, tanks: this.tanks.map(tank), premadeSeen: [...this.premadeSeen], upgrades: { ...this.owned } };
     if (midDay) {
       const ir = this.interro?.run;
       // a visitor still being processed is put back at the front of the line;
@@ -1988,6 +1989,7 @@ export class Game {
     this.credits = data.credits || 0;
     this.premadeSeen = new Set(data.premadeSeen || []);
     this.residents = data.residents || [];
+    this.clothingPool = data.clothingPool || {};
     this.owned = { ...START_LEVELS, ...(data.upgrades || LEGACY_LEVELS) };
     this.tanks = (data.tanks || []).map((t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, checkedToday: !!t.checkedToday, run: { spec: t.spec, washer: t.washer, found: [], fate: {}, idStamp: t.idStamp, favor: t.favor ?? 0 } } : null));
     const md = data.midDay;

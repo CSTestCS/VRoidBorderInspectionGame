@@ -103,6 +103,19 @@ export function generateVisitor(seed, models, opts = {}) {
   const look = { ...lookFor(rng, sex, cfg.age), slots: clothSlots(rng, cfg), scale };
   // build: its own random stream so existing visitors' other rolls don't shift
   if (!pm) look.shape = rollBodyShape(new RNG((seed ^ 0x5b0d) >>> 0), sex);
+  // styles bought for residents at the Haven tailor turn up on new visitors of the same body now and then
+  const styles = !pm && opts.clothingPool?.[M.entry.id];
+  if (styles?.length) {
+    const srng = new RNG((seed ^ 0x7a11) >>> 0);
+    const byItem = {};
+    for (const st of styles) if (cfg.items?.[st.itemId]) (byItem[st.itemId] ||= []).push(st);
+    for (const [itemId, list] of Object.entries(byItem)) {
+      if (!srng.chance(0.3)) continue;
+      const st = srng.pick(list);
+      if (st.fabric) (look.itemFabric ||= {})[itemId] = st.fabric;
+      if (st.color) (look.itemColor ||= {})[itemId] = st.color;
+    }
+  }
   if (pm) {
     // the player's choices; names for the ID card come from the nearest palette colour
     Object.assign(look, { skin: pm.look.skin, hair: pm.look.hair, eye: pm.look.eye, slots: { ...look.slots, ...pm.look.slots } });
