@@ -62,12 +62,15 @@ const DRAW = {
   gardens: { morning: 1.1, afternoon: 1.1, evening: 0.45, night: 0.1 },
   rampart: { morning: 0.3, afternoon: 0.4, evening: 0.9, night: 0.4 },
   bathhouse: { morning: 0.2, afternoon: 0.45, evening: 1.0, night: 0.9 },
+  library: { morning: 0.6, afternoon: 0.8, evening: 0.6, night: 0.15 },
+  workshop: { morning: 0.9, afternoon: 0.9, evening: 0.35, night: 0.05 },
+  reservoir: { morning: 0.6, afternoon: 0.8, evening: 1.0, night: 0.3 },
 };
 const LIKES = {
-  shy: { gardens: 1.5, bathhouse: 0.6, square: 0.8 }, nervous: { gardens: 1.3, rampart: 0.5, bathhouse: 0.6 }, polite: { gardens: 1.3, canteen: 1.2 },
-  friendly: { square: 1.4, canteen: 1.3 }, proud: { rampart: 1.4, bathhouse: 1.3 }, cheerful: { square: 1.4, gardens: 1.2 }, chatty: { canteen: 1.6, bathhouse: 1.3 },
-  grumpy: { canteen: 1.3, square: 0.7 }, suspicious: { rampart: 1.6, square: 0.7 }, stoic: { rampart: 1.5, gardens: 1.1 }, weary: { bathhouse: 1.6, canteen: 1.2 }, calm: { gardens: 1.4, bathhouse: 1.2 },
-  coward: { gardens: 1.4, canteen: 1.1, rampart: 0.3, square: 0.7 },
+  shy: { gardens: 1.5, bathhouse: 0.6, square: 0.8, library: 1.7, workshop: 0.6 }, nervous: { gardens: 1.3, rampart: 0.5, bathhouse: 0.6, library: 1.4, reservoir: 0.8 }, polite: { gardens: 1.3, canteen: 1.2, library: 1.4 },
+  friendly: { square: 1.4, canteen: 1.3, reservoir: 1.2 }, proud: { rampart: 1.4, bathhouse: 1.3, workshop: 1.3 }, cheerful: { square: 1.4, gardens: 1.2, reservoir: 1.4 }, chatty: { canteen: 1.6, bathhouse: 1.3, library: 0.5 },
+  grumpy: { canteen: 1.3, square: 0.7, workshop: 1.6 }, suspicious: { rampart: 1.6, square: 0.7, reservoir: 1.1 }, stoic: { rampart: 1.5, gardens: 1.1, workshop: 1.5 }, weary: { bathhouse: 1.6, canteen: 1.2, library: 1.3, workshop: 0.5 }, calm: { gardens: 1.4, bathhouse: 1.2, reservoir: 1.5, library: 1.2 },
+  coward: { gardens: 1.4, canteen: 1.1, rampart: 0.3, square: 0.7, library: 1.4 },
 };
 // where and when someone is most likely to be found on a fine day (what they'd tell you)
 export function favouriteHaunt(r) {
@@ -79,7 +82,7 @@ export function favouriteHaunt(r) {
   return best;
 }
 export function scheduleResidents(residents, dayKey, time, weather) {
-  const out = { square: [], canteen: [], gardens: [], rampart: [], bathhouse: [], clinic: [] };
+  const out = Object.fromEntries([...Object.keys(DRAW), 'clinic'].map((k) => [k, []]));
   for (const r of residents) {
     if (r.gone) continue;
     // patients stay in bed at the clinic
@@ -93,14 +96,15 @@ export function scheduleResidents(residents, dayKey, time, weather) {
     const w = {};
     for (const [k, byTime] of Object.entries(DRAW)) {
       let v = byTime[time] * (LIKES[pers]?.[k] || 1);
-      const outdoor = ['square', 'gardens', 'rampart'].includes(k);
+      const outdoor = ['square', 'gardens', 'rampart', 'reservoir'].includes(k);
       if (outdoor && BAD.includes(weather)) v *= k === 'square' ? 0.35 : 0.08;
       if (outdoor && weather === 'fog') v *= 0.6;
       if (k === 'rampart' && weather === 'wind') v *= 0.4;
       if (k === 'gardens' && weather === 'clear') v *= 1.4;
       if (k === 'rampart' && weather === 'clear' && time === 'evening') v *= 1.5; // the sunset
       if (k === 'bathhouse' && (weather === 'snow' || weather === 'rain')) v *= 1.8;
-      if (k === 'canteen' && BAD.includes(weather)) v *= 1.6;
+      if ((k === 'canteen' || k === 'library') && BAD.includes(weather)) v *= 1.6;
+      if (k === 'reservoir' && weather === 'clear' && time === 'evening') v *= 1.4;
       w[k] = v;
     }
     out[rng.weighted(Object.entries(w))].push(r);

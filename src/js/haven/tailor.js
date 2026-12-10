@@ -24,9 +24,9 @@ export const fabricsFor = (category, current) => {
   return l;
 };
 
-const BASE = { top: 30, bottom: 30, onepiece: 48, outer: 55, shoes: 36, socks: 8, gloves: 12, hat: 16, accessory: 14 };
-const MULT = { cotton: 1, knit: 1.25, denim: 1.15, silk: 1.9, sheer: 1.4, leather: 2.3, latex: 2.1, rubber: 1.3, plastic: 0.9, metal: 2.6, glass: 2, sheerThick: 1.5, tinted: 2.1, crystal: 3.2, glowcrystal: 3.8, opal: 3.5 };
-export const priceOf = (category, fabric, colored) => Math.round((BASE[category] || 25) * (MULT[fabric] || 1) + (colored ? 4 : 0));
+const BASE = { top: 14, bottom: 14, onepiece: 22, outer: 26, shoes: 17, socks: 4, gloves: 6, hat: 8, accessory: 7 };
+const MULT = { cotton: 1, knit: 1.2, denim: 1.1, silk: 1.6, sheer: 1.3, leather: 1.9, latex: 1.8, rubber: 1.2, plastic: 0.9, metal: 2.1, glass: 1.7, sheerThick: 1.35, tinted: 1.8, crystal: 2.5, glowcrystal: 2.9, opal: 2.7 };
+export const priceOf = (category, fabric, colored) => Math.round((BASE[category] || 25) * (MULT[fabric] || 1) + (colored ? 2 : 0));
 
 // colour groups on the tailor's shelves (sRGB)
 export const COLORS = [

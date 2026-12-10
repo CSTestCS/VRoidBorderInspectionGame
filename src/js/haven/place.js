@@ -114,6 +114,22 @@ export class Place {
     }
   }
 
+  // is there room to stand here (outside every collider and post)?
+  clear(pos, radius = 0.3) {
+    for (const c of this.colliders) if (pos.x > c[0] - radius && pos.x < c[1] + radius && pos.z > c[2] - radius && pos.z < c[3] + radius) return false;
+    for (const c of this.circles) if (Math.hypot(pos.x - c.x, pos.z - c.z) < c.r + radius) return false;
+    return true;
+  }
+  // the nearest place to stand to the one wanted: searched outward in rings
+  standNear(pos, radius = 0.3) {
+    if (this.clear(pos, radius)) return pos.clone();
+    for (let r = 0.25; r <= 3; r += 0.25) for (let a = 0; a < 16; a++) {
+      const q = new THREE.Vector3(pos.x + Math.cos(a * Math.PI / 8) * r, pos.y, pos.z + Math.sin(a * Math.PI / 8) * r);
+      if (this.clear(q, radius)) return q;
+    }
+    return pos.clone();
+  }
+
   update(dt) { for (const u of this.updaters) u(dt); }
 
   dispose() {

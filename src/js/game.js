@@ -1706,8 +1706,12 @@ export class Game {
     this.haven = null;
     this.active = true;
     this.player.teleport(SPOTS.playerStart, 0, -0.05);
+    // the ward didn't stop while the officer was off: a colleague covered the rounds
+    this.advanceTanks({ covered: true });
+    const better = this.tanks.filter(Boolean).length;
     await this.save(this.day + 1);
     await this.nextDay();
+    if (better) this.ui.toast('A colleague covered the ward on your day off: your patients had their treatment.', 'ok', 6);
   }
 
   recordResults(spec, results) {
@@ -2080,11 +2084,11 @@ export class Game {
       el('div', { class: 'row' }, el('button', { onclick: () => { uv = !uv; draw(); } }, 'Toggle UV view'))), { title: `ID review — ${entry.name}` });
   }
 
-  advanceTanks() {
+  advanceTanks({ covered = false } = {}) {
     this.tanks.forEach((t, i) => {
       if (!t) return;
       t.daysIn++;
-      if (t.checkedToday && t.level > 0) {
+      if ((t.checkedToday || covered) && t.level > 0) {
         // cots are slow, basic tanks faster, accelerated tanks full speed
         const kind = this.world.beds[i]?.kind || 'cot';
         const speed = kind === 'cot' ? 0.45 : this.lv.cure >= 11 ? 1 : 0.7;

@@ -11,6 +11,9 @@ export const LOCATIONS = {
   rampart: { name: 'The Wall Walk', indoor: false, blurb: 'The top of the Haven wall, looking out over the wasteland. Windy, and best at sunset.' },
   bathhouse: { name: 'The Bathhouse', indoor: true, blurb: 'A steaming public pool. Popular in the evening and on cold days.' },
   clinic: { name: 'The Clinic', indoor: true, blurb: 'Where the sick are treated. Patients stay in bed until they recover.' },
+  library: { name: 'The Library', indoor: true, blurb: 'Shelves of salvaged books, reading tables and a fire. Quiet, and warm on bad days.' },
+  workshop: { name: 'The Workshop', indoor: true, blurb: 'Benches, tools and a forge where things get mended. Busy in the daytime.' },
+  reservoir: { name: 'The Reservoir', indoor: false, blurb: 'A promenade along the water with a jetty and willows. Lovely on a still evening.' },
 };
 
 export function buildLocation(id, scene) {
@@ -23,6 +26,9 @@ export function buildLocation(id, scene) {
   else if (id === 'rampart') buildRampart(P);
   else if (id === 'bathhouse') buildBathhouse(P);
   else if (id === 'clinic') buildClinic(P);
+  else if (id === 'library') buildLibrary(P);
+  else if (id === 'workshop') buildWorkshop(P);
+  else if (id === 'reservoir') buildReservoir(P);
   return P;
 }
 
@@ -96,7 +102,7 @@ function buildSquare(P) {
   const doors = [];
   let x = -17;
   [6, 5, 7, 6.5, 7.5].forEach((w, i) => {
-    const d = i === 1 ? { to: 'gardens', label: 'Through to the Gardens', sign: 'GARDENS' } : i === 4 ? { to: 'rampart', label: 'Climb the stairs to the Wall Walk', sign: 'WALL WALK' } : null;
+    const d = i === 1 ? { to: 'gardens', label: 'Through to the Gardens', sign: 'GARDENS' } : i === 4 ? { to: 'rampart', label: 'Climb the stairs to the Wall Walk', sign: 'WALL WALK' } : i === 3 ? { to: 'reservoir', label: 'Walk down to the Reservoir', sign: 'RESERVOIR' } : null;
     const b = building(x + w / 2, -17, w, 6, rng.float(7, 12), 0, d ? { doorAt: 0 } : {});
     if (d) doors.push({ ...d, door: b.door, face: 0 });
     x += w;
@@ -104,9 +110,9 @@ function buildSquare(P) {
   x = -17;
   let homeDoor = null;
   for (const w of [7, 6, 6.5, 5, 7.5]) { const b = building(x + w / 2, 17, w, 6, rng.float(7, 11), Math.PI, x > 0 && !homeDoor ? { doorAt: 0 } : {}); if (b.door && !homeDoor) homeDoor = b.door; x += w; }
-  building(-19.5, -9.5, 9, 5, 9, Math.PI / 2);
+  { const b = building(-19.5, -9.5, 9, 5, 9, Math.PI / 2, { doorAt: 1 }); doors.push({ door: b.door, face: Math.PI / 2, to: 'library', label: 'Go into the Library', sign: 'LIBRARY', color: '#2a3a2a', fg: '#e8dcc0' }); }
   { const b = building(-19.5, 9.5, 9, 5, 10, Math.PI / 2, { doorAt: 0 }); doors.push({ door: b.door, face: Math.PI / 2, to: 'bathhouse', label: 'Go into the Bathhouse', sign: 'BATHHOUSE' }); }
-  building(19.5, -7, 14, 5, 9.5, -Math.PI / 2);
+  { const b = building(19.5, -7, 14, 5, 9.5, -Math.PI / 2, { doorAt: 2 }); doors.push({ door: b.door, face: -Math.PI / 2, to: 'workshop', label: 'Go into the Workshop', sign: 'WORKSHOP', color: '#3a3e44', fg: '#f0c060' }); }
   { const b = building(19.5, 8.5, 9, 5, 8, -Math.PI / 2, { doorAt: 1.5 }); doors.push({ door: b.door, face: -Math.PI / 2, to: 'clinic', label: 'Visit the Clinic', sign: 'CLINIC', color: '#e8eef0', fg: '#a01818' }); }
   // the lane west: an archway with a dark passage beyond
   P.box(1.2, 6, 5, brick, -19.5, 3, -2.5 - 0.6, { collide: true });
@@ -614,5 +620,209 @@ function buildClinic(P) {
   for (const [sx, sz, yaw] of [[3.2, 0.6, -1.4], [-0.3, -0.8, 1.2]]) P.spot(sx, sz, yaw, 'stand');
   P.clinic = true;
   P.spawn = { pos: new THREE.Vector3(-6.6, 0, D - 1.0), yaw: 0 };
+  P.arrive = { square: P.spawn };
+}
+
+// ---------------------------------------------------------------- the Library
+// book spines painted on a canvas, so a whole shelf is one plane
+function spineTex(rng, w = 512, h = 128) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = '#2a1e14'; g.fillRect(0, 0, w, h);
+  const cols = ['#7a2a24', '#2f4a6a', '#3f5d34', '#8a6a2a', '#5a3a5a', '#c8b48a', '#3a3a3a', '#8a4a2a', '#2a5a5a'];
+  let x = 2;
+  while (x < w - 4) {
+    const bw = rng.int(8, 22), bh = rng.int(Math.round(h * 0.6), h - 4);
+    g.fillStyle = rng.pick(cols); g.fillRect(x, h - bh, bw, bh);
+    g.fillStyle = 'rgba(255,230,180,0.35)'; g.fillRect(x + 2, h - bh + 10, bw - 4, 3); g.fillRect(x + 2, h - 14, bw - 4, 2);
+    x += bw + (rng.chance(0.08) ? rng.int(6, 16) : 1);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+function buildLibrary(P) {
+  const rng = new RNG(9901);
+  const W = 7.5, D = 6, H = 4.2;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, D * 2), P.mat('planks', 'planks', [3, 3], { color: 0x9a7a5a }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; P.group.add(floor);
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 3), P.std({ color: 0x6a2a2a, roughness: 1 })); rug.rotation.x = -Math.PI / 2; rug.position.set(3.4, 0.005, 2.2); P.group.add(rug);
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, D * 2), P.mat('ceil', 'wood', [4, 4], { color: 0x5a4a3a }));
+  ceil.rotation.x = Math.PI / 2; ceil.position.y = H; P.group.add(ceil);
+  const plaster = P.mat('pl', 'plaster', [3, 1], { color: 0xd8ccb4 });
+  const wood = P.mat('wood', 'wood', [1, 1], { color: 0x7a5a3a });
+  const dark = P.std({ color: 0x2a2018, roughness: 0.8 });
+  const iron = P.std({ color: 0x23262a, metalness: 0.6, roughness: 0.45 });
+  P.wall(-W, -D, W, -D, H, plaster); P.wall(-W, D, W, D, H, plaster); P.wall(-W, -D, -W, D, H, plaster); P.wall(W, -D, W, D, H, plaster);
+  // tall shelves along the north and west walls
+  const shelf = (x, z, ry, len) => {
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; P.group.add(g);
+    P.box(len, 3, 0.4, dark, 0, 1.5, 0, { parent: g });
+    for (let k = 0; k < 5; k++) {
+      const y = 0.35 + k * 0.55;
+      P.box(len - 0.1, 0.04, 0.38, wood, 0, y, 0.02, { parent: g });
+      const books = new THREE.Mesh(new THREE.PlaneGeometry(len - 0.2, 0.42), P.std({ map: spineTex(rng), roughness: 0.8 }));
+      books.position.set(0, y + 0.23, 0.18); g.add(books);
+    }
+    g.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(g.children[0]);
+    P.colliders.push([bb.min.x, bb.max.x, bb.min.z, bb.max.z]);
+  };
+  shelf(-4.5, -D + 0.25, 0, 4.5); shelf(1.5, -D + 0.25, 0, 4.5); shelf(-W + 0.25, -1, Math.PI / 2, 5);
+  // tall windows on the east wall
+  for (const z of [-3, 0.5]) { P.box(0.05, 2.2, 1.3, P.windowMat(), W - 0.14, 2.2, z, { cast: false }); P.box(0.25, 0.1, 1.5, wood, W - 0.2, 1.05, z); }
+  // reading tables with chairs
+  const chair = (cx, cz, ry) => {
+    const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = ry; P.group.add(g);
+    P.box(0.44, 0.05, 0.42, wood, 0, SEAT - 0.025, 0, { parent: g });
+    P.box(0.44, 0.5, 0.05, wood, 0, SEAT + 0.27, -0.2, { parent: g });
+    for (const [a, b] of [[-0.19, -0.18], [0.19, -0.18], [-0.19, 0.18], [0.19, 0.18]]) P.box(0.04, SEAT, 0.04, dark, a, SEAT / 2, b, { parent: g });
+  };
+  const table = (tx, tz) => {
+    P.box(2.2, 0.06, 1.0, wood, tx, 0.76, tz, { collide: true, pad: -0.05 });
+    for (const [a, b] of [[-1, -0.4], [1, -0.4], [-1, 0.4], [1, 0.4]]) P.box(0.07, 0.74, 0.07, dark, tx + a, 0.37, tz + b);
+    for (const side of [-1, 1]) for (const a of [-0.55, 0.55]) {
+      const yaw = side > 0 ? Math.PI : 0;
+      chair(tx + a, tz + side * 0.74, yaw);
+      P.spot(tx + a, tz + side * 0.74, yaw, 'sit', { seatH: SEAT, table: true });
+    }
+    // a reading lamp and a few open books
+    P.cyl(0.07, 0.1, 0.04, iron, tx + 0.3, 0.8, tz); P.box(0.02, 0.35, 0.02, iron, tx + 0.3, 0.97, tz);
+    P.lamp(tx + 0.3, 1.15, tz, { color: 0xffc980, intensity: 1.6, distance: 4, always: true, bulbR: 0.05 });
+    for (let i = 0; i < 2; i++) { const b = P.box(0.3, 0.03, 0.22, P.std({ color: 0xece2cc, roughness: 0.9 }), tx + rng.float(-0.8, 0.0), 0.805, tz + rng.float(-0.25, 0.25)); b.rotation.y = rng.float(-0.4, 0.4); }
+  };
+  table(-2.6, -1.6); table(1.4, -1.6); table(-2.6, 2.2);
+  // a fireplace with two armchairs (sit and read)
+  P.box(2.2, 1.4, 0.6, P.mat('stone', 'concrete', [2, 1], { color: 0x8a8278 }), 3.4, 0.7, D - 0.3, { collide: true });
+  P.box(1.1, 0.7, 0.1, P.std({ color: 0x0a0806 }), 3.4, 0.45, D - 0.62);
+  P.lamp(3.4, 0.35, D - 0.75, { color: 0xff8a3a, intensity: 4, distance: 7, always: true, bulbR: 0.12 });
+  for (const s of [-1, 1]) {
+    const ax = 3.4 + s * 1.2, az = D - 2.1, ry = Math.PI + s * 0.45;
+    const g = new THREE.Group(); g.position.set(ax, 0, az); g.rotation.y = ry; P.group.add(g);
+    const cloth = P.std({ color: 0x5a3030, roughness: 0.95 });
+    P.box(0.8, 0.42, 0.75, cloth, 0, 0.21, 0, { parent: g }); P.box(0.8, 0.6, 0.18, cloth, 0, 0.7, -0.3, { parent: g });
+    for (const k of [-1, 1]) P.box(0.14, 0.25, 0.75, cloth, k * 0.36, 0.52, 0, { parent: g });
+    P.circles.push({ x: ax, z: az, r: 0.35 });
+    P.spot(ax, az, ry, 'sit', { seatH: 0.42, table: true });
+  }
+  // hanging lamps
+  for (const [lx, lz] of [[-2.6, -1.6], [1.4, -1.6], [-2.6, 2.2], [3.4, 2.4]]) {
+    P.box(0.02, 0.8, 0.02, iron, lx, H - 0.4, lz, { cast: false });
+    P.lamp(lx, H - 0.85, lz, { intensity: 3.5, distance: 8, always: true, shadow: lx === 1.4 });
+  }
+  const quiet = signTex(['QUIET PLEASE'], { w: 384, h: 100, font: 'bold 44px Georgia, serif' });
+  P.box(1.3, 0.34, 0.04, P.std({ map: quiet }), 0, 2.9, -D + 0.5, { cast: false });
+  const door = P.box(1.2, 2.3, 0.08, P.std({ color: 0x4b2f1e, roughness: 0.7 }), -5, 1.15, D - 0.15, { cast: false });
+  P.exit(door, 'Out to the Market Square', 'square');
+  P.spot(-4, -D + 1.1, 0, 'stand', { tag: 'books' }); P.spot(1.8, -D + 1.1, 0, 'stand', { tag: 'books' }); P.spot(-W + 1.1, 0.5, -Math.PI / 2, 'stand', { tag: 'books' }); P.spot(W - 1, -1.2, Math.PI / 2, 'stand');
+  P.spawn = { pos: new THREE.Vector3(-5, 0, D - 1.0), yaw: 0 };
+  P.arrive = { square: P.spawn };
+}
+
+// ---------------------------------------------------------------- the Workshop
+function buildWorkshop(P) {
+  const rng = new RNG(9911);
+  const W = 8, D = 6, H = 4.6;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, D * 2), P.mat('conc', 'concrete', [4, 4], { color: 0x8a8682 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; P.group.add(floor);
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, D * 2), P.mat('ceil', 'wood', [4, 4], { color: 0x4a4038 }));
+  ceil.rotation.x = Math.PI / 2; ceil.position.y = H; P.group.add(ceil);
+  const brick = P.mat('brick', 'brick', [6, 2]);
+  const wood = P.mat('wood', 'wood', [1, 1]);
+  const dark = P.std({ color: 0x2a2420, roughness: 0.8 });
+  const iron = P.std({ color: 0x2a2d31, metalness: 0.7, roughness: 0.4 });
+  const steel = P.std({ color: 0x8a9096, metalness: 0.85, roughness: 0.3 });
+  P.wall(-W, -D, W, -D, H, brick); P.wall(-W, D, W, D, H, brick); P.wall(-W, -D, -W, D, H, brick); P.wall(W, -D, W, D, H, brick);
+  for (let x = -W + 2; x < W; x += 4) P.box(0.3, 0.3, D * 2, dark, x, H - 0.2, 0, { cast: false });
+  for (const x of [-4, 0, 4]) { P.box(1.6, 1.5, 0.05, P.windowMat(), x, 2.6, -D + 0.14, { cast: false }); }
+  // workbenches along the north wall, with tools and a pegboard
+  for (const bx of [-4.5, 0.5]) {
+    P.box(3.6, 0.08, 0.9, wood, bx, 0.92, -D + 0.6, { collide: true });
+    for (const a of [-1.7, 1.7]) P.box(0.1, 0.9, 0.8, dark, bx + a, 0.45, -D + 0.6);
+    P.box(3.4, 1.2, 0.04, P.std({ color: 0xb89a70, roughness: 0.9 }), bx, 1.9, -D + 0.16);
+    for (let i = 0; i < 9; i++) { const t = P.box(rng.float(0.05, 0.1), rng.float(0.2, 0.45), 0.03, rng.chance(0.5) ? steel : P.std({ color: rng.pick([0x8a3a2a, 0x3a5a8a, 0xc9a23a]), roughness: 0.5 }), bx - 1.5 + i * 0.37, 1.95 + rng.float(-0.3, 0.3), -D + 0.2); t.rotation.z = rng.float(-0.3, 0.3); }
+    for (let i = 0; i < 4; i++) P.box(rng.float(0.1, 0.4), rng.float(0.05, 0.2), rng.float(0.1, 0.3), rng.chance(0.5) ? steel : wood, bx + rng.float(-1.4, 1.4), 1.0, -D + 0.6 + rng.float(-0.2, 0.2));
+    P.spot(bx - 0.8, -D + 1.35, Math.PI, 'stand', { tag: 'bench' }); P.spot(bx + 0.9, -D + 1.35, Math.PI, 'stand', { tag: 'bench' });
+  }
+  // the forge in the east corner (warm glow, always lit)
+  P.box(1.6, 0.9, 1.4, P.mat('stone', 'concrete', [1, 1], { color: 0x5a5450 }), W - 1.1, 0.45, -D + 1.1, { collide: true });
+  P.box(1.2, 1.6, 1.0, iron, W - 1.1, 2.3, -D + 1.1);
+  P.lamp(W - 1.1, 1.1, -D + 1.1, { color: 0xff6a20, intensity: 5, distance: 8, always: true, bulbR: 0.2 });
+  P.box(0.5, 0.6, 0.3, steel, W - 2.6, 0.75, -D + 1.3, { collide: true }); // anvil
+  // crates and a half-built cart
+  for (let i = 0; i < 6; i++) { const s = rng.float(0.5, 0.8); P.box(s, s, s, wood, -W + 0.8 + (i % 3) * 0.85, s / 2 + Math.floor(i / 3) * 0.75, D - 0.8, { collide: i < 3 }); }
+  P.box(2.2, 0.15, 1.2, wood, 4, 0.7, 3.2, { collide: true });
+  for (const [a, b] of [[-0.9, -0.7], [0.9, -0.7], [-0.9, 0.7], [0.9, 0.7]]) { const wh = P.cyl(0.35, 0.35, 0.08, dark, 4 + a, 0.35, 3.2 + b, { seg: 16 }); wh.rotation.x = Math.PI / 2; }
+  // a break table with benches, a kettle
+  const tx = -2.2, tz = 2.2;
+  P.box(2.4, 0.07, 0.9, wood, tx, 0.76, tz, { collide: true, pad: -0.05 });
+  for (const [a, b] of [[-1.1, -0.35], [1.1, -0.35], [-1.1, 0.35], [1.1, 0.35]]) P.box(0.07, 0.74, 0.07, dark, tx + a, 0.37, tz + b);
+  for (const side of [-1, 1]) {
+    P.box(2.4, 0.06, 0.32, wood, tx, SEAT - 0.03, tz + side * 0.72);
+    for (const a of [-1, 1]) P.box(0.07, SEAT - 0.06, 0.28, dark, tx + a, (SEAT - 0.06) / 2, tz + side * 0.72);
+    for (const a of [-0.6, 0.6]) P.spot(tx + a, tz + side * 0.74, side > 0 ? Math.PI : 0, 'sit', { seatH: SEAT, table: true });
+  }
+  P.cyl(0.1, 0.12, 0.2, steel, tx + 0.5, 0.9, tz);
+  for (const [lx, lz] of [[-4.5, -3.8], [0.5, -3.8], [-2.2, 2.2], [4, 2]]) {
+    P.box(0.02, 0.9, 0.02, iron, lx, H - 0.45, lz, { cast: false });
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.2, 16, 1, true), P.std({ color: 0x3a4a3a, side: THREE.DoubleSide, metalness: 0.4 })); shade.position.set(lx, H - 0.95, lz); P.group.add(shade);
+    P.lamp(lx, H - 1.05, lz, { intensity: 5, distance: 9, always: true, shadow: lx === -2.2 });
+  }
+  const door = P.box(1.6, 2.6, 0.08, P.std({ color: 0x3a3e44, metalness: 0.4, roughness: 0.6 }), 5.8, 1.3, D - 0.15, { cast: false });
+  P.exit(door, 'Out to the Market Square', 'square');
+  P.spot(2.4, -1, 2.4, 'stand'); P.spot(5.6, 1.2, -1.2, 'stand'); P.spot(W - 2.4, -D + 2.4, 0.6, 'stand', { tag: 'forge' });
+  P.spawn = { pos: new THREE.Vector3(5.8, 0, D - 1.1), yaw: 0 };
+  P.arrive = { square: P.spawn };
+}
+
+// ---------------------------------------------------------------- the Reservoir
+function buildReservoir(P) {
+  const rng = new RNG(9921);
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(80, 40), P.mat('grass', 'grass', [16, 8]));
+  grass.rotation.x = -Math.PI / 2; grass.position.z = 12; grass.receiveShadow = true; P.group.add(grass);
+  P.snowGround = [grass];
+  const flag = P.mat('flag', 'flagstone', [14, 1], { color: 0xb0aaa0 });
+  const prom = new THREE.Mesh(new THREE.PlaneGeometry(60, 3), flag); prom.rotation.x = -Math.PI / 2; prom.position.set(0, 0.008, -0.5); prom.receiveShadow = true; P.group.add(prom);
+  const stone = P.mat('stone', 'concrete', [10, 1], { color: 0x8d8a84 });
+  const wood = P.mat('wood', 'wood', [1, 1]);
+  const iron = P.std({ color: 0x23262a, metalness: 0.6, roughness: 0.45 });
+  // the embankment and the water below it
+  P.box(60, 1.4, 0.6, stone, 0, -0.5, -2.3, { cast: false });
+  // a low wall along the edge, open where the jetty starts
+  P.box(22.95, 0.5, 0.35, stone, -30 + 22.95 / 2, 0.25, -2.15, { collide: true });
+  P.box(34.95, 0.5, 0.35, stone, 30 - 34.95 / 2, 0.25, -2.15, { collide: true });
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(200, 120), P.std({ color: 0x2a4048, roughness: 0.05, metalness: 0.35, transparent: true, opacity: 0.94 }));
+  water.rotation.x = -Math.PI / 2; water.position.set(0, -0.9, -62); P.group.add(water);
+  P.updaters.push(() => { water.material.color.setHSL(0.54, 0.28, 0.2 + 0.015 * Math.sin(performance.now() / 900)); });
+  // the far shore: the Haven wall curving round, a pump house
+  const wallMat = P.mat('wall', 'concrete', [12, 3], { color: 0x8d8a84 });
+  P.box(160, 10, 3, wallMat, 0, 4, -95, { cast: false });
+  for (let x = -78; x <= 78; x += 2.6) P.box(1.4, 1.1, 3, wallMat, x, 9.55, -95, { cast: false });
+  P.box(8, 6, 6, P.mat('brick', 'brick', [4, 2]), 26, 2, -70, { cast: false });
+  // a wooden jetty out over the water
+  P.box(2, 0.12, 9, wood, -6, -0.045, -6.3, { cast: true });
+  for (let z = -2.5; z >= -10.5; z -= 2) for (const s of [-0.9, 0.9]) P.cyl(0.08, 0.08, 1.6, P.std({ color: 0x3a2c20 }), -6 + s, -0.7, z, { seg: 6, cast: false });
+  P.colliders.push([-60, -7.05, -60, -2.0], [-4.95, 60, -60, -2.0], [-7.05, -4.95, -60, -10.6]);
+  for (const s of [-1, 1]) P.spot(-6 + s * 0.55, -9.6, Math.PI, 'stand', { tag: 'lookout' });
+  P.spot(-6, -10.35, Math.PI, 'sit', { seatH: 0.05, tag: 'jetty' });
+  // benches along the promenade, facing the water
+  for (const x of [-16, -1.5, 9, 19]) benchAt(P, x, 1.6, Math.PI, wood, iron);
+  // willows and lamps
+  const trees = [];
+  for (const [tx, tz, s] of [[-12, 4.5, 1.2], [4, 5, 1.3], [14, 4.2, 1.1], [-22, 6, 1], [24, 5.5, 1.2]]) swayingTree(P, tx, tz, trees, { s, rng });
+  swayTrees(P, trees, 0.08);
+  for (const lx of [-20, -8.5, 3.5, 14.5]) lampPost(P, lx, 1.2, iron);
+  // reeds by the embankment
+  const reed = P.std({ color: 0x6a7a3a, roughness: 0.9 });
+  for (let i = 0; i < 60; i++) { const r = new THREE.Mesh(new THREE.ConeGeometry(0.03, rng.float(0.6, 1.1), 4), reed); r.position.set(rng.float(-28, 28), -0.2, -2.7 - rng.float(0, 0.6)); if (Math.abs(r.position.x + 6) < 1.6) continue; P.group.add(r); }
+  // the way back: a gate in a wall at the south side, houses beyond
+  const brick = P.mat('brick2', 'brick', [8, 2]);
+  P.box(26, 3, 0.5, brick, -15, 1.5, 12, { collide: true }); P.box(26, 3, 0.5, brick, 15, 1.5, 12, { collide: true });
+  const gate = P.box(3.6, 2.8, 0.1, P.std({ color: 0x1a1a1c, metalness: 0.5, roughness: 0.5 }), 0, 1.4, 12.1);
+  P.exit(gate, 'Back to the Market Square', 'square');
+  for (let i = 0; i < 7; i++) P.box(rng.float(5, 8), rng.float(8, 13), 6, P.mat('pl' + (i % 3), 'plaster', [2, 2], { color: [0xd8c8a8, 0xc9b9a0, 0xb8c4c0][i % 3] }), -21 + i * 7, 5, 18, { cast: false });
+  P.colliders.push([-60, 60, 12.2, 60], [-60, -28, -60, 60], [28, 60, -60, 60]);
+  for (const [sx, sz, yaw] of [[-11, -1.3, Math.PI], [6, -1.3, Math.PI], [17, -1.1, Math.PI], [-3, 6, 0.4], [10, 8, -0.6]]) P.spot(sx, sz, yaw, 'stand', sz < 0 ? { tag: 'lookout' } : {});
+  puddles(P, rng, 6, -20, 20, -1.5, 9);
+  P.spawn = { pos: new THREE.Vector3(0, 0, 10.6), yaw: 0 };
   P.arrive = { square: P.spawn };
 }

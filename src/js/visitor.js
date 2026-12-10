@@ -500,7 +500,9 @@ function areaSampler(surf, tris) {
 }
 
 export async function paintClothing(ch, spec, { washed = false, clean = false } = {}) {
-  if (clean) return; // fresh or long since laundered: no wear, dirt or contamination
+  // clean: laundered long since (Haven residents): no wear, dirt or contamination, but a tear
+  // stays torn and a bloodstain fades without ever quite washing out
+  if (clean && !Object.keys(spec.damage || {}).length && !Object.keys(spec.bloody || {}).length) return;
   const tick = slicer();
   const rng = new RNG((spec.seed ^ 0xc10) >>> 0);
   for (const it of ch.items.values()) {
@@ -515,6 +517,7 @@ export async function paintClothing(ch, spec, { washed = false, clean = false } 
       const size = trisExtent(surf, tris);
       const pick = areaSampler(surf, tris);
       const k = Math.min(1, Math.max(0.15, size / 0.45)); // marks shrink on small items
+      if (clean) { if (!lens) { paintMeshDamage(ch, it, mesh, pick, spec, { washed: true }); await tick(); } continue; }
       if (!washed && !lens) for (let i = 0; i < 4; i++) { const v = pick(rng); { FX.paintWear(surf, v.p, v.n, rng.float(0.12, 0.22) * k, rng.int(1, 999), tris); await tick(); } }
       const stamps = async (n, fn, r0, r1) => {
         if (lens) n = Math.max(2, Math.ceil(n * 0.75));

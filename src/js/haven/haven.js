@@ -22,6 +22,100 @@ const pickL = (a) => a[Math.floor(Math.random() * a.length)];
 const faceYaw = (from, to) => Math.atan2(to.x - from.x, to.z - from.z); // a character at `from` facing `to`
 const lookYaw = (from, to) => Math.atan2(-(to.x - from.x), -(to.z - from.z)); // the officer's camera yaw
 const hipHeight = (ch) => ch.animator.hipsRest.y * (ch.vrm.scene.scale.x || 1);
+// how a hangout starts (anywhere, or at a particular place) and how it ends (by how it went)
+const HANG_OPEN = {
+  any: {
+    shy: ["It's peaceful here, isn't it?", "I'm glad you asked me. Really.", "I don't usually... do this. Sit with people. It's nice.", "Um. So. Hi. Again."],
+    bold: ["So! Officer. Tell me things.", "Finally, some decent company.", "Right, you've got me for a couple of hours. Make it count.", "I was hoping you'd ask."],
+    gruff: ["Good spot.", "Quiet. I like it.", "...Alright. I've got time.", "Sit, then."],
+  },
+  meal: {
+    shy: ["This is nice... thank you for the food.", "I haven't eaten with anyone in a long time.", "It smells so good. Thank you."],
+    bold: ["Free food and good company. Perfect.", "You're paying, so I'm getting dessert.", "Now this is a proper day off!"],
+    gruff: ["Food's better with company. Don't tell anyone I said that.", "...Thanks for the meal.", "Hot food. Can't argue with that."],
+  },
+  square: { shy: ["I like listening to the fountain."], bold: ["Best seat in the Haven!"], gruff: ["Busy today. Doesn't bother me here."] },
+  gardens: { shy: ["The flowers are out. Look."], bold: ["Smell that? Actual growing things!"], gruff: ["Good soil here. Someone cares for it."] },
+  rampart: { shy: ["It's a little windy... but the view's worth it."], bold: ["You can see forever from up here!"], gruff: ["Good place to think."] },
+  bathhouse: { shy: ["The water's so warm..."], bold: ["Ahh. This is the life."], gruff: ["...Needed this."] },
+  library: { shy: ["We have to whisper here. I like that."], bold: ["Don't tell the librarian I'm loud."], gruff: ["Quiet in here. Good."] },
+  workshop: { shy: ["Everyone here is so busy. I like watching."], bold: ["Smell that? Hot metal and sawdust!"], gruff: ["Honest work going on here."] },
+  reservoir: { shy: ["The water's so calm today."], bold: ["Bet I can skip a stone further than you."], gruff: ["Nice and still out here."] },
+};
+const HANG_BYE = {
+  warm: {
+    shy: ["Thank you for today. I mean it.", "Can we do this again sometime? Soon?", "I'll be thinking about this all week.", "*squeezes your hand quickly, then lets go* Bye..."],
+    bold: ["That was fun! Same time next week?", "You're good company, officer. The best.", "Don't you dare skip your next day off.", "Best afternoon I've had in ages!"],
+    gruff: ["...That was alright. More than alright.", "Good talk. Come find me again.", "I enjoyed that. Don't tell anyone.", "...Thanks. I mean it."],
+  },
+  ok: {
+    shy: ["That was nice. Thank you.", "I should go... but thank you.", "See you around?"],
+    bold: ["Not bad, officer. Not bad.", "Right! Places to be. See you!", "We should do this again."],
+    gruff: ["Good talk.", "Alright. See you.", "Hm. That was fine."],
+  },
+  cool: {
+    shy: ["I... should probably go now.", "Um. Thanks for the time, I guess.", "Maybe another day..."],
+    bold: ["Well! That happened.", "I'm off. See you around, I suppose.", "Bit awkward, huh? Never mind."],
+    gruff: ["I'm going.", "That's enough for today.", "...Right. Bye."],
+  },
+};
+
+// What a resident wears today. Everything they own (what they kept from the checkpoint plus what
+// was bought for them) is in their wardrobe; each day they pick one garment of each kind. A dress or
+// jumpsuit does instead of pants or a skirt. Accessories are all worn. The pick is fixed for the day.
+function dailyOutfit(r, ch, dayKey, prefer = null) {
+  const owned = [...new Set([...(r.wardrobe || []), ...r.wearing])].filter((id) => ch.items.has(id) && !(r.burned || []).includes(id) && !(r.lost || []).includes(id));
+  r.wardrobe = owned;
+  if (!prefer && r.outfitPick?.day === dayKey) return r.outfitPick.ids.filter((id) => owned.includes(id));
+  const cat = (id) => ch.items.get(id).category;
+  const by = {};
+  for (const id of owned) (by[cat(id)] ||= []).push(id);
+  // the outfit they arrived in had a dress over trousers: then the two go together
+  const layered = (r.spec.layered ??= r.wearing.some((id) => ch.items.get(id)?.category === 'onepiece') && r.wearing.some((id) => ch.items.get(id)?.category === 'bottom'));
+  const rng = new RNG(((r.spec.seed ^ Math.imul(dayKey + 7, 0x2c1b3c6d)) >>> 0));
+  const pick = (list) => (prefer && list.includes(prefer) ? prefer : rng.pick(list));
+  const ids = [];
+  let dress = false;
+  if (by.onepiece?.length && by.bottom?.length && !layered) dress = prefer ? cat(prefer) === 'onepiece' || (cat(prefer) !== 'bottom' && rng.chance(0.5)) : rng.chance(by.onepiece.length / (by.onepiece.length + by.bottom.length));
+  else dress = !!by.onepiece?.length;
+  for (const [c, list] of Object.entries(by)) {
+    if (c === 'accessory') { ids.push(...list); continue; }
+    if (c === 'onepiece' && !dress) continue;
+    if (c === 'bottom' && dress && !layered) continue;
+    ids.push(pick(list));
+  }
+  r.outfitPick = { day: dayKey, ids };
+  return ids;
+}
+
+// how far the hip joint sits above the seat: people rest on the backs of their thighs, which lie
+// below the hip sockets by half the thigh's thickness (measured on this body, in metres)
+const _bm = new THREE.Matrix4();
+function seatOffset(ch) {
+  if (ch._seatOff != null) return ch._seatOff;
+  let off = 0.11;
+  const S = ch.surfBody, mesh = S?.mesh;
+  const bp = (name) => {
+    const node = ch.vrm.humanoid.getRawBoneNode(name), i = node && mesh?.skeleton ? mesh.skeleton.bones.indexOf(node) : -1;
+    if (i < 0) return null;
+    return new THREE.Vector3().setFromMatrixPosition(_bm.copy(mesh.skeleton.boneInverses[i]).invert()).applyMatrix4(_bm.copy(mesh.bindMatrix).invert());
+  };
+  const hips = bp('hips'), lu = bp('leftUpperLeg'), ru = bp('rightUpperLeg');
+  if (hips && lu && ru && S.vertBone) {
+    const legY = (lu.y + ru.y) / 2, P = S.bindPos;
+    let z0 = Infinity, z1 = -Infinity;
+    for (const v of S.usedVerts) {
+      const b = S.vertBone[v];
+      if (b !== 'leftUpperLeg' && b !== 'rightUpperLeg') continue;
+      const y = P[v * 3 + 1];
+      if (y < legY - 0.17 || y > legY - 0.07) continue;
+      z0 = Math.min(z0, P[v * 3 + 2]); z1 = Math.max(z1, P[v * 3 + 2]);
+    }
+    const thigh = z1 > z0 ? (z1 - z0) / 2 : 0.07;
+    off = clamp(hips.y - legY + thigh, 0.06, 0.24);
+  }
+  return (ch._seatOff = off * (ch.vrm.scene.scale.x || 1));
+}
 
 // The day off runs on a clock (minutes since midnight). Walking around passes time
 // slowly, moving between places takes a short walk, and spending time with someone
@@ -168,8 +262,13 @@ export class Haven {
     const metDay = r.firstMetDay ?? (r.met ? r.lastMet : null);
     if (metDay != null && this.dayKey > metDay) spec2 = { ...spec2, ...dailyUnderwear(r.spec, this.dayKey) };
     r.todayFeel = spec2.uwFeel;
+    // washed at the checkpoint: no blood or dirt on the skin. Clothes they kept are still torn, and a
+    // bloodstain fades in the wash but stays; anything new or remade at the tailor is whole and clean.
+    const keep = (m) => Object.fromEntries(Object.entries(m || {}).filter(([id]) => r.wearing.includes(id) && !cu[id] && !(r.grafts || []).some((g) => g.id === id)));
+    spec2 = { ...spec2, body: { ...spec2.body, blood: false, dirt: 0, grime: 0 }, damage: keep(spec2.damage), bloody: keep(spec2.bloody) };
     // residents' clothes have been laundered (or are new from the tailor): never the state they arrived in
     const ch = await buildVisitorCharacter(spec2, this.game.modelsById, { lowRes: true, cleanClothes: true });
+    r.wearing = dailyOutfit(r, ch, this.dayKey);
     const bathing = this.place?.bath && !spot.bed;
     for (const it of ch.items.values()) if (!['underwear', 'fixed'].includes(it.category)) ch.setItemVisible(it.id, !bathing && r.wearing.includes(it.id));
     for (const e of ch.bodyExtras || []) e.obj.visible = false;
@@ -186,7 +285,7 @@ export class Haven {
       placeAtRest(ch, spot.bed);
       ch.seated = true; ch.lying = true;
     } else if (spot.pose === 'sit') {
-      ch.animator.sitDrop = hipHeight(ch) - (spot.seatH || 0.46);
+      ch.animator.sitDrop = hipHeight(ch) - (spot.seatH || 0.46) - seatOffset(ch);
       ch.animator.setPose('sit', true);
       ch.seated = true;
     } else ch.animator.setPose('idle', true);
@@ -413,7 +512,7 @@ export class Haven {
     // spending time together: once you know each other a little
     if (tierOf(r).i >= 2 && bandOf(r) !== 'cold' && !this.hungOut.has(r.id) && !ch.lying && !this.place.clinic) {
       const meal = this.place.id === 'canteen';
-      const sitLine = { square: '"Sit with me by the fountain for a while?"', gardens: '"Sit with me in the garden for a while?"', rampart: '"Keep me company up here for a while?"', bathhouse: '"Mind if I join you for a soak?"' }[this.place.id] || '"Spend some time with me?"';
+      const sitLine = { square: '"Sit with me by the fountain for a while?"', gardens: '"Sit with me in the garden for a while?"', rampart: '"Keep me company up here for a while?"', bathhouse: '"Mind if I join you for a soak?"', library: '"Read with me for a while?"', workshop: '"Take a break with me?"', reservoir: '"Sit by the water with me for a while?"' }[this.place.id] || '"Spend some time with me?"';
       const label = r.romance === 'together' ? (meal ? '"Have dinner with me?" (8 cr)' : '"Spend some time with me?"') : meal ? '"Let me buy you a meal." (8 cr)' : sitLine;
       opts.append(el('button', { disabled: meal && g.credits < 8, onclick: () => {
         add('You', label.replace(/ \(8 cr\)/, ''), 'muted');
@@ -688,10 +787,11 @@ export class Haven {
       ch.root.position.copy(seat.pos);
       ch.root.rotation.y = seat.yaw; ch.homeYaw = seat.yaw; ch.turnTarget = null;
       ch.animator.walking = false;
-      ch.animator.sitDrop = hipHeight(ch) - (seat.seatH || 0.46);
+      ch.animator.sitDrop = hipHeight(ch) - (seat.seatH || 0.46) - seatOffset(ch);
       ch.animator.setPose('sit', true);
       ch.seated = true;
-      const me = this.partnerSeat(seat, P) || seat.pos.clone().add(new THREE.Vector3(Math.cos(seat.yaw), 0, -Math.sin(seat.yaw)).multiplyScalar(0.8)); // beside them
+      // the other half of the bench or across the table; otherwise standing in front of them, clear of things
+      const me = this.partnerSeat(seat, P) || P.standNear(seat.pos.clone().add(new THREE.Vector3(Math.sin(seat.yaw), 0, Math.cos(seat.yaw)).multiplyScalar(1.1)));
       this.player.eye = P.indoor ? 1.22 : 1.12;
       const head = seat.pos.clone(); head.y = 1.0;
       this.player.teleport(me, lookYaw(me, seat.pos), -0.12);
@@ -712,9 +812,8 @@ export class Haven {
     let done = null;
     const finished = new Promise((res) => { done = res; });
     const m = this.ui.modal(content, { title: meal ? `A meal with ${ch.knownName}` : `Time with ${ch.knownName}`, side: true, closable: false, onClose: () => done() });
-    const topics = pickTopics(r, 3);
-    speak(meal ? pickL({ shy: ["This is nice... thank you for the food.", "I haven't eaten with anyone in a long time."], bold: ["Free food and good company. Perfect.", "You're paying, so I'm getting dessert."], gruff: ["Food's better with company. Don't tell anyone I said that.", "...Thanks for the meal."] }[tone])
-      : pickL({ shy: ["It's peaceful here, isn't it?", "I like listening to the fountain."], bold: ["Best seat in the Haven!", "So! Officer. Tell me things."], gruff: ["Good spot.", "Quiet. I like it."] }[tone]));
+    const topics = pickTopics(r, (r.affection || 0) >= 12 ? 4 : 3, { place: P.id, weather: this.weather, time: this.time, meal });
+    speak(meal ? pickL(HANG_OPEN.meal[tone]) : pickL([...HANG_OPEN.any[tone], ...(HANG_OPEN[P.id]?.[tone] || [])]));
     const round = (k) => {
       if (k >= topics.length) return ending();
       const { t, i } = topics[k];
@@ -753,7 +852,7 @@ export class Haven {
         }, 1600);
         return;
       }
-      setTimeout(() => { speak(pickL({ shy: ["Thank you for today. I mean it.", "Can we do this again sometime?"], bold: ["That was fun! Same time next week?", "You're good company, officer."], gruff: ["...That was alright. Thanks.", "Good talk."] }[tone])); finale(); }, 1500);
+      setTimeout(() => { speak(pickL(HANG_BYE[gained > 3 ? 'warm' : gained >= 1 ? 'ok' : 'cool'][tone])); finale(); }, 1500);
     };
     const finale = () => {
       const net = gained;
@@ -773,11 +872,14 @@ export class Haven {
       this.engine.fade = 0;
       return;
     }
-    const where = this.player.pos.clone(), yaw = this.player.yaw;
+    // the officer gets up: standing in front of where they sat together, not inside the bench or table
+    const where = seat ? seat.pos.clone().add(new THREE.Vector3(Math.sin(seat.yaw), 0, Math.cos(seat.yaw)).multiplyScalar(1.1)) : this.player.pos.clone();
+    const yaw = seat ? lookYaw(where, seat.pos) : this.player.yaw;
     await this.engine.fadeTo(1);
     this.ti = slotOf(this.minutes);
     await this.enter(P.id, null);
-    this.player.teleport(where, yaw, -0.05);
+    const stand = this.place.standNear(where);
+    this.player.teleport(stand, seat ? lookYaw(stand, seat.pos) : yaw, -0.05);
     await this.engine.fadeTo(0);
     this.engine.fade = 0;
     this.busy = false;
@@ -933,7 +1035,7 @@ export class Haven {
       const it = ch.items.get(shown);
       if (!it) return;
       const cat = categoryOf();
-      const price = priceOf(cat, fabric, !!color) + (borrowed ? 10 : 0);
+      const price = priceOf(cat, fabric, !!color) + (borrowed ? 5 : 0);
       const verdict = borrowed ? g.fitApprovals[approvalKey(borrowed)] : 'good';
       credits.innerHTML = `Your credits: <b class="${g.credits >= price ? 'ok' : 'bad'}">${g.credits}</b>`;
       const kids = [];
@@ -994,8 +1096,12 @@ export class Haven {
       r.burned = (r.burned || []).filter((x) => x !== gone);
       r.lost = (r.lost || []).filter((x) => x !== gone);
       // something new in place of a garment they still have: that one goes back in the wardrobe
-      if (shown !== cur && r.wearing.includes(cur)) { r.wearing = r.wearing.filter((x) => x !== cur); ch.setItemVisible(cur, false); }
+      // (they now own both, and choose between them from day to day; today it's the new one)
       if (!r.wearing.includes(shown)) r.wearing.push(shown);
+      const before = new Set(r.wearing);
+      r.wearing = dailyOutfit(r, ch, this.dayKey, shown);
+      for (const id of before) if (!r.wearing.includes(id)) ch.setItemVisible(id, false);
+      for (const id of r.wearing) ch.setItemVisible(id, true);
       // unchanged fabric or colour keeps whatever restyle it had before
       const prev = r.custom?.[shown] || {};
       const colorMap = color ? { [ch.itemSlots(shown)[0]]: color } : prev.color || null;
