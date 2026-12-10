@@ -23,7 +23,7 @@ const PAGES = {
   'Overview': () => el('div', {},
     el('p', {}, 'You are a customs officer at Checkpoint 7, the last door between the wasteland and the Haven. Every visitor must pass all stations:'),
     el('ol', {},
-      el('li', {}, el('b', {}, 'Booth: '), 'check the identity card against the person and their answers. Stamp it APPROVED or FLAG, then press DECON.'),
+      el('li', {}, el('b', {}, 'Booth: '), 'check the identity card against the person and their answers. Stamp it APPROVED or FLAG, then press the desk button again to send them to DECON.'),
       el('li', {}, el('b', {}, 'Clothing: '), 'in Decontamination, inspect every garment as it is worn, search it, remove it and sort it: washer or incinerator. Underwear stays on.'),
       el('li', {}, el('b', {}, 'Hose: '), 'wash the visitor completely. Dirt, blood and make-up must all come off.'),
       el('li', {}, el('b', {}, 'Body: '), 'inspect the clean body for signs of infection or radiation.'),

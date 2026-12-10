@@ -194,7 +194,7 @@ export class Game {
     if (resume?.interro) await this.restoreInterro(resume.interro);
     this.player.teleport(SPOTS.playerStart, 0, -0.05);
     this.updateHUD();
-    this.setObjective('Press the green <b>NEXT</b> button on your desk to call the first visitor.');
+    this.setObjective('Press the big <b>NEXT · DECON</b> button on your desk to call the first visitor.');
     if (resume) this.ui.toast(`Day ${dayNumber} resumed — ${this.queue.length} of ${this.dayTotal} visitors still waiting.`, 'warn', 5);
     else this.ui.toast(`Day ${dayNumber} — ${this.dayTotal} visitors expected.`, 'warn', 5);
     if (this.rainy) this.ui.toast('Heavy rain outside today. Visitors will arrive soaked.', '', 6);
@@ -635,7 +635,7 @@ export class Game {
       ch.animator.reach = null;
       ch.animator.mood = 'waiting';
       run.phase = 'booth';
-      this.setObjective('Examine the <b>ID card</b> on the tray, question the visitor on the <b>intercom</b>, then <b>stamp</b> the card and press <b>DECON</b>.');
+      this.setObjective('Examine the <b>ID card</b> on the tray, question the visitor on the <b>intercom</b>, then <b>stamp</b> the card and press the desk button again (<b>DECON</b>).');
       this.emit('cardOnDesk');
     } catch (e) {
       console.error(e);
@@ -1535,6 +1535,7 @@ export class Game {
       this.favor(run, -8);
       this.scare(run, 0.2);
       const moment = this.verdictMoment(run, 'tank');
+      if (moment) run.tankWorry = true; // they went in frightened for their health
       if (!moment) this.react('tank', 'sad', 0.8);
       await (moment ? moment() : sleep(1500));
       const i = this.tanks.findIndex((t) => !t);
@@ -1677,7 +1678,7 @@ export class Game {
     if (this.run === run) this.run = null;
     this.prepareNext();
     this.updateHUD();
-    if (!this.interro) this.setObjective(this.queue.length ? 'Return to the booth and call the next visitor (<b>NEXT</b> button).' : 'All visitors processed. Check the tanks in the Medical Lab, then press <b>NEXT</b> in the booth to end your shift.');
+    if (!this.interro) this.setObjective(this.queue.length ? 'Return to the booth and call the next visitor (the <b>NEXT · DECON</b> button).' : 'All visitors processed. Check the tanks in the Medical Lab, then press the desk button in the booth to end your shift.');
   }
 
   // someone walks into the Haven: remember them for days off
@@ -1852,7 +1853,7 @@ export class Game {
     if (choice === 'admit') this.admitResident(run, 'interro');
     this.ui.toast(choice === 'admit' ? 'Visitor admitted after questioning.' : 'Visitor escorted back to the wasteland.', choice === 'admit' ? 'good' : 'warn');
     this.emit('interroResolved', choice);
-    this.setObjective(this.queue.length ? 'Return to the booth and call the next visitor.' : 'All visitors processed. Press <b>NEXT</b> in the booth to end your shift.');
+    this.setObjective(this.queue.length ? 'Return to the booth and call the next visitor.' : 'All visitors processed. Press the desk button in the booth to end your shift.');
     const ch = run.ch;
     ch.animator.handTargets = null;
     ch.animator.setPose('idle');
@@ -1940,7 +1941,17 @@ export class Game {
       await exitBed(ch, bed);
       ch.animator.setPose('idle');
       ch.animator.lookTarget = this.engine.camera; ch.lookAt(this.engine.camera);
-      this.react('release', 'relaxed', 0.6, run);
+      // cured and back on their feet: the relief can burst out right there, most of all from those
+      // who were frightened for their health going in (or were very ill)
+      const pers = t.spec.personality || 'calm';
+      const anxious = { coward: 1, nervous: 1, shy: 0.8, weary: 0.6, polite: 0.4, friendly: 0.35, cheerful: 0.35, chatty: 0.35 }[pers] ?? 0.15;
+      const sick = t.spec.cureDays >= 3 || (t.daysIn ?? 0) >= 3 || t.spec.body.rad > 40;
+      const worry = Math.min(1, (run.tankWorry ? 0.6 : 0) + anxious * 0.5 + (sick ? 0.3 : 0));
+      const chance = early ? 0 : Math.min(0.95, 0.3 + worry * 0.65 + Math.max(0, run.favor ?? 0) / 400);
+      if (Math.random() < chance) {
+        run.recoveredJoy = true;
+        await this.moments.joy(ch, 'recovered', { strength: Math.min(1, 0.45 + worry * 0.55) });
+      } else this.react('release', 'relaxed', 0.6, run);
       await this.walkPath(ch, PATHS.labToDecon, WALK);
       ch.turnTarget = Math.PI;
       // get dressed now that they are back in the washroom
@@ -1988,8 +1999,10 @@ export class Game {
     const s = run.spec;
     const severe = s.cureDays >= 3 || ['discoloredSclera', 'discoloredSkin', 'biteMarks', 'radiation', 'fixedPupils'].filter((p) => s.problems.includes(p)).length >= 2;
     let moment = null;
-    if (choice === 'admit' && severe && !run.early) { run.admire = true; this.favor(run, 100); moment = this.verdictMoment(run, 'admit', { ctx: 'cured', strength: 1 }); if (!moment) this.react('admire', 'happy', 1, run); }
-    else if (choice === 'admit') { this.favor(run, 20); moment = this.verdictMoment(run, 'admit', { ctx: 'cured', strength: 0.6 }); if (!moment) this.react('admit', 'happy', 0.9, run); }
+    // (anyone who already celebrated on leaving their bed gets a smaller moment now, if any)
+    const again = run.recoveredJoy ? 0.35 : 1;
+    if (choice === 'admit' && severe && !run.early) { run.admire = true; this.favor(run, 100); moment = Math.random() < again ? this.verdictMoment(run, 'admit', { ctx: 'cured', strength: run.recoveredJoy ? 0.5 : 1 }) : null; if (!moment) this.react('admire', 'happy', 1, run); }
+    else if (choice === 'admit') { this.favor(run, 20); moment = Math.random() < again ? this.verdictMoment(run, 'admit', { ctx: 'cured', strength: 0.6 }) : null; if (!moment) this.react('admit', 'happy', 0.9, run); }
     if (choice === 'admit') this.admitResident(run, 'cured');
     else if (choice === 'deny') { this.favor(run, -60); moment = this.verdictMoment(run, 'deny'); if (!moment) this.react('deny', 'sad', 1, run); }
     this.noteAttitude(run);
@@ -1997,7 +2010,7 @@ export class Game {
     this.run = null;
     this.updateHUD();
     this.prepareNext();
-    this.setObjective(this.queue.length ? 'Return to the booth and call the next visitor (<b>NEXT</b> button).' : 'All visitors processed. Press <b>NEXT</b> in the booth to end your shift.');
+    this.setObjective(this.queue.length ? 'Return to the booth and call the next visitor (the <b>NEXT · DECON</b> button).' : 'All visitors processed. Press the desk button in the booth to end your shift.');
     await (moment ? moment() : sleep(1500));
     await this.walkOut(run, choice === 'admit');
   }
@@ -2079,7 +2092,7 @@ export class Game {
   // Saved at the end of each day and after every visitor is dealt with (midDay holds the rest of the shift).
   async save(day = this.day, { midDay = false } = {}) {
     if (this.app.tutorial || this.noSave) return;
-    const tank = (t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, washer: t.run?.washer || [], favor: t.run?.favor ?? 0, checkedToday: midDay ? !!t.checkedToday : false } : null);
+    const tank = (t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, washer: t.run?.washer || [], favor: t.run?.favor ?? 0, tankWorry: !!t.run?.tankWorry, checkedToday: midDay ? !!t.checkedToday : false } : null);
     const data = { version: 3, day, credits: this.credits, residents: this.residents, clothingPool: this.clothingPool, fitApprovals: this.fitApprovals, cases: this.cases, havenNews: this.havenNews, havenDay: this.havenDay, newsSeen: this.newsSeen, tanks: this.tanks.map(tank), premadeSeen: [...this.premadeSeen], upgrades: { ...this.owned } };
     if (midDay) {
       const ir = this.interro?.run;
@@ -2114,7 +2127,7 @@ export class Game {
     this.fitApprovals = data.fitApprovals || {};
     this.cases = data.cases || []; this.havenNews = data.havenNews || []; this.havenDay = data.havenDay ?? null; this.newsSeen = data.newsSeen || 0;
     this.owned = { ...START_LEVELS, ...(data.upgrades || LEGACY_LEVELS) };
-    this.tanks = (data.tanks || []).map((t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, checkedToday: !!t.checkedToday, run: { spec: t.spec, washer: t.washer, found: [], fate: {}, idStamp: t.idStamp, favor: t.favor ?? 0 } } : null));
+    this.tanks = (data.tanks || []).map((t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, checkedToday: !!t.checkedToday, run: { spec: t.spec, washer: t.washer, found: [], fate: {}, idStamp: t.idStamp, favor: t.favor ?? 0, tankWorry: !!t.tankWorry } } : null));
     const md = data.midDay;
     if (md && (md.queue.length || md.interro)) await this.startDay(data.day || 1, { preset: md.queue, resume: md });
     else if (md) { this.dayLog = md.dayLog || []; this.day = data.day || 1; await this.startDay(this.day, { preset: [], resume: md }); }
@@ -2212,8 +2225,10 @@ export class Game {
     const W = this.world.interact;
     const H = this.handlers = {};
     const reg = (id, label, action, range = 2.2) => { H[id] = { obj: W[id], label, action, range }; };
-    reg('callNext', () => (this.run || this.busy ? null : this.interro ? 'Resolve the interrogation first' : this.queue.length ? 'Call next visitor' : 'End shift'), () => this.callNext());
-    reg('sendDecon', () => (this.run?.phase === 'booth' ? 'Send visitor to decontamination' : null), () => this.sendToDecon());
+    // one button: call the next visitor, or (once they're at the window) send them to decontamination
+    const deconReady = () => this.run?.phase === 'booth' && !this.busy;
+    reg('callNext', () => (deconReady() ? 'Send visitor to decontamination' : this.run || this.busy ? null : this.interro ? 'Resolve the interrogation first' : this.queue.length ? 'Call next visitor' : 'End shift'),
+      () => (deconReady() ? this.sendToDecon() : this.callNext()), 2.4);
     reg('stampApprove', () => (this.run?.phase === 'booth' && !this.run.idStamp ? 'Stamp ID: APPROVED' : null), () => this.stamp('APPROVED'));
     reg('stampFlag', () => (this.run?.phase === 'booth' && !this.run.idStamp ? 'Stamp ID: FLAG for questioning' : null), () => this.stamp('FLAGGED'));
     reg('intercom', () => (this.run?.phase === 'booth' ? 'Use intercom (question visitor)' : null), () => this.openIntercom());
@@ -2406,6 +2421,16 @@ export class Game {
     }
     this.updateXray();
     // sweat, fear and the rest; then drips from anyone wet nearby
+    // the desk button shows what pressing it will do
+    const mb = this.world.mainButton;
+    if (mb) {
+      const mode = this.run?.phase === 'booth' ? 'decon' : !this.run && !this.busy && !this.interro ? 'next' : 'idle';
+      if (mb.userData.mode !== mode) {
+        mb.userData.mode = mode;
+        const c = mode === 'decon' ? 0x2a6fd6 : mode === 'next' ? 0x2a9d3a : 0x3a4048;
+        mb.material.color.setHex(c); mb.material.emissive.setHex(c); mb.material.emissiveIntensity = mode === 'idle' ? 0.08 : 0.6;
+      }
+    }
     if (run?.ch) { this.updateBody(run, dt); this.updateExtras(run); this.watchUnderwear(run, dt); if (['decon', 'hose', 'inspect'].includes(run.phase) && !run.inBath && !run.washing) this.moments.fearCheck(run); }
     if (this.interro?.run?.ch && this.interro.run !== run) this.updateBody(this.interro.run, dt);
     for (const ch of chars) if (ch.root.visible && this.player.pos.distanceTo(ch.root.position) < 12) emitDrips(ch, this.drips, dt);

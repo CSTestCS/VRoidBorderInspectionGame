@@ -363,17 +363,18 @@ export class World {
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.25), M.metal); stem.position.set(0, 0.16, 0); stem.rotation.x = 0.4; mic.add(stem);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), M.black); head.position.set(0, 0.27, -0.05); mic.add(head);
     this.interact.intercom = this.box(0.25, 0.35, 0.25, new THREE.MeshBasicMaterial({ visible: false }), -0.85, 1.12, 0.35, { cast: false });
-    // call-next button + decon button panel
-    const panel = this.box(0.6, 0.04, 0.3, M.darkMetal, 1.1, 1.0, 0.45);
-    const btn = (color, x, label) => {
-      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.035, 24), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.6, roughness: 0.4 }));
-      b.position.set(x, 1.035, 0.45); this.group.add(b);
-      this.sign(label, x, 1.0215, 0.56, 0, 0.16, 0.04, { font: 'bold 64px Arial', border: null, h: 128 }).rotation.x = -Math.PI / 2;
-      return b;
-    };
-    this.interact.callNext = btn(0x2a9d3a, 0.9, 'NEXT');
-    this.interact.sendDecon = btn(0x2a6fd6, 1.1, 'DECON');
-    this.interact.sendAway = btn(0xb02a2a, 1.3, 'REJECT');
+    // the one big desk button: calls the next visitor, then sends them on to decontamination
+    // (green when it will call someone, blue when it will send them to decon)
+    this.box(0.42, 0.04, 0.32, M.darkMetal, 1.1, 1.0, 0.45);
+    const bm = new THREE.MeshStandardMaterial({ color: 0x2a9d3a, emissive: 0x2a9d3a, emissiveIntensity: 0.6, roughness: 0.4 });
+    const big = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.108, 0.045, 32), bm);
+    big.position.set(1.1, 1.042, 0.42); this.group.add(big);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.118, 0.012, 32), M.metal);
+    rim.position.set(1.1, 1.024, 0.42); this.group.add(rim);
+    this.sign('NEXT · DECON', 1.1, 1.0215, 0.578, 0, 0.36, 0.06, { font: 'bold 60px Arial', border: null, h: 128, w: 768 }).rotation.x = -Math.PI / 2;
+    this.mainButton = big;
+    // a generous target: anywhere on the panel presses it
+    this.interact.callNext = this.box(0.44, 0.16, 0.34, new THREE.MeshBasicMaterial({ visible: false }), 1.1, 1.08, 0.45, { cast: false });
     // stamps
     const stamp = (color, x, text) => {
       const s = new THREE.Group(); s.position.set(x, 0.98, 0.62); this.group.add(s);

@@ -140,6 +140,7 @@ const L = {
   joyHug: {
     admit: ["Thank you! THANK YOU! Oh, come here!", "I'm in! I'm actually IN! Come here, you!", "You have no idea what this means to me!"],
     cured: ["You saved my life! Come here!", "I'm alive! I'm ALIVE! Thank you, thank you!", "I thought I was going to die in there! Thank you!"],
+    recovered: ["I'm out! I'm OUT! Come here!", "I can stand! I can actually stand! Thank you!", "I really thought I wasn't getting out of there. Thank you!"],
     cleared: ["Oh, thank god! Thank you for believing me!", "I knew you'd see the truth! Come here!"],
     spared: ["Thank you... thank you so much... *sniff*", "I won't let you down. I swear it."],
     gift: ["You're the BEST! Come here!", "I love it! I love it! Thank you!"],
@@ -152,6 +153,7 @@ const L = {
   jump: {
     admit: ["YES! YES! I'm IN!", "Woo! Did you hear that? I'm in!", "Oh my gosh, oh my gosh, OH MY GOSH!"],
     cured: ["I'm better! I'm actually better!", "No more tank! No more tank!"],
+    recovered: ["Look! Look at me! I'm fine!", "I'm up! I'm better! Woo!", "No more lying there! Ha!"],
     cleared: ["Free! I'm free! Woohoo!", "Ha! I told you! I TOLD you!"],
     gift: ["Look at me! Look at me! I love it!", "It's perfect! Ahh!"],
     reunion: ["You're here! Yay!", "Officer! Hi hi hi!"],
@@ -160,6 +162,7 @@ const L = {
   bowShy: {
     admit: ["Th-thank you so much... really... thank you...", "I... I won't cause any trouble. Thank you..."],
     cured: ["Thank you... for taking care of me.", "I'm... better. Thanks to you. Thank you."],
+    recovered: ["I... I'm really better? I was so scared... thank you.", "Thank you for looking after me every day..."],
     cleared: ["Thank you for believing me...", "I... thank you. Truly."],
     gift: ["F-for me? ...Thank you. I'll treasure it.", "It's... lovely. Thank you..."],
     spared: ["...I don't deserve this. Thank you.", "Thank you... I'll do better. I promise."],
@@ -168,6 +171,7 @@ const L = {
   relief: {
     admit: ["...Finally. A bed. A real bed...", "*shaky breath* ...It's over. I can stop running.", "...I made it. I actually made it."],
     cured: ["...I can breathe again. I can actually breathe...", "...I thought that tank would be my grave."],
+    recovered: ["...I'm standing. I'm actually standing...", "*shaky laugh* ...I was so sure I'd never get up again."],
     cleared: ["...Oh, thank god. Thank god...", "*exhales* ...I thought that was the end."],
     spared: ["...I thought my life was over. Thank you."],
     gift: ["...Clothes. Real clothes. Thank you."],
@@ -230,7 +234,8 @@ const L = {
 };
 const lineFor = (pool, tone, ctx) => {
   if (!pool) return null;
-  const a = (ctx && pool[ctx]) || pool[tone] || pool.any || pool.shy || Object.values(pool)[0];
+  // getting out of a cot or tank: its own lines where there are some, else the "cured" ones
+  const a = (ctx && (pool[ctx] || (ctx === 'recovered' && pool.cured))) || pool[tone] || pool.any || pool.shy || Object.values(pool)[0];
   return Array.isArray(a) ? pick(a) : lineFor(a, tone);
 };
 
