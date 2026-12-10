@@ -6,7 +6,8 @@
 // face + body language, sometimes with a quick choice for the officer (comfort, reassure, hurry).
 import * as THREE from 'three';
 import { audio } from './audio.js';
-import { el, sleep, clamp } from './util.js';
+import { el, sleep, clamp, sexed } from './util.js';
+import { dkb, bindDialog } from './dialogKeys.js';
 import { personalityOf } from './personality.js';
 import { TONE } from './data.js';
 
@@ -392,8 +393,8 @@ export class Moments {
       const finish = (k) => { if (done) return; done = true; clearTimeout(timer); m.close(); for (const h of hidden) h.el.style.display = ''; resolve(k); };
       const bar = el('div', { class: 'moment-timer' });
       const content = el('div', {},
-        el('div', { class: 'col' }, ...options.map(([k, label]) => el('button', { onclick: () => finish(k) }, label))), bar);
-      const m = ui.modal(content, { corner: true, closable: false, cls: 'moment', onClose: () => finish(null) });
+        el('div', { class: 'col' }, ...options.map(([k, label], i) => dkb('moment', 'o' + (i + 1), el('button', { onclick: () => finish(k) }, label)))), bar);
+      const m = bindDialog(ui.modal(content, { corner: true, closable: false, cls: 'moment', onClose: () => finish(null) }));
       bar.style.animationDuration = secs + 's';
       const timer = setTimeout(() => finish(null), secs * 1000);
       this.prompt = m;
@@ -516,7 +517,7 @@ export class Moments {
       if (I.tone !== 'gruff') ch.face.eyesClosed = 0.45;
       await this.line(st, lineFor(L.griefChoke, I.tone), { emotion: 'sad' });
       ch.face.eyesClosed = 0;
-      const pick = near ? await this.choose([['wait', '"Take all the time you need."'], ['touch', 'Rest a hand on their shoulder.'], ['rush', '"We need to keep moving."']], 8) : null;
+      const pick = near ? await this.choose([['wait', '"Take all the time you need."'], ['touch', sexed('Rest a hand on {their} shoulder.', I.spec?.sex)], ['rush', '"We need to keep moving."']], 8) : null;
       if (pick === 'wait') {
         this.you('Take all the time you need.');
         await sleep(1600);
@@ -527,7 +528,7 @@ export class Moments {
         this.mood(ch, { sad: 0.35, relaxed: 0.3 });
         await this.line(st, lineFor(L.griefComforted, I.tone), { emotion: 'sad' });
       } else if (pick === 'touch') {
-        this.g.ui.toast('You rest a hand on their shoulder.');
+        this.g.ui.toast(sexed('You rest a hand on {their} shoulder.', I.spec?.sex));
         if (I.tone !== 'gruff') an.play('sob');
         ch.face.eyesClosed = 0.6;
         await sleep(2200);

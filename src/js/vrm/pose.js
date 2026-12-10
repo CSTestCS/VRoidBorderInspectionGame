@@ -340,6 +340,7 @@ export class Animator {
     if (!g) return;
     this.gestures = this.gestures.filter((x) => x.name !== name);
     this.gestures.push({ name, g, t: 0, side, dur: g.dur * (0.85 + rnd() * 0.3) });
+    this.onGesture?.(name);
   }
 
   // jumping: how far the whole body is off the ground (scene-local units)

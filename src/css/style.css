@@ -157,3 +157,4 @@ body.talking #subtitle { left: 390px; right: 24px; transform: none; max-width: n
 
 /* gamepad focus in menus */
 .pad-focus { outline: 2px solid #f0c040 !important; outline-offset: 2px; }
+.modal button kbd.dk { margin-left: 6px; opacity: .75; font-size: .78em; }

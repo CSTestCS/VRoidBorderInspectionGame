@@ -27,7 +27,7 @@ function opening(spec, rng) {
 export const MOTIVES = [
   // ---- harmless -------------------------------------------------------------------------
   {
-    id: 'deadBrother', lie: ['any'], verdict: "The card belonged to the subject's brother, who died on the road. The subject's own papers burned with their home. Story was consistent throughout.",
+    id: 'deadBrother', lie: ['any'], verdict: "The card belonged to the subject's brother, who died on the road. The subject's own papers burned with {their} home. Story was consistent throughout.",
     open: ["It's my brother's card. It was my brother's.", "Because it isn't mine. It was my brother's."],
     qa: [
       ['Where is your brother now?', "Dead. Fever, on the road from the coast. Four days ago. I buried him under a marker tree by the old toll bridge."],
@@ -54,7 +54,7 @@ export const MOTIVES = [
     ],
   },
   {
-    id: 'childCard', lie: ['details'], verdict: 'Card was issued when the subject was a child; they lied about their age to get work papers. The details were never right. Harmless.',
+    id: 'childCard', lie: ['details'], verdict: 'Card was issued when the subject was a child; {they} lied about {their} age to get work papers. The details were never right. Harmless.',
     open: ["It's old. The details were wrong when they wrote them. I lied to the registrar.", "I was a kid when I got it. I lied so they'd let me work."],
     qa: [
       ['You lied to a registrar?', 'I was twelve and starving. The mill only took workers with cards. So I said what I had to say.'],
@@ -63,7 +63,7 @@ export const MOTIVES = [
     ],
   },
   {
-    id: 'cousinCard', lie: ['portrait'], verdict: "Subject is travelling on a cousin's card after their own papers were stolen two days ago. Details about the theft and the cousin were consistent.",
+    id: 'cousinCard', lie: ['portrait'], verdict: "Subject is travelling on a cousin's card after {their} own papers were stolen two days ago. Details about the theft and the cousin were consistent.",
     open: ["It's my cousin's. We look nothing alike, I know.", "My cousin's. Mine were stolen. Two days ago."],
     qa: [
       ['Stolen how?', 'Bandits at the river ford. They took my pack, my boots and my papers. Left me the cousin\'s card because it was sewn into my coat.'],
@@ -72,7 +72,7 @@ export const MOTIVES = [
     ],
   },
   {
-    id: 'trickedSeal', lie: ['seal'], verdict: "Subject was sold a forged card by a trader and did not know it was fake. Gave their real name and history freely once told.",
+    id: 'trickedSeal', lie: ['seal'], verdict: "Subject was sold a forged card by a trader and did not know it was fake. Gave {their} real name and history freely once told.",
     open: ["Forged? No... he said it was real. He swore it was real.", "I didn't know! A trader sold it to me as genuine."],
     qa: [
       ['What happened to your real card?', 'Lost it in a flood. When the river took the east camp. The trader said he could replace it.'],
@@ -90,7 +90,7 @@ export const MOTIVES = [
     ],
   },
   {
-    id: 'orphanName', lie: ['name'], verdict: "Subject grew up in a camp orphanage and has gone by two names all their life. The card uses the orphanage's name for them. No deception intended.",
+    id: 'orphanName', lie: ['name'], verdict: "Subject grew up in a camp orphanage and has gone by two names all {their} life. The card uses the orphanage's name for {them}. No deception intended.",
     open: ["Both. Neither. The card has the name the orphanage gave me.", "The card is the camp's name for me. I've never used it."],
     qa: [
       ['Which camp?', "Stillwater Camp. The sisters named all the foundlings after saints and seasons."],
@@ -100,7 +100,7 @@ export const MOTIVES = [
   },
   // ---- dangerous ------------------------------------------------------------------------
   {
-    id: 'scout', danger: true, lie: ['any'], verdict: "Subject eventually admitted to scouting the Haven's defences for the Ash Kings raider band. Map sketches were found sewn into the lining of their clothing.",
+    id: 'scout', danger: true, lie: ['any'], verdict: "Subject eventually admitted to scouting the Haven's defences for the Ash Kings raider band. Map sketches were found sewn into the lining of {their} clothing.",
     open: ["Does it matter? I'm here now.", "Cards get mixed up. It happens."],
     qa: [
       ['How many people travelled with you?', "Nobody. I came alone. ...How many guards do you keep on the walls at night, anyway?"],
@@ -136,7 +136,7 @@ export const MOTIVES = [
     ],
   },
   {
-    id: 'raiderNotes', danger: true, lie: ['any'], verdict: "Story collapsed under questioning. Subject was carrying coded notes and contact names for a raider network and changed their account three times.",
+    id: 'raiderNotes', danger: true, lie: ['any'], verdict: "Story collapsed under questioning. Subject was carrying coded notes and contact names for a raider network and changed {their} account three times.",
     open: ["I'm a trader. Traders use a lot of names.", "It's an old card. Old cards get things wrong."],
     qa: [
       ['What do you trade?', 'Salt. No — cloth. Salt and cloth. Whatever people need.'],

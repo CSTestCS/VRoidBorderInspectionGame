@@ -127,3 +127,52 @@ export function vertexProps(ch, geometry) {
   geometry.userData.hvDampProps = { sweat, soil };
   return geometry.userData.hvDampProps;
 }
+
+// ---- tears: a path down each cheek, painted into the face's damp layer (alpha channel) -------
+// The value falls from 1 under the eye to ~0.25 at the jaw, so the shader can reveal a tear
+// running down as the crying level rises. Returns the vertex at the jaw end of each path, for drips.
+export function paintTears(ch, surf) {
+  if (!surf?.layers?.damp || surf._tears) return surf?._tears || [];
+  const lEye = bindBone(ch, 'leftEye'), rEye = bindBone(ch, 'rightEye'), head = bindBone(ch, 'head');
+  if (!lEye || !rEye || !head) return (surf._tears = []);
+  const fz = Math.sign((lEye.z + rEye.z) / 2 - head.z) || 1;
+  const k = (ch.analysis.height || 1.6) / 1.6;
+  const pos = surf.bindPos, nrm = surf.normals, verts = surf.usedVerts;
+  // the face surface in front of (x, y): the forward-facing vertex nearest in x/y, frontmost
+  const onFace = (x, y) => {
+    let best = -1, bd = Infinity;
+    for (const v of verts) {
+      if (nrm[v * 3 + 2] * fz < 0.25) continue;
+      const dx = pos[v * 3] - x, dy = pos[v * 3 + 1] - y;
+      const d = dx * dx + dy * dy - (pos[v * 3 + 2] * fz) * 1e-4;
+      if (d < bd) { bd = d; best = v; }
+    }
+    if (best < 0) return null;
+    const out = new THREE.Vector3(pos[best * 3], pos[best * 3 + 1], pos[best * 3 + 2]); out.v = best; return out;
+  };
+  const ends = [];
+  const L = surf.layers.damp, d = L.data;
+  const eyeR = Math.abs(lEye.x - rEye.x) * 0.5;
+  for (const eye of [lEye, rEye]) {
+    const side = Math.sign(eye.x - (lEye.x + rEye.x) / 2) || 1;
+    const x0 = eye.x - side * eyeR * 0.08, y0 = eye.y - 0.014 * k;
+    const len = 0.075 * k, steps = 26;
+    let last = null;
+    const wob = Math.random() * 6;
+    for (let s = 0; s <= steps; s++) {
+      const u = s / steps;
+      // runs down the cheek, drifting a little outward, with a slight wander
+      const x = x0 + side * (u * 0.012 * k + Math.sin(u * 5 + wob) * 0.0025 * k), y = y0 - u * len;
+      const p = onFace(x, y);
+      if (!p) continue;
+      last = p;
+      const val = 255 * (1 - 0.75 * u);
+      const r = (0.0028 + u * 0.0012) * k;
+      surf.paint('damp', p, r, (i, t) => { const v = val * (t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4); if (v > d[i + 3]) d[i + 3] = v; });
+    }
+    if (last) ends.push(last.v);
+  }
+  L.dirty = true;
+  surf.flush();
+  return (surf._tears = ends);
+}

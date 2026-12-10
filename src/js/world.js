@@ -1,4 +1,5 @@
 // The checkpoint facility: geometry, lights, props, doors, interactables.
+import { POSTERS } from './posters.js';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -351,6 +352,14 @@ export class World {
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.3), M.glass);
     glass.position.set(0, 1.7, 0); this.group.add(glass);
     this.box(2.8, 0.06, 0.06, M.darkMetal, 0, 1.05, 0); this.box(2.8, 0.06, 0.06, M.darkMetal, 0, 2.35, 0);
+    // help posters on the booth's side walls: what to watch out for, with examples
+    POSTERS.forEach((draw, i) => {
+      const t = new THREE.CanvasTexture(draw()); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+      const left = i < 2, z = i % 2 ? 3.15 : 1.75;
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.946), new THREE.MeshStandardMaterial({ map: t, roughness: 0.85 }));
+      p.position.set(left ? -2.885 : 2.885, 1.62, z); p.rotation.y = left ? Math.PI / 2 : -Math.PI / 2;
+      this.group.add(p);
+    });
     // desk
     this.box(4.6, 0.06, 0.8, M.wood, 0, 0.95, 0.5, { collide: true });
     this.box(4.6, 0.92, 0.06, M.panel, 0, 0.46, 0.88);
@@ -361,7 +370,7 @@ export class World {
     const mic = new THREE.Group(); mic.position.set(-0.85, 0.98, 0.35); this.group.add(mic);
     this.box(0.16, 0.04, 0.12, M.black, 0, 0.02, 0, { parent: mic });
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.25), M.metal); stem.position.set(0, 0.16, 0); stem.rotation.x = 0.4; mic.add(stem);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), M.black); head.position.set(0, 0.27, -0.05); mic.add(head);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), M.black); head.position.set(0, 0.16 + Math.cos(0.4) * 0.125 + 0.012, Math.sin(0.4) * 0.125 + 0.005); mic.add(head); // on the stem's top end
     this.interact.intercom = this.box(0.25, 0.35, 0.25, new THREE.MeshBasicMaterial({ visible: false }), -0.85, 1.12, 0.35, { cast: false });
     // the one big desk button: calls the next visitor, then sends them on to decontamination
     // (green when it will call someone, blue when it will send them to decon)
@@ -381,11 +390,11 @@ export class World {
       const h2 = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.08, 16), M.wood); h2.position.y = 0.09; s.add(h2);
       const base = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.035, 0.05), new THREE.MeshStandardMaterial({ color, roughness: 0.5 })); base.position.y = 0.035; s.add(base);
       this.sign(text, x, 0.981, 0.72, 0, 0.14, 0.035, { font: 'bold 60px Arial', border: null, bg: '#ddd', fg: '#222', h: 128 }).rotation.x = -Math.PI / 2;
-      const hit = this.box(0.12, 0.16, 0.12, new THREE.MeshBasicMaterial({ visible: false }), x, 1.06, 0.62, { cast: false });
+      const hit = this.box(0.2, 0.2, 0.22, new THREE.MeshBasicMaterial({ visible: false }), x, 1.07, 0.64, { cast: false }); // generous: easy to press
       return hit;
     };
-    this.interact.stampApprove = stamp(0x1f7a35, -0.35, 'APPROVED');
-    this.interact.stampFlag = stamp(0x8a1c1c, -0.15, 'FLAG');
+    this.interact.stampApprove = stamp(0x1f7a35, -0.46, 'APPROVED');
+    this.interact.stampFlag = stamp(0x8a1c1c, -0.16, 'FLAG');
     // rulebook
     const book = this.box(0.22, 0.04, 0.3, new THREE.MeshStandardMaterial({ color: 0x5a1f14, roughness: 0.7 }), -1.5, 0.995, 0.5);
     this.interact.rulebook = book;

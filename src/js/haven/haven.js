@@ -2,7 +2,7 @@
 // The day runs Morning -> Afternoon -> Evening -> Night; moving to another place takes you into
 // the next part of the day. Going home ends the day off and starts the next shift.
 import * as THREE from 'three';
-import { RNG, el, clamp, sleep } from '../util.js';
+import { RNG, el, clamp, sleep, sexed } from '../util.js';
 import { keys as KB, K } from '../keys.js';
 import { audio } from '../audio.js';
 import { buildVisitorCharacter, dailyUnderwear } from '../visitor.js';
@@ -229,7 +229,7 @@ export class Haven {
     this._hudMin = Math.floor(this.minutes);
     this.ui.dayInfo(`<b>DAY OFF</b> · after day ${this.dayKey}<br>${clockText(this.minutes)} · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}<br>${LOCATIONS[this.place.id].name}<br><span class="muted">${lt}</span>`);
     const n = this.chars.length;
-    if (this.companion) { this.ui.objective(`${this.companion.knownName} is walking with you. Take them to the <b>tailor's stall</b> in the Market Square (east side).`); return; }
+    if (this.companion) { this.ui.objective(`${this.companion.knownName} is walking with you. Take ${sexed('{them}', this.companion.resident.spec.sex)} to the <b>tailor's stall</b> in the Market Square (east side).`); return; }
     const oc = openCases(this.game).length;
     const cases = oc ? `<br><span class="bad">${oc} open case${oc > 1 ? 's' : ''}</span> <span class="muted">(notice board in the Canteen)</span>` : '';
     this.ui.objective((n ? `${n} of your residents ${n > 1 ? 'are' : 'is'} here. Walk up and press <kbd>E</kbd> to talk.` : 'Nobody you know is here right now. Try somewhere else (moving on takes time).') + cases);
@@ -238,7 +238,7 @@ export class Haven {
   // ---------------------------------------------------------------- input
   onKey(e) {
     if (!this.active || this.game.paused) return;
-    if (this.ui.modals.length) { if (e.code === 'Escape') { e.preventDefault(); this.ui.closeTop(); } return; }
+    if (this.ui.modals.length) { if (e.code === 'Escape') { e.preventDefault(); this.ui.closeTop(); } else this.ui.modals[this.ui.modals.length - 1].keys?.(e); return; }
     if (e.code === KB.interact) this.interact();
   }
   onModalChange() {
@@ -331,7 +331,7 @@ export class Haven {
     if (!ch.seated) ch.turnTarget = Math.atan2(this.player.pos.x - ch.root.position.x, this.player.pos.z - ch.root.position.z);
     // the talk box only holds the choices: what they say shows as subtitles
     const add = () => {};
-    const speak = (text) => { add(ch.knownName, text); g.say(ch, text); };
+    const speak = (text) => { text = sexed(text, ch.resident?.spec?.sex || ch.spec?.sex); add(ch.knownName, text); g.say(ch, text); };
     const whisper = (text) => { add(ch.knownName, text); g.say(ch, text, undefined, null, { emotion: 'whisper' }); }; // gossip is said quietly
     const asked = new Set();
     const first = !this.talked.has(r.id);
@@ -341,7 +341,7 @@ export class Haven {
       opts.append(b);
     };
     const exposedOther = this.chars.find((o) => o !== ch && o.exposed && !o.exposed.bath && o.resident.id !== r.id);
-    ask('settle', '"How are you settling in?"', () => speak(exposedOther && !ch.exposed && Math.random() < 0.4 ? aboutLine(r, exposedOther.knownName) : settleLine(r, ctx)));
+    ask('settle', '"How are you settling in?"', () => speak(exposedOther && !ch.exposed && Math.random() < 0.4 ? aboutLine(r, exposedOther.knownName, exposedOther.resident?.spec?.sex) : settleLine(r, ctx)));
     if (ch.exposed && !ch.exposed.bath && !this.politeDone.has(r.id)) ask('polite', '"Sorry. I\'ll keep my eyes up."', () => {
       this.politeDone.add(r.id);
       speak(isFlirty(r, ch.exposed) ? pickL(["Aw. You don't have to, you know.", "So proper! Cute."]) : politeLine(r, ch.shame));
@@ -439,7 +439,7 @@ export class Haven {
       } }, label);
       personal.append(b);
     }
-    opts.append(el('button', { onclick: (e) => { const open = personal.style.display === 'none'; personal.style.display = open ? 'flex' : 'none'; e.target.textContent = open ? 'Ask about them ▴' : 'Ask about them…'; } }, 'Ask about them…'));
+    opts.append(el('button', { onclick: (e) => { const open = personal.style.display === 'none'; personal.style.display = open ? 'flex' : 'none'; e.target.textContent = sexed(open ? 'Ask about {them} ▴' : 'Ask about {them}…', r.spec.sex); } }, sexed('Ask about {them}…', r.spec.sex)));
     ask('chat', '"Just wanted to say hello."', () => {
       if (bandOf(r) === 'warm' && (r.affection || 0) >= 3) { speak(likeLine(r)); ch.setBlush(0.5); ch.face.flash('happy', 0.6, 2.5); }
       else speak(byeLine(r) === '...' ? '...' : bandOf(r) === 'cold' ? "Hello. Is that all?" : "Hello to you too!");
@@ -492,7 +492,7 @@ export class Haven {
       if (!this.exposureSeen.has(r.id) && camPos.distanceTo(head) < 2.8 && angleTo(head) < 0.7) {
         this.exposureSeen.add(r.id);
         const bathNote = ex.bath && this._bathNoted !== this.place;
-        if (!ex.bath || bathNote) this.ui.toast(officerNote(ch.knownName, ex), '', 5);
+        if (!ex.bath || bathNote) this.ui.toast(officerNote(ch.knownName, ex, r.spec.sex), '', 5);
         if (ex.bath) this._bathNoted = this.place;
         if (!ex.bath || ch.shame > 0.2 || Math.random() < 0.4) {
           g.say(ch, noticedLine(r, ex, ch.shame));
@@ -538,7 +538,7 @@ export class Haven {
     if (!other || Math.random() > 0.5) return;
     const h = other.bone('head');
     ch.lookAt(h); ch.animator.lookTarget = h; ch._glancing = 2.2;
-    if (Math.random() < 0.15 && this.player.pos.distanceTo(ch.root.position) < 10) g.say(ch, aboutLine(r, other.knownName));
+    if (Math.random() < 0.15 && this.player.pos.distanceTo(ch.root.position) < 10) g.say(ch, aboutLine(r, other.knownName, other.resident?.spec?.sex));
     else if (['shy', 'nervous', 'polite'].includes(r.spec.personality)) this.blushFor(ch, 0.25, 2.5);
   }
 
@@ -641,7 +641,7 @@ export class Haven {
       speak(pickL(ACCUSE.deny[tone]));
       ch.face.flash('angry', 0.5, 2);
       c.need = Math.min(c.desc.length, c.need + 1); this.bond(r, -3); refresh();
-      this.ui.toast('Not enough evidence. They know you suspect them now: you\'ll need more to make it stick.', 'warn', 6);
+      this.ui.toast(sexed('Not enough evidence. {They} knows you suspect {them} now: you\'ll need more to make it stick.', r?.spec?.sex), 'warn', 6);
       return;
     }
     speak(pickL(ACCUSE.confess[c.kind]));
@@ -659,13 +659,13 @@ export class Haven {
         opts.replaceChildren();
       } }, '"I\'m turning you in to the Watch."'),
       el('button', { onclick: () => {
-        add('You', `"${SPARE_ASK[c.kind]}."`.replace(/^"(.)/, (x, a) => '"' + a), 'muted');
+        add('You', `"${sexed(SPARE_ASK[c.kind], r.spec.sex)}."`.replace(/^"(.)/, (x, a) => '"' + a), 'muted');
         c.status = 'spared'; r.spared = true; r.flags.contraband = []; r.flags.falseId = false;
         if (c.kind === 'violence') r.flags.dangerous = false;
         this.bond(r, 6); refresh();
         g.moments.joy(ch, 'spared', { strength: 0.85 });
         opts.replaceChildren();
-      } }, SPARE_ASK[c.kind]));
+      } }, sexed(SPARE_ASK[c.kind], r.spec.sex)));
   }
 
   // ---------------------------------------------------------------- spending time together
@@ -707,7 +707,7 @@ export class Haven {
     const hearts = el('div'); hearts.innerHTML = heartsHTML(r);
     const opts = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } });
     const add = (who, text, cls = '') => { log.append(el('div', { class: cls }, el('b', {}, who + ': '), text)); log.scrollTop = 1e6; };
-    const speak = (text) => { add(ch.knownName, text); g.say(ch, text); };
+    const speak = (text) => { text = sexed(text, ch.resident?.spec?.sex || ch.spec?.sex); add(ch.knownName, text); g.say(ch, text); };
     const content = el('div', { style: { width: '400px' } }, hearts, log, opts);
     let done = null;
     const finished = new Promise((res) => { done = res; });
@@ -950,15 +950,15 @@ export class Haven {
           opts.push({ b, label: `${ic.name} (${ic.category}) · ${modelName(M.entry.id)}${v === 'good' ? ' ✓' : ''}` });
         }
         const sel = el('select', { onchange: (e) => { const v = e.target.value; if (v === 'own') own(); else if (v.startsWith('m:')) ownAlt(v.slice(2)); else borrow(opts[Number(v)].b); } },
-          el('option', { value: 'own', selected: !borrowed && !alt }, isMissing(cur) ? `Their own ${ch.items.get(cur).name} (remade)` : `Their ${r.names?.[cur] || ch.items.get(cur).name}, restyled`),
-          mine.length ? el('optgroup', { label: 'Their own wardrobe' }, ...mine.map((x) => el('option', { value: 'm:' + x.id, selected: alt === x.id }, `${r.names?.[x.id] || x.name} (${x.category})`))) : null,
+          el('option', { value: 'own', selected: !borrowed && !alt }, sexed(isMissing(cur) ? `{Their} own ${ch.items.get(cur).name} (remade)` : `{Their} ${r.names?.[cur] || ch.items.get(cur).name}, restyled`, r.spec.sex)),
+          mine.length ? el('optgroup', { label: sexed('{Their} own wardrobe', r.spec.sex) }, ...mine.map((x) => el('option', { value: 'm:' + x.id, selected: alt === x.id }, `${r.names?.[x.id] || x.name} (${x.category})`))) : null,
           opts.length ? el('optgroup', { label: 'Other wardrobes' }, ...opts.map((o, i) => el('option', { value: String(i), selected: borrowed && borrowed.src === o.b.src && borrowed.item === o.b.item }, o.label))) : null);
         kids.push(el('div', { class: 'muted' }, 'Garment'), sel);
         if (!cross) kids.push(el('div', { class: 'muted', style: { fontSize: '12px' } }, 'Turn on cross-model clothing in Settings to also pick from other models\' wardrobes.'));
         if (borrowed) {
           kids.push(el('div', { style: { margin: '6px 0' } },
             verdict === 'good' ? el('span', { class: 'ok' }, '✓ You approved this fit.')
-              : el('div', {}, el('div', { class: 'muted' }, 'Fitted from another body. Does it look right on them? Only approved fits can be bought.'),
+              : el('div', {}, el('div', { class: 'muted' }, sexed('Fitted from another body. Does it look right on {them}? Only approved fits can be bought.', r.spec.sex)),
                 el('div', { class: 'row' }, el('button', { class: 'primary', onclick: () => judgeFit(borrowed, 'good') }, '✓ Looks right'), el('button', { onclick: () => judgeFit(borrowed, 'bad') }, '✗ Doesn\'t fit')))));
         }
       }

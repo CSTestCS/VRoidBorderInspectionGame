@@ -100,7 +100,7 @@ const TOPICS = [
 
 const REACT = {
   great: {
-    shy: ["...! Th-that's... thank you. Really.", "Oh... I wasn't expecting that. I'm glad.", "*smiles down at their hands*"],
+    shy: ["...! Th-that's... thank you. Really.", "Oh... I wasn't expecting that. I'm glad.", "*smiles down at {their} hands*"],
     bold: ["Ha! I like you more every time.", "Now that's the right answer!", "You always know what to say, huh?"],
     gruff: ["...Yeah. That's good.", "Hm. You get it.", "Didn't think you'd say that. Good."],
   },
@@ -148,7 +148,7 @@ export const CONFESS = {
   gruff: "I'm not good at this. So I'll just say it. I care about you. More than I meant to. ...Your turn.",
 };
 export const CONFESS_YES = {
-  shy: ["R-really? You mean it? ...I'm so happy I could cry.", "*hides their face, smiling*"],
+  shy: ["R-really? You mean it? ...I'm so happy I could cry.", "*hides {their} face, smiling*"],
   bold: ["Yes! I knew it! ...Okay, I hoped it. Same thing.", "Then it's settled. You're mine, officer."],
   gruff: ["...Good. That's good.", "Hm. Then don't you dare get hurt at that gate."],
 };

@@ -1,4 +1,5 @@
 // Application entry: loading, menus, settings, and switching between modes.
+import { DIALOGS, dk, setDk, setDialogKeys, getDialogKeys } from './dialogKeys.js';
 import { Engine } from './engine.js';
 import { UI } from './ui.js';
 import { el, $, sleep } from './util.js';
@@ -43,6 +44,7 @@ class App {
     this.loading('Starting…', 0.02);
     this.settings = { ...this.settings, ...((await storeGet('settings')) || {}) };
     setKeys(this.settings.keys);
+    setDialogKeys(this.settings.dialogKeys);
     setPad(this.settings.pad);
     this.gamepad = new GamepadInput(this);
     this.gamepad.lookSpeed = this.settings.padLook ?? 2.6;
@@ -263,7 +265,30 @@ class App {
         list.append(el('div', { class: 'ws-field', style: { gridTemplateColumns: '220px 120px 120px' } }, el('label', { class: clash ? 'warn' : '' }, label + (clash ? ' (conflict)' : '')), kb, pb));
       }
     };
+    // the options of each inspection / assignment dialog: one key each, any key allowed
+    const dlg = el('div');
+    let dWaiting = null;
+    const drawDialogs = () => {
+      dlg.innerHTML = '';
+      dlg.append(el('h4', { style: { margin: '14px 0 4px' } }, 'Dialog options'),
+        el('p', { class: 'muted', style: { fontSize: '12px' } }, 'Each dialog box has its own keys. Any key can be used, even one bound above: these menus take over the keyboard while they are open.'));
+      for (const d of DIALOGS) {
+        const box = el('details', { style: { margin: '4px 0' } }, el('summary', {}, d.name));
+        for (const [o, label] of d.opts) {
+          const w = dWaiting && dWaiting[0] === d.id && dWaiting[1] === o;
+          box.append(el('div', { class: 'ws-field', style: { gridTemplateColumns: '220px 120px' } }, el('label', {}, label),
+            el('button', { style: { minWidth: '110px' }, onclick: (e) => { e.stopPropagation(); dWaiting = [d.id, o]; waiting = null; drawDialogs(); } }, w ? 'Press a key…' : keyName(dk(d.id, o)))));
+        }
+        if (dWaiting && dWaiting[0] === d.id) box.open = true;
+        dlg.append(box);
+      }
+    };
     const onKey = (e) => {
+      if (dWaiting) {
+        e.preventDefault(); e.stopPropagation();
+        if (e.code !== 'Escape') { setDk(dWaiting[0], dWaiting[1], e.code); s.dialogKeys = getDialogKeys(); storeSet('settings', s); }
+        dWaiting = null; drawDialogs(); return;
+      }
       if (!waiting) return;
       e.preventDefault(); e.stopPropagation();
       if (e.code !== 'Escape') { KB[waiting] = e.code; s.keys = { ...KB }; storeSet('settings', s); }
@@ -271,11 +296,13 @@ class App {
     };
     window.addEventListener('keydown', onKey, true);
     draw();
+    drawDialogs();
     const m = this.ui.modal(el('div', { style: { width: '460px' } },
       el('p', { class: 'muted' }, 'Click an action, then press the new key or gamepad button (Esc cancels a key). Arrow keys always move; right mouse always zooms. On a gamepad the left stick moves and the right stick looks; in menus the D-pad or left stick moves between buttons, A selects and B goes back.'),
       list,
+      dlg,
       el('div', { class: 'row' },
-        el('button', { onclick: () => { setKeys({}); s.keys = {}; setPad({}); s.pad = {}; storeSet('settings', s); draw(); } }, 'Reset to defaults'),
+        el('button', { onclick: () => { setKeys({}); s.keys = {}; setPad({}); s.pad = {}; setDialogKeys({}); s.dialogKeys = {}; storeSet('settings', s); draw(); drawDialogs(); } }, 'Reset to defaults'),
         el('button', { class: 'primary', onclick: () => m.close() }, 'Done'))),
       { title: 'Controls', onClose: () => { window.removeEventListener('keydown', onKey, true); this.gamepad.capture = null; } });
   }

@@ -116,3 +116,24 @@ export function el(tag, attrs = {}, ...children) {
 }
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// pronouns for a person of known sex: fills {they} {them} {their} {theirs} {themself} (capitalised
+// tokens give capitalised words), e.g. sexed('Take {them} home', 'female') -> 'Take her home'
+const PRONOUNS = { male: { they: 'he', them: 'him', their: 'his', theirs: 'his', themself: 'himself' }, female: { they: 'she', them: 'her', their: 'her', theirs: 'hers', themself: 'herself' } };
+export function sexed(text, sex) {
+  if (typeof text !== 'string') return text;
+  const p = PRONOUNS[sex === 'male' ? 'male' : 'female'];
+  return text.replace(/\{(they|them|their|theirs|themself)\}/gi, (m, k) => { const v = p[k.toLowerCase()]; return k[0] === k[0].toUpperCase() ? v[0].toUpperCase() + v.slice(1) : v; });
+}
+// a line about one garment rather than a pair (a bra, not panties): "they're" -> "it's" etc.
+export function singularGarment(text) {
+  const rules = [
+    [/\bthese ones\b/g, 'this one'], [/\bThese ones\b/g, 'This one'],
+    [/\bthese were\b/g, 'this was'], [/\bThese were\b/g, 'This was'], [/\bthey were\b/g, 'it was'], [/\bThey were\b/g, 'It was'],
+    [/\bthey're\b/g, "it's"], [/\bThey're\b/g, "It's"], [/\bthey've\b/g, "it's"], [/\bthey work\b/g, 'it works'],
+    [/\bthem\b/g, 'it'], [/\bthese\b/g, 'this'], [/\bThese\b/g, 'This'], [/\bthose\b/g, 'that'], [/\bThose\b/g, 'That'],
+    [/\bthey\b/g, 'it'], [/\bThey\b/g, 'It'], [/\bnormal underwear\b/g, 'a normal bra'], [/\bunderwear\b/g, 'bra'],
+  ];
+  for (const [a, b] of rules) text = text.replace(a, b);
+  return text;
+}

@@ -6,7 +6,8 @@ import { Player } from './player.js';
 import { audio } from './audio.js';
 import { makeVoiceProfile } from './voice.js';
 import { keys as KB, K, keyName } from './keys.js';
-import { RNG, el, clamp, damp, sleep } from './util.js';
+import { RNG, el, clamp, damp, sleep, sexed, singularGarment } from './util.js';
+import { dkb, bindDialog } from './dialogKeys.js';
 import { generateVisitor, buildVisitorCharacter, correctOutcome, measureDirt, paintClothing, cureCharacter, PROBLEM_LABEL, INFECTION_PROBLEMS, CURRENT_YEAR } from './visitor.js';
 import { renderPortrait, renderPortraitFrom, compileGradually } from './portrait.js';
 import { drawCardFront, drawCardBack, drawCardUV, makeCardMesh, fmtDate } from './idcard.js';
@@ -312,6 +313,7 @@ export class Game {
   say(ch, text, who, template = null, opts = {}) {
     if (!text) return 0;
     const female = ch?.spec ? ch.spec.sex !== 'male' : true;
+    text = sexed(text, female ? 'female' : 'male'); // "*hides {their} face*" in the speaker's own pronouns
     if (ch && !ch.voice && ch.spec) {
       const P = personalityOf(ch.spec), v = makeVoiceProfile(ch.spec.seed, ch.spec.sex, ch.spec.age);
       ch.voice = { ...v, rate: v.rate * (P.rate || 1), pitch: v.pitch * (P.pitch || 1), ...(ch.spec.premade?.voice || {}) };
@@ -490,7 +492,7 @@ export class Game {
     run.soilAnim = { t: 0, to: coward ? 0.9 + Math.random() * 0.1 : 0.7 + Math.random() * 0.3, cloth: bottomsOn };
     // the sound of it: through clothes it's muffled, bare it splashes on the floor; fainter from afar
     const near = this.player.pos.distanceTo(ch.root.position);
-    if (near < 9) audio.trickle({ dur: 4.5 + Math.random() * 2, gain: 0.22 * Math.min(1, 1.6 / Math.max(0.8, near)) * (bottomsOn ? 0.75 : 1), muffled: bottomsOn });
+    if (near < 9) audio.trickle({ dur: 4.5 + Math.random() * 2, gain: 0.05 * Math.min(1, 1.4 / Math.max(0.8, near)) * (bottomsOn ? 0.7 : 1), muffled: bottomsOn });
     ch.soilFlow = coward ? 1.5 : 1;
     // utterly mortifying: frozen, then hiding their face, red to the ears
     ch.face.flash('surprised', 1, 1.2);
@@ -533,7 +535,7 @@ export class Game {
     run.uwLook = 0;
     seen[part] = true;
     const line = this.underwearSeen(run, part);
-    if (line) this.say(run.ch, line);
+    if (line) this.say(run.ch, part === 'bra' ? singularGarment(line) : line);
   }
 
   // underwear just came into view: their reaction depends on how it makes them feel and who they are
@@ -853,7 +855,7 @@ export class Game {
     ];
     const list = el('div', { class: 'col qlist' });
     for (const [id, q, a, tpl] of Q) {
-      list.append(el('button', {
+      list.append(dkb('intercom', id, el('button', {
         onclick: async () => {
           audio.click();
           add('You', q, 'you');
@@ -873,13 +875,14 @@ export class Game {
           else if (id === 'purpose') run.ch.animator.play(Math.random() < 0.5 ? 'shrug' : 'explain');
           else if (Math.random() < 0.5) run.ch.animator.play('nod');
         },
-      }, q));
+      }, q)));
     }
     const m = this.ui.modal(el('div', {}, el('p', { class: 'muted' }, 'Ask the visitor questions. Watch how they answer.'), list, log,
-      el('div', { class: 'row' }, el('button', { class: 'primary', onclick: () => m.close() }, 'Hang up (Esc)'))), { side: true, title: 'Intercom', onClose: () => this.ui.heldCard(null) });
+      el('div', { class: 'row' }, dkb('intercom', 'hangup', el('button', { class: 'primary', onclick: () => m.close() }, 'Hang up (Esc)')))), { side: true, title: 'Intercom', onClose: () => this.ui.heldCard(null) });
     // hold the ID card up beside the window for comparison
     if (run.cardFront) this.ui.heldCard(run.cardFront);
     m.keys = (e) => { if (e.code === 'KeyE' || e.code === 'KeyQ') m.close(); };
+    bindDialog(m);
   }
 
   stamp(kind) {
@@ -1304,7 +1307,8 @@ export class Game {
       this.world.incGlow.material.emissiveIntensity = 4;
       this.world.incLight.intensity = 6;
       setTimeout(() => { this.world.incGlow.material.emissiveIntensity = 0.6; this.world.incLight.intensity = 0.6; }, 1600);
-      const contaminated = CONTAMINATED.includes(run.spec.clothing[c.itemId]);
+      // bloodied clothes are discarded by procedure: people mind that less
+      const contaminated = CONTAMINATED.includes(run.spec.clothing[c.itemId]) || !!run.spec.bloody?.[c.itemId];
       // sometimes they lunge for it, too late
       if (!this.moments.rushCheck(run, 'burn', { contaminated, name: c.name })) { this.react('burn', 'sad', 0.8); run.ch.animator.play('shake'); }
       this.favor(run, contaminated ? -3 : -15);
@@ -1476,12 +1480,12 @@ export class Game {
       el('p', {}, el('b', {}, `${s.card.first} ${s.card.last}`), el('span', { class: 'muted' }, ` · ID stamp: ${run.idStamp}`)),
       el('p', { class: 'muted' }, 'Choose where this visitor goes. Infected or irradiated visitors must be cured before anything else. False identities must be questioned. Only those found dangerous are sent away.'),
       el('div', { class: 'col' },
-        el('button', { class: 'good', onclick: () => choose('admit') }, 'Admit into the Haven'),
-        el('button', { onclick: () => choose('tank'), disabled: !tankFree }, 'Send for treatment (Medical Ward)' + (tankFree ? '' : ' — every bed is occupied')),
-        el('button', { onclick: () => choose('interro') }, 'Hold for interrogation'),
-        el('button', { class: 'danger', onclick: () => choose('deny') }, 'Deny entry — send back to the wasteland'),
-        el('button', { onclick: () => m.close() }, 'Cancel')));
-    const m = this.ui.modal(content, { title: 'Disposition Terminal' });
+        dkb('terminal', 'admit', el('button', { class: 'good', onclick: () => choose('admit') }, 'Admit into the Haven')),
+        dkb('terminal', 'tank', el('button', { onclick: () => choose('tank'), disabled: !tankFree }, 'Send for treatment (Medical Ward)' + (tankFree ? '' : ' — every bed is occupied'))),
+        dkb('terminal', 'interro', el('button', { onclick: () => choose('interro') }, 'Hold for interrogation')),
+        dkb('terminal', 'deny', el('button', { class: 'danger', onclick: () => choose('deny') }, 'Deny entry — send back to the wasteland')),
+        dkb('terminal', 'cancel', el('button', { onclick: () => m.close() }, 'Cancel'))));
+    const m = bindDialog(this.ui.modal(content, { title: 'Disposition Terminal' }));
   }
 
   // Talk to the visitor directly: commands, clothes and the disposition choices.
@@ -1493,12 +1497,12 @@ export class Game {
     const content = el('div', {},
       el('p', {}, el('b', {}, name), el('span', { class: 'muted' }, ` · ${this.attitudeLabel(run.favor ?? 0, run.admire)}`)),
       el('div', { class: 'col' },
-        run.phase !== 'released' ? el('button', { onclick: () => { m.close(); this.visitorCommand('arms'); } }, (run.armsUp ? 'Lower your arms' : 'Raise your arms') + ` (${keyName(KB.arms)})`) : null,
-        run.phase !== 'released' ? el('button', { onclick: () => { m.close(); this.visitorCommand('turn'); } }, `Turn around (${keyName(KB.turn)})`) : null,
-        run.phase === 'inspect' && !run.clothesReturned ? el('button', { onclick: () => { m.close(); this.returnClothes(); } }, 'Give back washed clothes') : null,
-        ready ? el('button', { class: 'primary', onclick: () => { m.close(); this.openTerminal(); } }, 'Decide where they go…') : el('p', { class: 'muted' }, 'Finish decontamination (clothes sorted, hosed, hose put back) before deciding.'),
-        el('button', { onclick: () => m.close() }, 'Back')));
-    const m = this.ui.modal(content, { title: name });
+        run.phase !== 'released' ? dkb('visitor', 'arms', el('button', { onclick: () => { m.close(); this.visitorCommand('arms'); } }, run.armsUp ? 'Lower your arms' : 'Raise your arms')) : null,
+        run.phase !== 'released' ? dkb('visitor', 'turn', el('button', { onclick: () => { m.close(); this.visitorCommand('turn'); } }, 'Turn around')) : null,
+        run.phase === 'inspect' && !run.clothesReturned ? dkb('visitor', 'clothes', el('button', { onclick: () => { m.close(); this.returnClothes(); } }, 'Give back washed clothes')) : null,
+        ready ? dkb('visitor', 'decide', el('button', { class: 'primary', onclick: () => { m.close(); this.openTerminal(); } }, sexed('Decide where {they} goes…', run.spec.sex))) : el('p', { class: 'muted' }, 'Finish decontamination (clothes sorted, hosed, hose put back) before deciding.'),
+        dkb('visitor', 'back', el('button', { onclick: () => m.close() }, 'Back'))));
+    const m = bindDialog(this.ui.modal(content, { title: name }));
   }
 
   async dispose(choice) {
@@ -1543,7 +1547,7 @@ export class Game {
       this.tanks[i] = patient;
       this.finishRun(run, 'tank', true);
       const bed = this.world.beds[i];
-      this.ui.toast(`${this.speakerName(ch)} is heading to ${this.bedName(i)} in the Medical Ward. Treat them there every day.`, 'warn', 6);
+      this.ui.toast(`${this.speakerName(ch)} is heading to ${this.bedName(i)} in the Medical Ward. Treat ${sexed('{them}', run.spec.sex)} there every day.`, 'warn', 6);
       run.phase = 'toTank';
       await this.walkPath(ch, [...PATHS.deconToLab, bed.aisle], WALK);
       this.walkers.add(ch);
@@ -1716,6 +1720,8 @@ export class Game {
     else this.dayLog.push({ spec, name, results, delta });
     const majors = results.filter((r) => r.sev === 'major').length;
     if (majors) audio.error();
+    // a flawless examination: every check done by the book
+    else if (results.length && results.every((r) => r.sev === 'ok') && !this.app.tutorial) { audio.perfect(); this.ui.toast('Perfect examination!', 'ok', 3); }
     this.updateHUD();
     this.autosave();
   }
@@ -1763,7 +1769,9 @@ export class Game {
         const kind = s.clothing[it.id] || 'none';
         const fate = run.fate[it.id];
         const contaminated = CONTAMINATED.includes(kind);
+        const bloody = !!s.bloody?.[it.id];
         if (contaminated && fate === 'burn') add('ok', `Burned contaminated ${it.name.toLowerCase()}.`);
+        else if (bloody && fate === 'burn') add('ok', `Discarded bloodied ${it.name.toLowerCase()}, as procedure says.`);
         else if (contaminated) add('major', `Contaminated ${it.name.toLowerCase()} was washed and returned.`);
         else if (fate === 'burn') add('minor', `Burned clean ${it.name.toLowerCase()}${kind === 'mud' ? ' (it was only muddy)' : ''}.`);
       }
@@ -1804,8 +1812,8 @@ export class Game {
     const log = el('div', { class: 'dialog-log', style: { maxHeight: '320px' } });
     const verdict = el('div');
     const content = el('div', {}, el('p', { class: 'muted' }, `Subject: ${s.card.first} ${s.card.last} (ID stamp: ${run.idStamp})`), log, verdict,
-      el('div', { class: 'row' }, el('button', { onclick: () => m.close() }, 'Close (Esc) — decide later')));
-    const m = this.ui.modal(content, { title: 'Interrogation Record', side: true });
+      el('div', { class: 'row' }, dkb('interrogation', 'close', el('button', { onclick: () => m.close() }, 'Close (Esc) — decide later'))));
+    const m = bindDialog(this.ui.modal(content, { title: 'Interrogation Record', side: true }));
     const add = (who, text, cls) => { log.append(el('div', { class: cls }, el('b', {}, who + ': '), text)); log.scrollTop = 1e6; };
     if (I.stage === 'arriving') { add('Record', 'The subject is still being escorted to the cell.'); return; }
     if (I.stage === 'waiting') {
@@ -1832,13 +1840,13 @@ export class Game {
       add('Record', 'Questioning complete.');
     }
     const dangerous = s.interrogation?.dangerous;
-    const motive = interrogationScript(s).verdict || 'Subject\'s identity checks out. The card is genuine and the subject has no reason to lie.';
+    const motive = sexed(interrogationScript(s).verdict || 'Subject\'s identity checks out. The card is genuine and the subject has no reason to lie.', s.sex);
     verdict.append(
       el('h3', { class: dangerous ? 'bad' : 'ok' }, dangerous ? 'ASSESSMENT: DANGEROUS' : 'ASSESSMENT: NOT A THREAT'),
       el('p', {}, motive),
       el('div', { class: 'row' },
-        el('button', { class: 'good', onclick: () => { m.close(); this.resolveInterrogation('admit'); } }, 'Admit into the Haven'),
-        el('button', { class: 'danger', onclick: () => { m.close(); this.resolveInterrogation('deny'); } }, 'Deny entry')));
+        dkb('interrogation', 'admit', el('button', { class: 'good', onclick: () => { m.close(); this.resolveInterrogation('admit'); } }, 'Admit into the Haven')),
+        dkb('interrogation', 'deny', el('button', { class: 'danger', onclick: () => { m.close(); this.resolveInterrogation('deny'); } }, 'Deny entry'))));
   }
 
   async resolveInterrogation(choice) {
@@ -1867,7 +1875,7 @@ export class Game {
     // held without their clothes: they get them back on the way out of the cell
     if (!run.clothesReturned) {
       this.dressVisitor(run);
-      this.ui.toast(`${this.speakerName(ch)} is handed their washed clothes on the way out.`);
+      this.ui.toast(`${this.speakerName(ch)} is handed ${sexed('{their}', run.spec.sex)} washed clothes on the way out.`);
       this.rebake(300);
     }
     await this.walkPath(ch, PATHS.interroToDecon, WALK);
@@ -1901,11 +1909,11 @@ export class Game {
       status,
       el('p', { class: 'muted' }, cot ? 'Cots are slow: a full cure takes several days.' : this.lv.cure >= 11 ? 'Accelerated tank: full-speed treatment.' : 'Cure tank: faster than a cot.'),
       el('div', { class: 'row' },
-        el('button', { class: 'primary', disabled: t.checkedToday, onclick: (e) => { t.checkedToday = true; audio.bubble(); audio.good(); update(); e.target.disabled = true; this.emit('tankChecked', i); this.autosave(); } }, cot ? 'Check vitals & inject cure serum' : 'Check vitals & administer cure cycle'),
-        el('button', { onclick: () => { m.close(); this.releasePatient(i); } }, 'Release patient'),
-        el('button', { onclick: () => m.close() }, 'Close')),
+        dkb('monitor', 'treat', el('button', { class: 'primary', disabled: t.checkedToday, onclick: (e) => { t.checkedToday = true; audio.bubble(); audio.good(); update(); e.currentTarget.disabled = true; this.emit('tankChecked', i); this.autosave(); } }, cot ? 'Check vitals & inject cure serum' : 'Check vitals & administer cure cycle')),
+        dkb('monitor', 'release', el('button', { onclick: () => { m.close(); this.releasePatient(i); } }, 'Release patient')),
+        dkb('monitor', 'close', el('button', { onclick: () => m.close() }, 'Close'))),
       el('p', { class: 'muted' }, 'Patients must be treated every day. Release them only when both readings are at 0%.'));
-    const m = this.ui.modal(content, { title: `${nm} — Patient Monitor` });
+    const m = bindDialog(this.ui.modal(content, { title: `${nm} — Patient Monitor` }));
     this.emit('tankOpened', i);
   }
 
@@ -1963,13 +1971,13 @@ export class Game {
       run.proxies = new Proxies(ch);
       await run.proxies.bakeAsync();
       run.phase = 'released';
-      this.setObjective(`${ch.knownName} is waiting in Decontamination. Talk to them (${K('interact')}) or use the disposition terminal to decide where they go.`);
+      this.setObjective(`${ch.knownName} is waiting in Decontamination. Talk to ${sexed('{them}', t.spec.sex)} (${K('interact')}) or use the disposition terminal to decide where ${sexed('{they}', t.spec.sex)} goes.`);
     };
     const content = el('div', {},
       el('p', {}, early ? el('span', { class: 'warn' }, 'Warning: readings are not at 0%. Releasing now is against procedure.') : 'Patient is cured.'),
       el('p', { class: 'muted' }, 'The patient will walk to the decontamination room, get dressed in their washed clothes, and wait for your decision.'),
-      el('div', { class: 'row' }, el('button', { class: 'primary', onclick: go }, 'Release'), el('button', { onclick: () => m.close() }, 'Cancel')));
-    const m = this.ui.modal(content, { title: 'Release Patient' });
+      el('div', { class: 'row' }, dkb('releaseConfirm', 'release', el('button', { class: 'primary', onclick: go }, 'Release')), dkb('releaseConfirm', 'cancel', el('button', { onclick: () => m.close() }, 'Cancel'))));
+    const m = bindDialog(this.ui.modal(content, { title: 'Release Patient' }));
   }
 
   openReleaseTerminal() {
@@ -1980,11 +1988,11 @@ export class Game {
       el('p', {}, el('b', {}, `${s.card.first} ${s.card.last}`), el('span', { class: 'muted' }, ` · released from the cure tanks · ID stamp: ${run.idStamp}`)),
       el('p', { class: 'muted' }, 'Cured patients are admitted, unless their identity was flagged — those are held for interrogation.'),
       el('div', { class: 'col' },
-        el('button', { class: 'good', onclick: () => choose('admit') }, 'Admit into the Haven'),
-        el('button', { onclick: () => choose('interro'), disabled: !!this.interro }, 'Hold for interrogation' + (this.interro ? ' (room busy)' : '')),
-        el('button', { class: 'danger', onclick: () => choose('deny') }, 'Deny entry'),
-        el('button', { onclick: () => m.close() }, 'Cancel')));
-    const m = this.ui.modal(content, { title: 'Disposition Terminal' });
+        dkb('release', 'admit', el('button', { class: 'good', onclick: () => choose('admit') }, 'Admit into the Haven')),
+        dkb('release', 'interro', el('button', { onclick: () => choose('interro'), disabled: !!this.interro }, 'Hold for interrogation' + (this.interro ? ' (room busy)' : ''))),
+        dkb('release', 'deny', el('button', { class: 'danger', onclick: () => choose('deny') }, 'Deny entry')),
+        dkb('release', 'cancel', el('button', { onclick: () => m.close() }, 'Cancel'))));
+    const m = bindDialog(this.ui.modal(content, { title: 'Disposition Terminal' }));
   }
 
   async disposeReleased(choice) {
@@ -2319,7 +2327,7 @@ export class Game {
     const c = e.code;
     if (c === KB.interact) this.interact();
     else if (c === KB.manual) { e.preventDefault(); this.openRulebook(); }
-    else if (c === KB.idcard && this.run?.cardFront && this.run.phase !== 'booth') this.openCard();
+    else if (c === KB.idcard && this.run?.cardFront) this.openCard();
     else if (c === KB.turn) this.visitorCommand('turn');
     else if (c === KB.arms) this.visitorCommand('arms');
     else if ([KB.tool1, KB.tool2, KB.tool3, KB.tool4, KB.tool5, KB.tool6].includes(c)) {

@@ -51,6 +51,7 @@ export function patchMaterial(material, kind, uniforms) {
     const fab = material.userData.fab || {};
     u.hvFabGloss = u.hvFabGloss || { value: fab.gloss || 0 }; u.hvFabFres = u.hvFabFres || { value: fab.fres || 0 }; u.hvFabGlow = u.hvFabGlow || { value: fab.glow || 0 };
     u.hvFabMilk = u.hvFabMilk || { value: fab.milk || 0 }; u.hvFabFire = u.hvFabFire || { value: fab.fire || 0 };
+    u.hvCut = u.hvCut || { value: blankTex };
   }
   material.customProgramCacheKey = () => 'hv2-' + kind + (u.hvUw ? '-uw' : '') + (u.hvSkinLayer ? '-sl' : '');
   material.onBeforeCompile = (shader) => {
@@ -90,7 +91,7 @@ float hvConeIn(vec3 p, vec3 dir, float cosA){ vec3 v = vHvWorld - p; return smoo
       decl += `
 uniform sampler2D hvFx; uniform sampler2D hvCond; uniform sampler2D hvGlow;
 uniform float hvFxOn; uniform float hvCondOn; uniform vec3 hvMakeup; uniform float hvWetAll;
-uniform sampler2D hvDamp; uniform float hvSweat; uniform float hvSoil; uniform float hvBlush; uniform float hvBlushGain;
+uniform sampler2D hvDamp; uniform float hvSweat; uniform float hvSoil; uniform float hvBlush; uniform float hvBlushGain; uniform float hvTear; uniform float hvTearWet;
 ${u.hvUw ? 'uniform sampler2D hvUw; uniform float hvUwOn;' : ''}
 ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
 `;
@@ -115,6 +116,8 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
   float hvSw = smoothstep(1.0 - hvSweat, 1.07 - hvSweat, hvD.r) * step(0.002, hvSweat);
   float hvSo = smoothstep(1.0 - hvSoil, 1.07 - hvSoil, hvD.g) * step(0.002, hvSoil);
   hvWet = max(hvWet, hvSw * 0.8);
+  // tear streaks: revealed from the eye downward as the tear runs, wet until they dry
+  hvWet = max(hvWet, smoothstep(1.0 - hvTear, 1.05 - hvTear, hvD.a) * step(0.002, hvTear) * hvTearWet);
   // embarrassment: the cheeks flush
   // exponential tint so the intensity setting has no ceiling: high gains also push the faint edges of the patch red
   diffuseColor.rgb *= pow(vec3(1.02, 0.66, 0.64), vec3(min(hvD.b * hvBlush * hvBlushGain * 0.75, 60.0)));
@@ -172,9 +175,16 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
     float hvFr = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
     gl_FragColor.a = min(1.0, gl_FragColor.a + hvFabFres * hvFr + hvFabGloss * hvSpecL);
   }`;
-      decl += 'uniform sampler2D hvOverlay; uniform sampler2D hvGlow; uniform float hvOverlayOn; uniform float hvHighlight; uniform float hvClothWet; uniform float hvWetDark; uniform float hvWetSheer; uniform sampler2D hvDamp; uniform float hvSweat; uniform float hvSoil;';
+      decl += 'uniform sampler2D hvOverlay; uniform sampler2D hvGlow; uniform float hvOverlayOn; uniform float hvHighlight; uniform float hvClothWet; uniform float hvWetDark; uniform float hvWetSheer; uniform sampler2D hvDamp; uniform float hvSweat; uniform float hvSoil; uniform sampler2D hvCut;';
       colorCode = `
   ${xrayCut}
+  // tears and holes: the mask's core is cut away; its soft rim frays into loose threads
+  float hvCt = texture2D(hvCut, vMapUv).r;
+  if (hvCt > 0.003) {
+    float hvTh = hvNoise(vMapUv * vec2(1400.0, 330.0)) * 0.55 + hvNoise(vMapUv * vec2(330.0, 1400.0)) * 0.45;
+    if (hvCt > 0.36 + 0.42 * hvTh) discard;
+    diffuseColor.rgb *= 1.0 - smoothstep(0.04, 0.5, hvCt) * 0.32;
+  }
   #ifdef USE_NORMALMAP
   diffuseColor.rgb *= 0.86 + 0.28 * texture2D(normalMap, vNormalMapUv).a;
   #endif

@@ -120,6 +120,15 @@ export function emitDrips(ch, drips, dt) {
     }
     ch.fxWet = Math.max(0, ch.fxWet - dt / 90);
   }
+  // tears gather at the jaw and fall while they're crying (and a little after)
+  const T = ch.tears;
+  if (T && ch._tearEnds?.length && ch.surfFace?.mesh && T.run > 0.55 && (ch.crying > 0 || T.wet > 0.85)) {
+    if (go((ch.crying || 0.25) * 1.6)) {
+      const m = ch.surfFace.mesh, v = ch._tearEnds[(Math.random() * ch._tearEnds.length) | 0];
+      m.updateMatrixWorld();
+      out(m.getVertexPosition(v, new THREE.Vector3()).applyMatrix4(m.matrixWorld).add(new THREE.Vector3(0, -0.004, 0)), false, 0.75);
+    }
+  }
   // wet hair drips from its ends
   if (ch.hairWet > 0.3 && ch.hairMeshes?.length && go(ch.hairWet * 5)) out(samplePoint(ch.hairMeshes[(Math.random() * ch.hairMeshes.length) | 0], null, 6, true), false, 0.9);
   // soaked garments drip from their hems

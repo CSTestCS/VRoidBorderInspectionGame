@@ -1,7 +1,7 @@
 // Underwear on show in the Haven: residents who lost or burned clothes at the checkpoint (and
 // everyone in the bathhouse) walk around with their underwear plainly visible. They know it, the
 // people around them know it, and so does the officer.
-import { clamp } from '../util.js';
+import { clamp, sexed } from '../util.js';
 import { toneOf } from './talk.js';
 import { PERSONALITIES } from '../personality.js';
 
@@ -62,15 +62,15 @@ const POLITE = {
 };
 // what other residents say about someone going about in their underwear
 const ABOUT = {
-  shy: ["Poor {name}... still in their underwear. I don't know where to look.", "I feel bad for {name}. Everyone stares when they walk past."],
-  bold: ["Did you see {name}? Walking around in their smalls! Someone should buy them some clothes.", "{name}'s still in their underwear. Brave, honestly. I'd die."],
+  shy: ["Poor {name}... still in {their} underwear. I don't know where to look.", "I feel bad for {name}. Everyone stares when {they} walks past."],
+  bold: ["Did you see {name}? Walking around in {their} smalls! Someone should buy {them} some clothes.", "{name}'s still in {their} underwear. Brave, honestly. I'd die."],
   gruff: ["{name} needs clothes. People talk.", "Somebody get {name} some trousers before the guards do."],
 };
 // what the officer is thinking
 const NOTE = {
-  bottom: ["{name} is out here in just their underwear. You keep your eyes on their face.", "{name} has nothing on below the waist but underwear. You try not to make it obvious that you noticed."],
+  bottom: ["{name} is out here in just {their} underwear. You keep your eyes on {their} face.", "{name} has nothing on below the waist but underwear. You try not to make it obvious that you noticed."],
   bra: ["{name} has nothing on up top but a bra. You keep your eyes up.", "{name} is down to a bra. You try not to stare."],
-  both: ["{name} is in nothing but underwear. You make a point of looking them in the eye.", "{name} is standing there in just underwear. You can tell they know exactly how it looks."],
+  both: ["{name} is in nothing but underwear. You make a point of looking {them} in the eye.", "{name} is standing there in just underwear. You can tell {they} knows exactly how it looks."],
   bath: ["Everyone in the bathhouse is down to their underwear. You're the only one still dressed, and they notice.", "It's a bathhouse: underwear and steam. You keep your eyes up."],
 };
 
@@ -85,8 +85,8 @@ export function noticedLine(r, ex, shame) {
 }
 export function caughtLine(r, ex) { return flirty(r, ex) || r.romance === 'together' ? pick(CAUGHT_FLIRT) : pick(CAUGHT[toneOf(r)]); }
 export function politeLine(r, shame) { return pick(POLITE[shame > 0.5 ? 'hi' : 'lo'][toneOf(r)]); }
-export function aboutLine(r, name) { return pick(ABOUT[toneOf(r)]).replace(/\{name\}/g, name); }
-export function officerNote(name, ex) {
+export function aboutLine(r, name, sex) { return sexed(pick(ABOUT[toneOf(r)]).replace(/\{name\}/g, name), sex); }
+export function officerNote(name, ex, sex) {
   if (ex.bath) return pick(NOTE.bath);
-  return pick(NOTE[ex.parts.length === 2 ? 'both' : ex.parts[0]]).replace(/\{name\}/g, name);
+  return sexed(pick(NOTE[ex.parts.length === 2 ? 'both' : ex.parts[0]]).replace(/\{name\}/g, name), sex);
 }

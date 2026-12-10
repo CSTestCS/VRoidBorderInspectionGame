@@ -11,6 +11,7 @@ import { Character, TEX_POOL } from './vrm/character.js';
 import { removableItems } from './vrm/modelConfig.js';
 import { applyGrafts } from './vrm/grafts.js';
 import * as FX from './vrm/fx.js';
+import { paintMeshDamage } from './clothDamage.js';
 import { PERSONALITIES, PERSONALITY_WEIGHTS } from './personality.js';
 import { pickMotive } from './interrogation.js';
 
@@ -323,16 +324,39 @@ export function generateVisitor(seed, models, opts = {}) {
     soil: soilProne && fear0 >= 0.7 && br.chance(coward ? 0.4 : 0.3) ? +br.float(coward ? 0.75 : 0.55, coward ? 1 : 0.9).toFixed(2) : 0,
   };
   const feel = underwearFeel(underwear, sex, personality, seed);
+  const { damage, bloody } = rollClothDamage(seed, items, body);
 
   return {
     id: 'v' + seed.toString(36), seed, modelId: M.entry.id, sex, age: cfg.age, scale, heightCm, look, underwear, moisture, uwFeel: feel,
-    identity, card, answers, details, problems: [...problems], pockets, clothing, body,
+    identity, card, answers, details, problems: [...problems], pockets, clothing, body, damage, bloody,
     interrogation: idLie.length ? { dangerous, motive, kind: motiveKind } : null,
     // everyone has a personality; premade characters keep the one they were given
     personality,
     premade: pm ? { id: pm.id, personality: pm.personality, voice: pm.voice, hidden: pm.hidden || [], say: pm.say || null } : null,
     cureDays, nervous,
   };
+}
+
+// torn and bloodied clothes (own random stream, so the rest of a visitor stays as it was).
+// Blood is far likelier on someone who is bleeding, and on clothes that are torn.
+const TEARABLE = ['top', 'bottom', 'outer', 'onepiece', 'socks', 'gloves', 'hat', 'accessory'];
+function rollClothDamage(seed, items, body) {
+  const r = new RNG((seed ^ 0x7ea2) >>> 0);
+  const damage = {}, bloody = {};
+  const bleeding = body.blood || (body.bites.length > 0 && !body.bitesFaded) || body.decoys.some((d) => d.type === 'cut');
+  const rough = r.chance(0.2); // someone who has been through it: several things torn
+  for (const it of items) {
+    if (!TEARABLE.includes(it.category)) continue;
+    if (r.chance(rough ? 0.65 : 0.15)) {
+      const d = { tatters: r.weighted([[0, 2], [1, 4], [2, 3], [3, 1]]), holes: r.weighted([[0, 3], [1, 4], [2, 2], [3, 1]]) };
+      if (!d.tatters && !d.holes) d.holes = 1;
+      damage[it.id] = d;
+    }
+    const covers = ['top', 'bottom', 'onepiece', 'outer'].includes(it.category);
+    const p = (bleeding ? (covers ? 0.6 : 0.25) : 0.05) + (damage[it.id] ? (bleeding ? 0.2 : 0.1) : 0);
+    if (r.chance(p)) bloody[it.id] = +r.float(0.45, 1).toFixed(2);
+  }
+  return { damage, bloody };
 }
 
 export function correctOutcome(spec) {
@@ -370,6 +394,8 @@ export async function paintBody(ch, spec) {
   if (!B) return;
   const rng = new RNG((spec.seed ^ 0x5eed) >>> 0);
   const b = spec.body;
+  // where the body bleeds (blood soaks through whatever covers it)
+  ch.wounds = new Map();
   // conditions first (cond layer)
   for (const reg of b.discolor) { const v = sampleRegion(B, rng, reg); if (v) { { FX.paintDiscolor(B, v.p, v.n, rng.float(0.07, 0.12), b.discolorColor, rng.int(1, 999)); await tick(); } if (b.makeup) { FX.paintMakeup(B, v.p, v.n, 0.15); await tick(); } } }
   if (b.discolor.length && F && rng.chance(0.5)) {
@@ -377,7 +403,8 @@ export async function paintBody(ch, spec) {
     const v = F.sampleVertex(rng, null, (p, n) => n.z > 0.2 && p.y < top - 0.12);
     if (v) { { FX.paintDiscolor(F, v.p, v.n, 0.035, b.discolorColor, rng.int(1, 999)); await tick(); } if (b.makeup) { FX.paintMakeup(F, v.p, v.n, 0.05); await tick(); } }
   }
-  for (const reg of b.bites) { const v = sampleRegion(B, rng, reg); if (v) { FX.paintBite(B, v.p, v.n, rng.float(0.9, 1.25), rng, true, b.bitesFaded ? 0.18 : 1); await tick(); } }
+  b.bites.forEach((reg, i) => { const v = sampleRegion(B, rng, reg); if (v) { FX.paintBite(B, v.p, v.n, rng.float(0.9, 1.25), rng, true, b.bitesFaded ? 0.18 : 1); if (!b.bitesFaded) ch.wounds.set('bite' + i, { p: v.p, n: v.n, r: 0.035 }); } });
+  await tick();
   for (const reg of b.burns) { const v = sampleRegion(B, rng, reg); if (v) { FX.paintBurn(B, v.p, v.n, rng.float(0.04, 0.08), rng.int(1, 999)); await tick(); } }
   await paintDecoys(ch, spec, tick);
   // washable dirt
@@ -389,7 +416,7 @@ export async function paintBody(ch, spec) {
   if (F) for (let i = 0; i < 3; i++) { const v = F.sampleVertex(rng, null, (p, n) => n.z > 0.4); if (v) { FX.paintDirt(F, v.p, v.n, rng.float(0.02, 0.04), dirt * 0.7, rng.int(1, 999)); await tick(); } }
   if (b.blood) {
     const n = rng.int(1, 3);
-    for (let i = 0; i < n; i++) { const v = sampleRegion(B, rng, rng.pick(['forearm', 'hand', 'chest', 'thigh', 'abdomen'])); if (v) { FX.paintBlood(B, v.p, v.n, rng.float(0.025, 0.05), 1, rng.int(1, 999), rng); await tick(); } }
+    for (let i = 0; i < n; i++) { const v = sampleRegion(B, rng, rng.pick(['forearm', 'hand', 'chest', 'thigh', 'abdomen'])); if (v) { const r = rng.float(0.025, 0.05); FX.paintBlood(B, v.p, v.n, r, 1, rng.int(1, 999), rng); ch.wounds.set('blood' + i, { p: v.p, n: v.n, r }); await tick(); } }
     if (F && rng.chance(0.4)) { const v = F.sampleVertex(rng, null, (p, n) => n.z > 0.4); if (v) { FX.paintBlood(F, v.p, v.n, 0.015, 1, rng.int(1, 99), rng); await tick(); } }
   }
   ch.applyColors({ ...ch.look, sclera: SCLERA[b.sclera] || SCLERA.normal });
@@ -405,7 +432,7 @@ async function paintDecoys(ch, spec, tick) {
     const rng = new RNG((spec.seed ^ (0xdec0 + i * 7919)) >>> 0);
     const v = sampleRegion(B, rng, d.region);
     if (!v) continue;
-    if (d.type === 'cut') FX.paintCut(B, v.p, v.n, rng.float(0.03, 0.06), rng);
+    if (d.type === 'cut') { FX.paintCut(B, v.p, v.n, rng.float(0.03, 0.06), rng); ch.wounds?.set('cut' + i, { p: v.p, n: v.n, r: 0.025 }); }
     else if (d.type === 'bruise') FX.paintBruise(B, v.p, v.n, rng.float(0.03, 0.06), rng.int(1, 99));
     else FX.paintTattoo(B, v.p, v.n, rng.float(0.03, 0.05), rng.int(1, 99));
     if (tick) await tick();
@@ -497,6 +524,8 @@ export async function paintClothing(ch, spec, { washed = false, clean = false } 
       if (kind === 'bioUV') await stamps(rng.int(3, 6), FX.paintUVStain, 0.05, 0.1);
       if (kind === 'chem') await stamps(rng.int(2, 4), FX.paintChem, 0.05, 0.1);
       if (kind === 'lice') await stamps(rng.int(3, 5), FX.paintLice, 0.12, 0.2);
+      // tears, holes and blood (own random stream per part; laundering fades blood but can't mend a tear)
+      if (!lens) { paintMeshDamage(ch, it, mesh, pick, spec, { washed }); await tick(); }
     }
   }
   for (const s of ch.clothSurf.values()) s.flush();

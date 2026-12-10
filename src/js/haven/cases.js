@@ -2,7 +2,7 @@
 // untreated infections that worsen and spread, and cases to investigate (smuggling, a false identity,
 // someone violent). Clues come from talking to residents and from things found lying around;
 // the officer accuses whoever they think did it.
-import { RNG } from '../util.js';
+import { RNG, sexed } from '../util.js';
 import { OBJECTS } from '../objects.js';
 import { toneOf } from './talk.js';
 
@@ -25,7 +25,7 @@ function descriptors(r) {
   const origin = s.identity?.origin || s.card?.origin;
   if (origin) out.push(`came in from ${origin}`);
   out.push(`came through the gate on day ${r.day}`);
-  out.push({ shy: 'quiet, keeps to themselves', bold: 'loud, always talking', gruff: 'surly, short-tempered' }[toneOf(r)]);
+  out.push({ shy: sexed('quiet, keeps to {themself}', r.spec.sex), bold: 'loud, always talking', gruff: 'surly, short-tempered' }[toneOf(r)]);
   return out;
 }
 
@@ -74,7 +74,7 @@ export function advanceHaven(game, toDay) {
         if (r.sev >= 8) {
           r.gone = 'died'; r.goneDay = day;
           game.credits -= 25;
-          news(game, day, `${nameOf(r)} died of an illness they carried in through your gate. The Council fined you 25 cr.`, 'bad');
+          news(game, day, `${nameOf(r)} died of an illness ${sexed('{they}', r.spec.sex)} carried in through your gate. The Council fined you 25 cr.`, 'bad');
           continue;
         }
       }
@@ -167,7 +167,7 @@ export const ACCUSE = {
     violence: ["...They had it coming. You don't know what it was like out there.", "I didn't mean to hurt anyone that badly. Something in me just... goes."],
   },
 };
-export const SPARE_ASK = { smuggling: 'Keep it quiet and make them stop', impostor: 'Keep their secret', violence: 'Let it go, on their word' };
+export const SPARE_ASK = { smuggling: 'Keep it quiet and make {them} stop', impostor: 'Keep {their} secret', violence: 'Let it go, on {their} word' };
 export const BOUNTIES = BOUNTY;
 
 // people with untreated illness show it

@@ -81,32 +81,36 @@ export class Audio {
     const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     s.connect(f).connect(g).connect(this.master); s.start(t); s.stop(t + dur + 0.05);
   }
-  // a thin stream of liquid: fluttering band-limited noise that swells, holds and tapers off,
-  // with a few drips as it ends. muffled: running down through clothing rather than onto the floor.
-  trickle({ dur = 5, gain = 0.2, muffled = false } = {}) {
+  // a thin trickle of liquid: a quick patter of tiny droplet "blips" (short rising sine chirps, the
+  // sound of small bubbles) over a faint hiss, swelling then thinning to a few last drips.
+  // muffled: running down through clothing (duller, softer) rather than onto the floor.
+  trickle({ dur = 5, gain = 0.05, muffled = false } = {}) {
     if (!this.ensure()) return;
-    const c = this.ctx, t = c.currentTime;
-    const s = this.noiseSrc();
-    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = muffled ? 900 : 1900; bp.Q.value = 1.4;
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = muffled ? 1400 : 4200;
-    const g = c.createGain();
-    // the stream's flutter: an irregular gain curve, and a wandering pitch
-    const n = Math.ceil(dur * 40), curve = new Float32Array(n);
-    let w = 0.6;
-    for (let i = 0; i < n; i++) {
-      const u = i / (n - 1);
-      const env = Math.min(1, u / 0.08) * (u < 0.7 ? 1 : Math.max(0, 1 - (u - 0.7) / 0.3) ** 1.5);
-      w += (Math.random() - 0.5) * 0.35; w = Math.min(1, Math.max(0.35, w));
-      curve[i] = gain * env * w * (0.85 + Math.random() * 0.3);
+    const c = this.ctx, t0 = c.currentTime + 0.02;
+    const out = c.createGain(); out.gain.value = gain;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = muffled ? 1500 : 5200;
+    out.connect(lp).connect(this.bus.sfx || this.master);
+    // the faint wash under the droplets
+    const n = this.noiseSrc(), hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = muffled ? 1200 : 3400; hp.Q.value = 0.8;
+    const ng = c.createGain();
+    ng.gain.setValueAtTime(0, t0); ng.gain.linearRampToValueAtTime(muffled ? 0.05 : 0.08, t0 + 0.4);
+    ng.gain.setValueAtTime(muffled ? 0.05 : 0.08, t0 + dur * 0.65); ng.gain.linearRampToValueAtTime(0, t0 + dur * 0.9);
+    n.connect(hp).connect(ng).connect(out); n.start(t0); n.stop(t0 + dur);
+    // droplets: dense while it flows, sparse as it ends
+    let t = 0;
+    while (t < dur) {
+      const u = t / dur;
+      const rate = u < 0.08 ? 10 + u * 300 : u < 0.65 ? 34 : Math.max(2, 34 * (1 - (u - 0.65) / 0.35) ** 2);
+      t += (0.4 + Math.random() * 1.2) / rate;
+      if (t >= dur) break;
+      const at = t0 + t, f = (muffled ? 450 : 750) + Math.random() * (muffled ? 600 : 1500), len = 0.012 + Math.random() * 0.028;
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f, at); o.frequency.exponentialRampToValueAtTime(f * (1.3 + Math.random() * 0.6), at + len);
+      const v = 0.12 + Math.random() * 0.3;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(v, at + 0.002); g.gain.exponentialRampToValueAtTime(0.0008, at + len);
+      o.connect(g).connect(out); o.start(at); o.stop(at + len + 0.01);
     }
-    g.gain.setValueAtTime(0, t);
-    g.gain.setValueCurveAtTime(curve, t + 0.01, dur);
-    for (let k = 0; k < dur * 3; k++) bp.frequency.setTargetAtTime((muffled ? 800 : 1700) + Math.random() * (muffled ? 400 : 900), t + k / 3, 0.12);
-    s.connect(bp).connect(lp).connect(g).connect(this.bus.sfx || this.master);
-    s.start(t); s.stop(t + dur + 0.1);
-    // last drips
-    const drips = muffled ? 2 : 5;
-    for (let k = 0; k < drips; k++) setTimeout(() => this.tone({ freq: 900 + Math.random() * 700, dur: 0.05, type: 'sine', gain: gain * 0.35, to: 400 + Math.random() * 200 }), (dur * 0.85 + k * 0.35 + Math.random() * 0.25) * 1000);
   }
   tone({ freq = 440, dur = 0.15, type = 'sine', gain = 0.2, to = null } = {}) {
     if (!this.ensure()) return;
@@ -128,6 +132,12 @@ export class Audio {
   drop() { this.burst({ dur: 0.1, freq: 600, type: 'bandpass', gain: 0.3 }); }
   metalDrop() { this.tone({ freq: 1400, dur: 0.25, type: 'triangle', gain: 0.08 }); this.burst({ dur: 0.08, freq: 2000, gain: 0.2 }); }
   step() { this.burst({ dur: 0.07, freq: 220 + Math.random() * 60, type: 'lowpass', gain: 0.12 }); }
+  // a flawless examination: a bright rising chime with a shimmering bell on top
+  perfect() {
+    if (!this.ensure()) return;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => setTimeout(() => { this.tone({ freq: f, dur: 0.22, type: 'triangle', gain: 0.07 }); this.tone({ freq: f * 2, dur: 0.18, type: 'sine', gain: 0.02 }); }, i * 85));
+    setTimeout(() => { for (const [f, g] of [[2093, 0.035], [2637, 0.025], [3136, 0.02]]) this.tone({ freq: f, dur: 0.9, type: 'sine', gain: g, to: f * 1.002 }); }, 360);
+  }
   error() { this.tone({ freq: 200, dur: 0.2, type: 'square', gain: 0.06 }); }
   good() { this.tone({ freq: 520, dur: 0.1, gain: 0.08 }); setTimeout(() => this.tone({ freq: 780, dur: 0.14, gain: 0.08 }), 90); }
   bubble() { this.tone({ freq: 300 + Math.random() * 300, dur: 0.08, gain: 0.03, to: 900 }); }

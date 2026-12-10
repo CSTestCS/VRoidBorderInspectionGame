@@ -5,7 +5,7 @@ import { convertMaterial, patchMaterial, BLANK_TEXTURE, applyFabric, defaultFabr
 import { applyExpressionConfig } from './expressions.js';
 import { uvDensity } from './fabricTextures.js';
 import { Surface } from './fx.js';
-import { paintDamp } from './damp.js';
+import { paintDamp, paintTears } from './damp.js';
 import { applyBodyShape } from './shape.js';
 import { Animator, Face } from './pose.js';
 
@@ -106,7 +106,8 @@ export class Character {
     this.waterU = { hvWashLine: { value: 100 }, hvBathLevel: { value: -100 } };
     this.skinRad = { value: 0 };
     // sweat / soiling levels (0..1) and blush, shared by this character's skin and cloth materials
-    this.dampSkin = { hvSweat: { value: 0 }, hvSoil: { value: 0 }, hvBlush: { value: 0 } };
+    this.dampSkin = { hvSweat: { value: 0 }, hvSoil: { value: 0 }, hvBlush: { value: 0 }, hvTear: { value: 0 }, hvTearWet: { value: 0 } };
+    this.tears = { level: 0, run: 0, wet: 0, until: 0, t: 0 }; // crying (see cry())
     this.dampCloth = { hvSweat: { value: 0 }, hvSoil: { value: 0 } };
     this.wetAll = 0;
     this.irisMats = [];
@@ -191,6 +192,8 @@ export class Character {
     this.chestDepth = this._measureChestDepth();
     try { applyExpressionConfig(this.vrm, cfg.expressions); } catch (e) { console.warn('expression config', e); }
     this.animator = new Animator(this.vrm);
+    // sobbing and wiping the eyes come with real tears
+    this.animator.onGesture = (n) => { if (n === 'sob') this.cry(0.95, 7); else if (n === 'wipeEyes') this.cry(0.6, 4.5); };
     this.face = new Face(this.vrm);
     this.springBase = [];
     if (this.vrm.springBoneManager) {
@@ -244,7 +247,7 @@ export class Character {
       const mat = baseMat.clone();
       mat.userData = { ...baseMat.userData, uvDensity: uvDensity(src, g.tris) };
       applyFabric(mat, g.fabric);
-      patchMaterial(mat, 'cloth', { hvOverlay: { value: surf.layers.ov.tex }, hvGlow: { value: surf.layers.glow.tex }, hvOverlayOn: { value: 1 }, hvHighlight: { value: 0 }, hvClothWet: { value: 0 }, hvWetDark: { value: 0 }, hvWetSheer: { value: 0 }, ...this.waterU, hvRad: { value: 0 }, hvDamp: { value: BLANK_TEXTURE }, hvSweat: this.dampCloth.hvSweat, hvSoil: this.dampCloth.hvSoil });
+      patchMaterial(mat, 'cloth', { hvOverlay: { value: surf.layers.ov.tex }, hvGlow: { value: surf.layers.glow.tex }, hvOverlayOn: { value: 1 }, hvHighlight: { value: 0 }, hvClothWet: { value: 0 }, hvWetDark: { value: 0 }, hvWetSheer: { value: 0 }, ...this.waterU, hvRad: { value: 0 }, hvDamp: { value: BLANK_TEXTURE }, hvCut: { value: BLANK_TEXTURE }, hvSweat: this.dampCloth.hvSweat, hvSoil: this.dampCloth.hvSoil });
       // which fabrics show wet patches (sweat / soaking) at all
       mat.userData.hv.hvWetDark.value = ['cotton', 'knit', 'denim', 'silk', 'sheer', 'sheerThick'].includes(g.fabric) ? 1 : 0;
       const sm = new THREE.SkinnedMesh(geom, mat);
@@ -460,7 +463,7 @@ export class Character {
     const q = this.opts.lowRes ? 0.5 : 1;
     for (const S of [this.surfBody, this.surfFace]) {
       if (!S) continue;
-      S.addLayer('damp', Math.round((S === this.surfBody ? 256 : 128) * q));
+      S.addLayer('damp', Math.round(256 * q));
       paintDamp(this, S, { face: S === this.surfFace });
     }
     for (const m of this.skinMats) {
@@ -473,10 +476,51 @@ export class Character {
       for (const it of this.items.values()) for (const mm of it.meshes) if (mm.userData.matKey === key && mm.material.userData.hv?.hvDamp) mm.material.userData.hv.hvDamp.value = S.layers.damp.tex;
     }
   }
+  // tears and holes in a garment: a mask in its UV space (created the first time anything is torn)
+  ensureCut(key) {
+    const S = this.clothSurf.get(key);
+    if (!S) return null;
+    if (!S.layers.cut) {
+      S.addLayer('cut', Math.round(1024 * (this.opts.lowRes ? 0.5 : 1)));
+      for (const it of this.items.values()) for (const mm of it.meshes) if (mm.userData.matKey === key && mm.material.userData.hv?.hvCut) mm.material.userData.hv.hvCut.value = S.layers.cut.tex;
+    }
+    return S.layers.cut;
+  }
   // skin and clothes soak separately (washing clears the skin, laundering the clothes)
   setSweat(skin, cloth = skin) { if (skin > 0 || cloth > 0) this.ensureDamp(); this.dampSkin.hvSweat.value = skin; this.dampCloth.hvSweat.value = cloth; }
   setSoil(skin, cloth = skin) { if (skin > 0 || cloth > 0) this.ensureDamp(); this.dampSkin.hvSoil.value = skin; this.dampCloth.hvSoil.value = cloth; }
   setBlush(v) { if (v > 0) this.ensureDamp(); this.dampSkin.hvBlush.value = v; }
+  // crying: tears well up and run down the cheeks (streaks stay wet and dry slowly), the eyes
+  // glisten, and drops fall from the jaw. intensity 0..1, for `secs` seconds.
+  cry(intensity = 0.8, secs = 5) {
+    this.ensureDamp();
+    if (this.surfFace && !this._tearEnds) this._tearEnds = paintTears(this, this.surfFace);
+    const T = this.tears;
+    T.level = Math.max(T.level, intensity);
+    T.until = Math.max(T.until, T.t + secs);
+  }
+  get crying() { return this.tears.t < this.tears.until ? this.tears.level : 0; }
+  updateTears(dt) {
+    const T = this.tears;
+    T.t += dt;
+    const on = T.t < T.until;
+    if (!on && T.run <= 0 && T.wet <= 0 && !this._eyeWet) return;
+    // the tear runs down over a couple of seconds; the streak stays wet, then dries over ~40 s
+    if (on) { T.run = Math.min(1, T.run + dt * 0.45 * (0.5 + T.level)); T.wet = Math.min(1, T.wet + dt * 1.5); }
+    else { T.wet = Math.max(0, T.wet - dt / 40); if (T.wet <= 0) T.run = 0; }
+    this.dampSkin.hvTear.value = T.run;
+    this.dampSkin.hvTearWet.value = T.wet;
+    // glistening eyes: glossier and brighter while crying, easing back afterwards
+    const want = on ? T.level : 0;
+    this._eyeWet = (this._eyeWet || 0) + (want - (this._eyeWet || 0)) * Math.min(1, dt * (on ? 2 : 0.4));
+    if (this._eyeWet < 0.002 && !on) this._eyeWet = 0;
+    for (const m of [...this.irisMats, ...this.scleraMats]) {
+      if (m.userData.baseRough == null) { m.userData.baseRough = m.roughness ?? 0.5; m.userData.baseEnv = m.envMapIntensity ?? 1; }
+      if (m.roughness != null) m.roughness = m.userData.baseRough + (0.02 - m.userData.baseRough) * this._eyeWet;
+      m.envMapIntensity = m.userData.baseEnv * (1 + 2.6 * this._eyeWet);
+      if (m.emissive) m.emissiveIntensity = 0.06 * this._eyeWet, m.emissive.setRGB(0.6, 0.7, 0.8);
+    }
+  }
   get sweat() { return this.dampSkin.hvSweat.value; }
   get soil() { return this.dampSkin.hvSoil.value; }
   setHairWet(w) {
@@ -601,6 +645,7 @@ export class Character {
     this.animator.frontOffset = Math.max(0, depth - 0.1);
     this.animator.update(dt);
     this.face.update(dt);
+    this.updateTears(dt);
     this.vrm.update(dt);
     this.surfBody?.flush();
     this.surfFace?.flush();
