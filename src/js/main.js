@@ -1,5 +1,5 @@
 // Application entry: loading, menus, settings, and switching between modes.
-import { DIALOGS, dk, setDk, setDialogKeys, getDialogKeys } from './dialogKeys.js';
+import { DIALOGS, dk, setDk, setDialogKeys, getDialogKeys, dpad, setDpad, setDialogPad, getDialogPad } from './dialogKeys.js';
 import { Engine } from './engine.js';
 import { UI } from './ui.js';
 import { el, $, sleep } from './util.js';
@@ -45,6 +45,8 @@ class App {
     this.settings = { ...this.settings, ...((await storeGet('settings')) || {}) };
     setKeys(this.settings.keys);
     setDialogKeys(this.settings.dialogKeys);
+    setDialogPad(this.settings.dialogPad);
+    this.applyUiScale();
     setPad(this.settings.pad);
     this.gamepad = new GamepadInput(this);
     this.gamepad.lookSpeed = this.settings.padLook ?? 2.6;
@@ -184,6 +186,8 @@ class App {
     setTimeout(() => window.addEventListener('keydown', this._pauseKey), 200);
   }
 
+  applyUiScale() { document.documentElement.style.setProperty('--ui-scale', String(this.settings.uiScale ?? 1)); }
+
   openSettings() {
     const s = this.settings;
     const save = async () => {
@@ -191,12 +195,25 @@ class App {
       audio.setVolume(s.volume);
       audio.voiceMode = s.voiceMode;
       audio.setLevels({ sfx: s.sfx, voice: s.voice, water: s.water, ambience: s.ambience });
-      if (this.game) { this.game.player.sensitivity = s.sensitivity; this.game.player.invertY = s.invertY; this.game.player.crouchToggle = s.crouchMode !== 'hold'; this.game.player.zoomToggle = s.zoomMode !== 'hold'; }
+      if (this.game) { this.game.player.sensitivity = s.sensitivity; this.game.player.invertY = s.invertY; this.game.player.crouchToggle = s.crouchMode !== 'hold'; this.game.player.zoomToggle = s.zoomMode !== 'hold'; this.game.player.baseFov = s.fov ?? 70; }
     };
     const row = (label, input) => el('div', { class: 'ws-field', style: { gridTemplateColumns: '170px 1fr' } }, el('label', {}, label), input);
     const m = this.ui.modal(el('div', { style: { width: '460px' } },
       row('Graphics quality', el('select', { onchange: (e) => { s.quality = e.target.value; this.engine.settings.quality = s.quality; this.engine.applyQuality(); save(); } },
         ['low', 'medium', 'high'].map((q) => el('option', { value: q, selected: s.quality === q }, q)))),
+      row('Field of view', (() => {
+        const out = el('span', { class: 'muted', style: { marginLeft: '8px', minWidth: '44px', display: 'inline-block' } }, `${s.fov ?? 70}°`);
+        const inp = el('input', { type: 'range', min: 50, max: 110, step: 1, value: s.fov ?? 70, oninput: (e) => { s.fov = Number(e.target.value); out.textContent = `${s.fov}°`; save(); } });
+        return el('div', { style: { display: 'flex', alignItems: 'center' } }, inp, out);
+      })()),
+      row('Interface size', (() => {
+        const out = el('span', { class: 'muted', style: { marginLeft: '8px', minWidth: '44px', display: 'inline-block' } }, `${Math.round((s.uiScale ?? 1) * 100)}%`);
+        // applied when the slider is let go, so the slider doesn't move under the pointer while dragging
+        const inp = el('input', { type: 'range', min: 0.7, max: 1.6, step: 0.05, value: s.uiScale ?? 1,
+          oninput: (e) => { out.textContent = `${Math.round(Number(e.target.value) * 100)}%`; },
+          onchange: (e) => { s.uiScale = Number(e.target.value); this.applyUiScale(); save(); } });
+        return el('div', { style: { display: 'flex', alignItems: 'center' } }, inp, out);
+      })()),
       row('Mouse sensitivity', el('input', { type: 'range', min: 0.2, max: 3, step: 0.05, value: s.sensitivity, oninput: (e) => { s.sensitivity = Number(e.target.value); save(); } })),
       row('Blush intensity', (() => {
         // curved: fine steps around normal, up to 40x at the far end
@@ -267,19 +284,28 @@ class App {
     };
     // the options of each inspection / assignment dialog: one key each, any key allowed
     const dlg = el('div');
-    let dWaiting = null;
+    let dWaiting = null, dPadWaiting = null;
     const drawDialogs = () => {
       dlg.innerHTML = '';
       dlg.append(el('h4', { style: { margin: '14px 0 4px' } }, 'Dialog options'),
-        el('p', { class: 'muted', style: { fontSize: '12px' } }, 'Each dialog box has its own keys. Any key can be used, even one bound above: these menus take over the keyboard while they are open.'));
+        el('p', { class: 'muted', style: { fontSize: '12px' } }, 'Each dialog box has its own keys and gamepad buttons. Any key or button can be used, even one bound above: these menus take over while they are open. With no button set, move to an option on the gamepad and press A.'));
       for (const d of DIALOGS) {
         const box = el('details', { style: { margin: '4px 0' } }, el('summary', {}, d.name));
         for (const [o, label] of d.opts) {
           const w = dWaiting && dWaiting[0] === d.id && dWaiting[1] === o;
-          box.append(el('div', { class: 'ws-field', style: { gridTemplateColumns: '220px 120px' } }, el('label', {}, label),
-            el('button', { style: { minWidth: '110px' }, onclick: (e) => { e.stopPropagation(); dWaiting = [d.id, o]; waiting = null; drawDialogs(); } }, w ? 'Press a key…' : keyName(dk(d.id, o)))));
+          const pw = dPadWaiting && dPadWaiting[0] === d.id && dPadWaiting[1] === o;
+          box.append(el('div', { class: 'ws-field', style: { gridTemplateColumns: '220px 120px 120px' } }, el('label', {}, label),
+            el('button', { style: { minWidth: '110px' }, onclick: (e) => { e.stopPropagation(); dWaiting = [d.id, o]; dPadWaiting = null; waiting = null; drawDialogs(); } }, w ? 'Press a key…' : keyName(dk(d.id, o))),
+            el('button', { style: { minWidth: '110px' }, title: 'Gamepad button for this option (none: move to it and press A). Press the same button again to clear it.', onclick: (e) => {
+              e.stopPropagation(); dPadWaiting = [d.id, o]; dWaiting = null; waiting = null; drawDialogs();
+              this.gamepad.capture = (b) => {
+                setDpad(d.id, o, dpad(d.id, o) === b ? null : b);
+                s.dialogPad = getDialogPad(); storeSet('settings', s);
+                dPadWaiting = null; drawDialogs();
+              };
+            } }, pw ? 'Press a button…' : padName(dpad(d.id, o)))));
         }
-        if (dWaiting && dWaiting[0] === d.id) box.open = true;
+        if ((dWaiting && dWaiting[0] === d.id) || (dPadWaiting && dPadWaiting[0] === d.id)) box.open = true;
         dlg.append(box);
       }
     };
@@ -302,7 +328,7 @@ class App {
       list,
       dlg,
       el('div', { class: 'row' },
-        el('button', { onclick: () => { setKeys({}); s.keys = {}; setPad({}); s.pad = {}; setDialogKeys({}); s.dialogKeys = {}; storeSet('settings', s); draw(); drawDialogs(); } }, 'Reset to defaults'),
+        el('button', { onclick: () => { setKeys({}); s.keys = {}; setPad({}); s.pad = {}; setDialogKeys({}); s.dialogKeys = {}; setDialogPad({}); s.dialogPad = {}; storeSet('settings', s); draw(); drawDialogs(); } }, 'Reset to defaults'),
         el('button', { class: 'primary', onclick: () => m.close() }, 'Done'))),
       { title: 'Controls', onClose: () => { window.removeEventListener('keydown', onKey, true); this.gamepad.capture = null; } });
   }

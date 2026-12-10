@@ -17,4 +17,7 @@ export function keyName(code) {
   if (code.startsWith('Numpad')) return 'Num ' + code.slice(6);
   return { ShiftLeft: 'L-Shift', ShiftRight: 'R-Shift', ControlLeft: 'L-Ctrl', ControlRight: 'R-Ctrl', AltLeft: 'L-Alt', AltRight: 'R-Alt', Space: 'Space', Tab: 'Tab', Enter: 'Enter', Backquote: '`', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }[code] || code;
 }
+// standard-mapping gamepad button names
+export const PAD_BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L-stick', 'R-stick', 'D-pad ↑', 'D-pad ↓', 'D-pad ←', 'D-pad →', 'Home'];
+export const padName = (b) => (b == null ? '—' : PAD_BUTTONS[b] || 'Button ' + b);
 export const K = (action) => `<kbd>${keyName(keys[action])}</kbd>`;

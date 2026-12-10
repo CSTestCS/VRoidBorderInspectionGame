@@ -46,10 +46,10 @@ kbd { background: #2a3237; border: 1px solid #44525b; border-bottom-width: 2px; 
 #modal-root { position: fixed; inset: 0; pointer-events: none; }
 .modal-back { position: absolute; inset: 0; background: rgba(0,0,0,.45); pointer-events: auto; display: flex; align-items: center; justify-content: center; }
 .modal-back.side { justify-content: flex-end; background: none; }
-.modal { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 18px 20px; min-width: 380px; max-width: 900px; max-height: 88vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.6); }
-.modal-back.side .modal { margin-right: 24px; max-height: 94vh; }
+.modal { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 18px 20px; min-width: 380px; max-width: 900px; max-height: calc(88vh / var(--ui-scale, 1)); overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.6); }
+.modal-back.side .modal { margin-right: 24px; max-height: calc(94vh / var(--ui-scale, 1)); }
 .modal-back.corner { background: none; pointer-events: none; align-items: flex-end; justify-content: flex-start; }
-.modal-back.corner .modal { pointer-events: auto; margin: 0 0 24px 24px; min-width: 0; width: 340px; max-height: 70vh; padding: 12px 14px; background: rgba(16,19,23,.92); }
+.modal-back.corner .modal { pointer-events: auto; margin: 0 0 24px 24px; min-width: 0; width: 340px; max-height: calc(70vh / var(--ui-scale, 1)); padding: 12px 14px; background: rgba(16,19,23,.92); }
 .modal-back.corner .modal h2 { font-size: 17px; margin-bottom: 2px; }
 .modal-back.corner .modal .row { gap: 5px; margin-top: 6px; }
 .modal-back.corner .modal button { font-size: 13px; padding: 5px 9px; }
@@ -65,7 +65,7 @@ body.talking #subtitle { left: 390px; right: 24px; transform: none; max-width: n
 .modal p { line-height: 1.5; margin: 6px 0; }
 .modal .muted { color: var(--muted); font-size: 13px; }
 .qlist button { text-align: left; width: 100%; }
-.card-view canvas { width: 640px; max-width: 60vw; border-radius: 14px; box-shadow: 0 6px 20px #000; display: block; }
+.card-view canvas { width: 640px; max-width: calc(60vw / var(--ui-scale, 1)); border-radius: 14px; box-shadow: 0 6px 20px #000; display: block; }
 .dialog-log { max-height: 220px; overflow: auto; background: #0e1215; border: 1px solid var(--line); padding: 8px 10px; margin-top: 10px; font-size: 14px; }
 .dialog-log div { margin: 3px 0; }
 .dialog-log .you { color: var(--info); }
@@ -134,9 +134,9 @@ body.talking #subtitle { left: 390px; right: 24px; transform: none; max-width: n
 #crosshair { border-radius: 50%; }
 #subtitle { bottom: 140px; }
 /* pronunciation & emphasis editor */
-.modal.wide { width: min(900px, 94vw); }
+.modal.wide { width: min(900px, calc(94vw / var(--ui-scale, 1))); }
 .pron-editor > input { width: 100%; margin: 8px 0 2px; }
-.pron-body { max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; }
+.pron-body { max-height: calc(52vh / var(--ui-scale, 1)); overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; }
 .pron-row { display: grid; grid-template-columns: 160px 1fr 34px; gap: 8px; align-items: center; padding: 3px 0; border-bottom: 1px solid #1d2428; font-size: 14px; }
 .pron-row.sentence { grid-template-columns: 1fr 34px; }
 .pron-row button { padding: 2px 6px; min-width: 0; }
@@ -158,3 +158,12 @@ body.talking #subtitle { left: 390px; right: 24px; transform: none; max-width: n
 /* gamepad focus in menus */
 .pad-focus { outline: 2px solid #f0c040 !important; outline-offset: 2px; }
 .modal button kbd.dk { margin-left: 6px; opacity: .75; font-size: .78em; }
+/* gamepad: a <select>'s options, opened with A */
+.pad-picker { position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 2px; max-height: calc(60vh / var(--ui-scale, 1)); overflow-y: auto; padding: 6px; background: #161b1f; border: 1px solid #4a5560; border-radius: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.6); zoom: var(--ui-scale, 1); }
+.pad-picker button { text-align: left; white-space: nowrap; }
+.pad-picker button.chosen { border-color: #f0c040; }
+.pad-picker-group { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #8a98a4; padding: 6px 4px 2px; }
+kbd.dk.pad { background: #2c3440; }
+/* interface size setting */
+#hud, #modal-root, #screen-root, .screen { zoom: var(--ui-scale, 1); }
+.screen { overflow-y: auto; align-items: safe center; justify-content: safe center; }

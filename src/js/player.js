@@ -42,6 +42,7 @@ export class Player {
     this.enabled = false;
     this.sensitivity = 1;
     this.invertY = false;
+    this.baseFov = 70;
     this.tool = 'hand';
     this.hasHose = false;
     this.carrying = null;
@@ -295,7 +296,8 @@ export class Player {
     const zooming = this.zoomToggle ? this.zoomOn : (this.mouse.right || k[KB.zoom]);
     this.crouch = damp(this.crouch, moving && crouching ? 1 : 0, 10, dt);
     this.zoom = damp(this.zoom, moving && zooming ? 1 : 0, 10, dt);
-    const fov = 70 - this.zoom * 44;
+    const base = this.baseFov ?? 70;
+    const fov = base - this.zoom * base * 0.63;
     if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     const bob = Math.sin(performance.now() * 0.009) * Math.min(1, this.vel.length() / 2) * 0.018;
     // grabbed, hugged or shaken: the view is pulled toward whoever has hold and jolts

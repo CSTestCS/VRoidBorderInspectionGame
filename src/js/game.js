@@ -87,6 +87,7 @@ export class Game {
     this.player.crouchToggle = this.app.settings.crouchMode !== 'hold';
     this.player.zoomToggle = this.app.settings.zoomMode !== 'hold';
     this.player.invertY = !!this.app.settings.invertY;
+    this.player.baseFov = this.app.settings.fov ?? 70;
     this.player.radiationFn = (p, fwd, level) => this.radiationAt(p, level);
     this.player.detectFn = (p) => this.metalNear(p);
     this.player.extraColliders = () => (this.run?.ch && this.run.phase !== 'gone' ? [{ x: this.run.ch.root.position.x, z: this.run.ch.root.position.z, r: this.moments.close ? 0.02 : 0.25 }] : []);
@@ -952,12 +953,12 @@ export class Game {
       el('p', {}, el('b', {}, it.name), ' — ', CATEGORY_LABEL[it.category] || it.category),
       el('p', { class: 'muted' }, 'Inspect the item while it is worn: look for stains or residue, sweep it with the UV lamp (3) and the Geiger counter (4).'),
       el('div', { class: 'row' },
-        el('button', { onclick: () => { m.close(); this.searchItem(itemId); } }, searched ? 'Search again' : 'Search pockets / inside'),
-        el('button', { class: 'primary', disabled: !!blockedBy || !!this.player.carrying, onclick: () => { m.close(); this.removeItem(itemId); } }, 'Remove and carry'),
-        el('button', { onclick: () => m.close() }, 'Back')),
+        dkb('inspect', 'search', el('button', { onclick: () => { m.close(); this.searchItem(itemId); } }, searched ? 'Search again' : 'Search pockets / inside')),
+        dkb('inspect', 'remove', el('button', { class: 'primary', disabled: !!blockedBy || !!this.player.carrying, onclick: () => { m.close(); this.removeItem(itemId); } }, 'Remove and carry')),
+        dkb('inspect', 'back', el('button', { onclick: () => m.close() }, 'Back'))),
       blockedBy ? el('p', { class: 'warn' }, `Remove the ${blockedBy.name.toLowerCase()} first.`) : null,
       this.player.carrying ? el('p', { class: 'warn' }, 'Your hands are full.') : null);
-    const m = this.ui.modal(content, { title: 'Clothing' });
+    const m = bindDialog(this.ui.modal(content, { title: 'Clothing' }));
   }
 
   async searchItem(itemId) {
@@ -1007,10 +1008,10 @@ export class Game {
         view,
         el('p', { class: 'muted' }, 'Drag to rotate. Decide whether it is allowed inside the Haven.'),
         el('div', { class: 'row' },
-          el('button', { onclick: () => { const c = def.claim[Math.floor(Math.random() * def.claim.length)]; this.say(run.ch, c, 'Visitor'); } }, '"What is this?"'),
-          el('button', { class: 'danger', onclick: () => decide('confiscate') }, 'Confiscate'),
-          el('button', { class: 'good', onclick: () => decide('return') }, 'Allow / return to owner')));
-      const m = this.ui.modal(content, { title: 'Pocket Search', closable: false, onClose: () => { this.objectViewer.hide(); resolve(); } });
+          dkb('found', 'ask', el('button', { onclick: () => { const c = def.claim[Math.floor(Math.random() * def.claim.length)]; this.say(run.ch, c, 'Visitor'); } }, '"What is this?"')),
+          dkb('found', 'confiscate', el('button', { class: 'danger', onclick: () => { if (!decided) decide('confiscate'); } }, 'Confiscate')),
+          dkb('found', 'allow', el('button', { class: 'good', onclick: () => { if (!decided) decide('return'); } }, 'Allow / return to owner'))));
+      const m = bindDialog(this.ui.modal(content, { title: 'Pocket Search', closable: false, onClose: () => { this.objectViewer.hide(); resolve(); } }));
     });
   }
 

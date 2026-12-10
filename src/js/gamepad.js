@@ -3,11 +3,11 @@
 // keys (the checkpoint, the Haven, tutorials) works unchanged. Whenever a menu, dialog or
 // screen is up, the pad drives the interface instead: D-pad / left stick move between buttons,
 // A presses, B goes back, the right stick scrolls. Buttons are rebindable in Settings.
-import { ACTIONS, keys as KB } from './keys.js';
+import { ACTIONS, keys as KB, PAD_BUTTONS, padName } from './keys.js';
 import { TOOLS } from './player.js';
+import { dpad } from './dialogKeys.js';
 
-// standard-mapping button names
-export const PAD_BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L-stick', 'R-stick', 'D-pad ↑', 'D-pad ↓', 'D-pad ←', 'D-pad →', 'Home'];
+export { PAD_BUTTONS, padName };
 // actions only a pad needs (the mouse does these on a keyboard)
 export const PAD_ONLY = [['use', 'Use tool / spray (left mouse)'], ['prevTool', 'Previous tool'], ['nextTool', 'Next tool'], ['pause', 'Pause menu']];
 export const PAD_ACTIONS = [...ACTIONS.filter(([id]) => !['forward', 'back', 'left', 'right'].includes(id)).map(([id, label]) => [id, label]), ...PAD_ONLY];
@@ -16,7 +16,6 @@ export const DEFAULT_PAD = {
 };
 export const pad = { ...DEFAULT_PAD };
 export function setPad(map) { for (const k of Object.keys(pad)) delete pad[k]; Object.assign(pad, DEFAULT_PAD, map || {}); }
-export const padName = (b) => (b == null ? '—' : PAD_BUTTONS[b] || 'Button ' + b);
 
 const shortName = (id) => (id || 'Controller').replace(/\s*\((?:STANDARD GAMEPAD\s*)?Vendor:.*$/i, '').replace(/\s+/g, ' ').trim().slice(0, 48) || 'Controller';
 const DEAD = 0.18;
@@ -178,6 +177,10 @@ export class GamepadInput {
 
   // ---- menus and dialogs ----------------------------------------------------------
   root() {
+    if (this.picker) {
+      if (this.picker.box.isConnected && this.picker.sel.isConnected) return this.picker.box;
+      this.closePicker(false);
+    }
     const ui = this.app.ui;
     const top = ui.modals[ui.modals.length - 1];
     if (top) return top.box;
@@ -196,8 +199,63 @@ export class GamepadInput {
     e.focus({ preventScroll: false });
     e.scrollIntoView?.({ block: 'nearest' });
   }
+  // a <select> opened with A: its options as a list of buttons the pad can move through
+  openPicker(sel) {
+    this.closePicker(false);
+    const r = sel.getBoundingClientRect();
+    const box = document.createElement('div');
+    box.className = 'pad-picker';
+    const add = (o) => {
+      const b = document.createElement('button');
+      b.textContent = o.textContent;
+      b.disabled = o.disabled;
+      if (o.selected) b.classList.add('chosen');
+      b.onclick = () => {
+        sel.value = o.value;
+        sel.dispatchEvent(new Event('input', { bubbles: true }));
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        this.closePicker();
+      };
+      box.append(b);
+      return b;
+    };
+    let first = null;
+    for (const c of sel.children) {
+      if (c.tagName === 'OPTGROUP') {
+        const h = document.createElement('div'); h.className = 'pad-picker-group'; h.textContent = c.label; box.append(h);
+        for (const o of c.children) { const b = add(o); if (o.selected) first = b; }
+      } else if (c.tagName === 'OPTION') { const b = add(c); if (c.selected) first = b; }
+    }
+    // stop a mouse click outside from leaving it open
+    box.addEventListener('mousedown', (e) => e.stopPropagation());
+    document.body.append(box);
+    // the picker is scaled with the interface: its own px are screen px divided by the scale
+    const k = Number(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')) || 1;
+    box.style.minWidth = r.width / k + 'px';
+    const h = box.offsetHeight * k, w = Math.max(r.width, box.offsetWidth * k);
+    const below = window.innerHeight - r.bottom;
+    box.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left)) / k + 'px';
+    box.style.top = (below >= h + 8 || below >= r.top ? Math.min(r.bottom + 2, window.innerHeight - h - 8) : Math.max(8, r.top - h - 2)) / k + 'px';
+    this.picker = { sel, box };
+    this.focus(first || box.querySelector('button:not([disabled])'));
+  }
+  closePicker(refocus = true) {
+    const p = this.picker;
+    if (!p) return;
+    this.picker = null;
+    p.box.remove();
+    if (refocus && p.sel.isConnected) this.focus(p.sel);
+  }
   navigate(gp, btn, was, lx, ly, ry, dt) {
     const root = this.root();
+    // a gamepad button bound to one of this dialog's options presses it
+    if (!this.picker) {
+      const i = btn.findIndex((b, k) => b && !was[k]);
+      if (i >= 0) {
+        const hit = [...root.querySelectorAll('button[data-dk]')].find((x) => { const [bx, o] = x.dataset.dk.split(':'); return dpad(bx, o) === i && !x.disabled && x.offsetParent !== null; });
+        if (hit) { hit.click(); return; }
+      }
+    }
     const list = this.targets(root);
     let cur = document.activeElement;
     if (!list.includes(cur)) cur = null;
@@ -222,24 +280,35 @@ export class GamepadInput {
     }
     if (pressed(0)) {
       if (!cur) this.focus(list[0]);
-      else if (cur.tagName === 'SELECT') { cur.selectedIndex = (cur.selectedIndex + 1) % cur.options.length; cur.dispatchEvent(new Event('change', { bubbles: true })); }
+      else if (cur.tagName === 'SELECT') this.openPicker(cur);
       else cur.click();
     }
-    if (pressed(1)) { this.key('Escape', true); this.key('Escape', false); }
+    if (pressed(1)) {
+      if (this.picker) this.closePicker();
+      else { this.key('Escape', true); this.key('Escape', false); }
+    }
     if (ry) { const sc = root.querySelector('.dialog-log') || root; sc.scrollTop += ry * 600 * dt; }
   }
-  // the closest control in a direction from the current one
+  // the closest control in a direction from the current one. Distances run edge to edge, so a
+  // wide button below a narrow one counts as straight below it (centres would make it look off
+  // to the side and get it skipped).
   nearest(cur, list, dir) {
-    const a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    const a = cur.getBoundingClientRect();
+    const vert = dir === 'up' || dir === 'down';
     let best = null, bestS = Infinity;
     for (const e of list) {
       if (e === cur) continue;
-      const b = e.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
-      const dx = bx - ax, dy = by - ay;
-      const along = { up: -dy, down: dy, left: -dx, right: dx }[dir];
-      const across = dir === 'up' || dir === 'down' ? Math.abs(dx) : Math.abs(dy);
-      if (along <= 2) continue;
-      const score = along + across * 2.5;
+      const b = e.getBoundingClientRect();
+      if (!b.width && !b.height) continue;
+      // gap in the direction of travel; must lie mostly beyond the current control
+      const gap = { down: b.top - a.bottom, up: a.top - b.bottom, right: b.left - a.right, left: a.left - b.right }[dir];
+      const size = vert ? Math.min(a.height, b.height) : Math.min(a.width, b.width);
+      const centre = { down: (b.top + b.bottom) - (a.top + a.bottom), up: (a.top + a.bottom) - (b.top + b.bottom), right: (b.left + b.right) - (a.left + a.right), left: (a.left + a.right) - (b.left + b.right) }[dir] / 2;
+      if (centre <= 2 || gap < -size * 0.5) continue;
+      // sideways: 0 when the two overlap across the direction of travel
+      const across = vert ? Math.max(0, Math.max(a.left, b.left) - Math.min(a.right, b.right)) : Math.max(0, Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom));
+      const off = vert ? Math.abs((b.left + b.right) - (a.left + a.right)) / 2 : Math.abs((b.top + b.bottom) - (a.top + a.bottom)) / 2;
+      const score = Math.max(0, gap) + across * 3 + off * 0.05 + centre * 0.02;
       if (score < bestS) { bestS = score; best = e; }
     }
     return best;
