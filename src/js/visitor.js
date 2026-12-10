@@ -353,7 +353,7 @@ function rollClothDamage(seed, items, body) {
       damage[it.id] = d;
     }
     const covers = ['top', 'bottom', 'onepiece', 'outer'].includes(it.category);
-    const p = (bleeding ? (covers ? 0.6 : 0.25) : 0.05) + (damage[it.id] ? (bleeding ? 0.2 : 0.1) : 0);
+    const p = (bleeding ? (covers ? 0.6 : 0.25) : 0.02) + (damage[it.id] ? (bleeding ? 0.2 : 0.07) : 0);
     if (r.chance(p)) bloody[it.id] = +r.float(0.45, 1).toFixed(2);
   }
   return { damage, bloody };

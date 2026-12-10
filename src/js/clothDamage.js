@@ -150,7 +150,7 @@ function hole(surf, tris, v, rng, size) {
 // blood into the overlay (straight alpha, "over")
 function blood(d, i, a, old) {
   if (a <= 0.01) return;
-  const r = old ? 0.36 : 0.38, g = old ? 0.07 : 0.015, b = old ? 0.04 : 0.025;
+  const r = old ? 0.3 : 0.27, g = old ? 0.07 : 0.01, b = old ? 0.04 : 0.018;
   const da = d[i + 3] / 255, oa = a + da * (1 - a);
   if (oa <= 0) return;
   d[i] = Math.round(((r * a + (d[i] / 255) * da * (1 - a)) / oa) * 255);
@@ -163,10 +163,10 @@ function blood(d, i, a, old) {
 function bloodSoak(surf, tris, p, n, R, amt, seed, washed) {
   const ov = surf.layers.ov.data;
   surf.paint('ov', p, R, (i, t, dx, dy, dz) => {
-    const edge = 0.6 + 0.4 * fbm(dx * 30 + seed, dy * 30 + dz * 25, 4, seed);
+    const edge = 0.4 + 0.6 * fbm(dx * 45 + seed, dy * 45 + dz * 35, 4, seed);
     if (t > edge) return;
     const rim = smoothstep(edge * 0.7, edge * 0.97, t) * (1 - smoothstep(edge * 0.97, edge, t));
-    const a = (0.62 + 0.3 * rim) * (1 - smoothstep(edge * 0.88, edge, t)) * amt;
+    const a = Math.min(1, (0.82 + 0.15 * rim) * (1 - smoothstep(edge * 0.9, edge, t)) * (0.55 + 0.45 * amt));
     blood(ov, i, washed ? a * 0.4 : a, washed);
   }, { tris, normal: n, minFacing: -0.25 });
 }
