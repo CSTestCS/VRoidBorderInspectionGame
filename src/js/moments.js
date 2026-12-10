@@ -246,13 +246,14 @@ export class Moments {
   constructor(game) {
     this.g = game;
     this.cur = new Map(); // character -> running moment
-    this.close = false; // someone is in contact with the officer: colliders let them in
     this.prompt = null;
   }
   get player() { return this.g.player; }
   get haven() { const h = this.g.haven; return h && (h.active || h.place) ? h : null; }
   busy(ch) { return !!ch && this.cur.has(ch); }
   get any() { return this.cur.size > 0; }
+  // someone is walking up to, or in contact with, the officer: the body colliders let them in
+  get close() { for (const s of this.cur.values()) if (s.near) return true; return false; }
 
   // who they are and how they feel about the officer right now
   info(ch) {
@@ -278,6 +279,8 @@ export class Moments {
   end(st) {
     const ch = st.ch, an = ch.animator;
     if (st.hold) this.letGo(st);
+    st.near = false;
+    this.release(st);
     if (st.approach) { st.approach.resolve(); st.approach = null; an.walking = false; }
     an.inMoment = false; an.reach = null; an.lookWeight = st.lookW;
     ch.face.wink = 0;
@@ -320,6 +323,10 @@ export class Moments {
 
   // walk up to the officer (stop `dist` short of them)
   approach(st, dist = 0.45, speed = 2.2) {
+    st.near = true;
+    // the officer stands their ground while someone rushes up to them
+    this.player.held = true;
+    this.player.focus = () => st.ch.boneWorld('head');
     return new Promise((resolve) => { st.approach = { to: 'player', dist, speed, resolve }; });
   }
   walkTo(st, pos, speed = 1.3, faceAfter = true) {
@@ -327,6 +334,7 @@ export class Moments {
   }
   async goHome(st, speed = 1.1) {
     const p = st.ch.root.position;
+    if (st.near) { st.near = false; this.release(); }
     if (Math.hypot(p.x - st.home.x, p.z - st.home.z) > 0.08) await this.walkTo(st, st.home, speed, false);
     st.ch.turnTarget = st.turnTarget ?? st.homeYaw;
     if (st.turnTarget == null) setTimeout(() => { if (st.ch.turnTarget === st.homeYaw) st.ch.turnTarget = st.turnTarget; }, 1500);
@@ -336,7 +344,7 @@ export class Moments {
   // hands on the officer: 'hug' | 'collar' | 'shoulder'
   hold(st, kind) {
     st.hold = kind;
-    this.close = true;
+    st.near = true;
     const P = this.player;
     P.held = kind !== 'shoulder';
     P.focus = () => st.ch.boneWorld('head');
@@ -344,10 +352,15 @@ export class Moments {
   letGo(st) {
     st.hold = null;
     st.ch.animator.reach = null;
-    if (![...this.cur.values()].some((s) => s !== st && s.hold)) {
-      const P = this.player;
-      this.close = false; P.held = false; P.focus = null; P.nudgeTo.set(0, 0, 0); P.rollTo = 0;
-    }
+    const P = this.player;
+    P.nudgeTo.set(0, 0, 0); P.rollTo = 0;
+    this.release(st);
+  }
+  // let the officer move again (unless someone else still has hold of them)
+  release(except = null) {
+    if ([...this.cur.values()].some((s) => s !== except && s.hold)) return;
+    const P = this.player;
+    P.held = false; P.focus = null;
   }
 
   // a quick choice for the officer; resolves with the chosen key, or null if they let it pass
