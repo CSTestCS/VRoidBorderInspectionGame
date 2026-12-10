@@ -509,7 +509,7 @@ export class Haven {
       if (ch._stare > 1.6 && this.clock - (ch._caughtAt ?? -99) > 25) {
         ch._caughtAt = this.clock; ch._stare = 0;
         const flirt = isFlirty(r, ex) || r.romance === 'together';
-        g.say(ch, caughtLine(r, ex));
+        g.say(ch, caughtLine(r, ex), undefined, null, { interrupt: true });
         this.blushFor(ch, 0.7 + ch.shame * 0.3, 5);
         if (flirt) ch.face.flash('happy', 0.5, 2);
         else {
@@ -549,7 +549,15 @@ export class Haven {
     const k = this.place.indoor ? 0.45 : 1;
     audio.burst({ dur: 2.2 + far * 1.5, freq: 110 - far * 40, type: 'lowpass', gain: (0.9 - far * 0.5) * k, attack: 0.02 + far * 0.2 });
     audio.burst({ dur: 0.35, freq: 400, type: 'lowpass', gain: (0.5 - far * 0.4) * k });
-    if (far < 0.4) for (const ch of this.chars) if (Math.random() < 0.6) ch.face.flash('surprised', 0.6, 1.2);
+    if (far < 0.4) for (const ch of this.chars) if (Math.random() < 0.6) {
+      ch.face.flash('surprised', 0.6, 1.2);
+      // a close crack makes the jumpy ones yelp, mid-sentence or not
+      const tone = toneOf(ch.resident);
+      if (far < 0.2 && this.player.pos.distanceTo(ch.root.position) < 8 && Math.random() < (tone === 'shy' ? 0.6 : 0.25)) {
+        ch.animator.play('flinchHead');
+        this.game.say(ch, pickL(tone === 'shy' ? ['Eek!', 'Ah!', 'Wah!'] : tone === 'bold' ? ['Whoa!', 'Ha— jeez!'] : ['...Hm!', 'Tch.']), undefined, null, { interrupt: true, emotion: 'surprised' });
+      }
+    }
   }
 
   // ---------------------------------------------------------------- consequences and cases

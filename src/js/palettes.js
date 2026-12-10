@@ -49,3 +49,33 @@ export function clothColor(rng, category) {
   const c = rng.pick(CLOTH_MUTED);
   return c.map((v) => Math.min(1, Math.max(0, v + rng.float(-0.04, 0.04))));
 }
+
+// ---- the player's own colours (added in the character creator) ------------------------------
+// { skin|hair|eyes: [{ name, rgb, freq }] }; freq = how often random visitors get it
+// (0 = only for premade characters). Kept apart from the built-in lists so the built-in skin
+// tones stay ordered light to dark.
+export const CUSTOM_COLORS = { skin: [], hair: [], eyes: [] };
+export const FREQ_WEIGHT = { never: 0, rare: 0.35, uncommon: 1.1, common: 2.6 };
+export function setCustomColors(c) {
+  for (const k of ['skin', 'hair', 'eyes']) CUSTOM_COLORS[k] = (c?.[k] || []).filter((e) => e && Array.isArray(e.rgb) && e.name);
+}
+const customEntries = (k) => CUSTOM_COLORS[k].map((e) => [{ name: e.name, rgb: e.rgb, custom: true }, FREQ_WEIGHT[e.freq] ?? 0]);
+// built-in + custom, for random visitors (entries with weight 0 never come up)
+export const eyeChoices = () => [...EYE_COLORS, ...customEntries('eyes').filter((e) => e[1] > 0)];
+export const hairChoices = () => [...HAIR_NATURAL, ...customEntries('hair').filter((e) => e[1] > 0)];
+export const skinChoices = () => [...SKIN_TONES.map(([rgb, w]) => [{ rgb }, w]), ...customEntries('skin').filter((e) => e[1] > 0)];
+// everything, for pickers and naming
+export const allEyes = () => [...EYE_COLORS, ...customEntries('eyes')];
+export const allHair = () => [...HAIR_NATURAL, ...HAIR_OLD, ...HAIR_DYED, ...customEntries('hair')];
+export const allSkins = () => [...SKIN_TONES.map(([rgb, w]) => [{ rgb }, w]), ...customEntries('skin')];
+// the built-in tone nearest a colour (for "lighter / darker" comparisons)
+export function nearestSkinIdx(rgb) {
+  let bi = 0, bd = 1e9;
+  SKIN_TONES.forEach(([c], i) => { const d = Math.abs(c[0] - rgb[0]) + Math.abs(c[1] - rgb[1]) + Math.abs(c[2] - rgb[2]); if (d < bd) { bd = d; bi = i; } });
+  return bi;
+}
+export function nearestName(list, rgb) {
+  let best = null, bd = 1e9;
+  for (const [e] of list) { const d = Math.abs(e.rgb[0] - rgb[0]) + Math.abs(e.rgb[1] - rgb[1]) + Math.abs(e.rgb[2] - rgb[2]); if (d < bd) { bd = d; best = e; } }
+  return best?.name || null;
+}

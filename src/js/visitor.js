@@ -1,7 +1,7 @@
 // Visitor generation (pure data, seeded) and 3D instantiation/painting.
 import * as THREE from 'three';
 import { RNG, clamp } from './util.js';
-import { SKIN_TONES, HAIR_NATURAL, HAIR_OLD, HAIR_DYED, EYE_COLORS, SCLERA, DISCOLOR_COLORS, clothColor } from './palettes.js';
+import { SKIN_TONES, HAIR_NATURAL, HAIR_OLD, HAIR_DYED, EYE_COLORS, SCLERA, DISCOLOR_COLORS, clothColor, eyeChoices, hairChoices, skinChoices, nearestSkinIdx, nearestName, allEyes, allHair } from './palettes.js';
 import { FIRST_F, FIRST_M, LAST, ORIGINS, OCCUPATIONS, PURPOSES, TRAIT_PURPOSES } from './data.js';
 import { WEAPONS, SUBSTANCES, BENIGN, OBJECTS } from './objects.js';
 import { chooseUnderwear, composeUnderwear, impressionOf, findUnderwear, IMPRESSIONS } from './vrm/underwear.js';
@@ -63,13 +63,14 @@ export function rollProblems(rng, tools = null) {
 
 const pickW = (rng, list) => rng.weighted(list);
 function lookFor(rng, sex, age) {
-  const hairE = age === 'old' && rng.chance(0.75) ? pickW(rng, HAIR_OLD) : rng.chance(0.07) ? pickW(rng, HAIR_DYED) : pickW(rng, HAIR_NATURAL);
-  const eyeE = pickW(rng, EYE_COLORS);
-  const skinIdx = rng.weighted(SKIN_TONES.map((s, i) => [i, s[1]]));
+  // the player's own colours join the built-in ones (see palettes.js)
+  const hairE = age === 'old' && rng.chance(0.75) ? pickW(rng, HAIR_OLD) : rng.chance(0.07) ? pickW(rng, HAIR_DYED) : pickW(rng, hairChoices());
+  const eyeE = pickW(rng, eyeChoices());
+  const skinE = pickW(rng, skinChoices());
   const j = (c, a) => c.map((v) => clamp(v + rng.float(-a, a)));
   return {
-    skinIdx,
-    skin: j(SKIN_TONES[skinIdx][0], 0.02),
+    skinIdx: nearestSkinIdx(skinE.rgb), skinName: skinE.name || null,
+    skin: j(skinE.rgb, skinE.custom ? 0.008 : 0.02),
     hair: j(hairE.rgb, 0.03), hairName: hairE.name,
     eye: j(eyeE.rgb, 0.03), eyeName: eyeE.name,
     sclera: SCLERA.normal,
@@ -157,11 +158,10 @@ export function generateVisitor(seed, models, opts = {}) {
   if (pm) {
     // the player's choices; names for the ID card come from the nearest palette colour
     Object.assign(look, { skin: pm.look.skin, hair: pm.look.hair, eye: pm.look.eye, slots: { ...look.slots, ...pm.look.slots } });
-    if (pm.look.eyeName) look.eyeName = pm.look.eyeName;
-    if (pm.look.hairName) look.hairName = pm.look.hairName;
-    let bi = 0, bd = 1e9;
-    SKIN_TONES.forEach(([c], i) => { const d = Math.abs(c[0] - look.skin[0]) + Math.abs(c[1] - look.skin[1]) + Math.abs(c[2] - look.skin[2]); if (d < bd) { bd = d; bi = i; } });
-    look.skinIdx = bi;
+    // names follow the current palettes, so renamed or newly added custom colours apply
+    look.eyeName = nearestName(allEyes(), pm.look.eye) || pm.look.eyeName || look.eyeName;
+    look.hairName = nearestName(allHair(), pm.look.hair) || pm.look.hairName || look.hairName;
+    look.skinIdx = nearestSkinIdx(look.skin);
   }
   const underwear = chooseUnderwear(rng, sex);
   const first = pm?.first || rng.pick(sex === 'male' ? FIRST_M : FIRST_F);
@@ -194,7 +194,7 @@ export function generateVisitor(seed, models, opts = {}) {
     const far = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
     if (variant === 'hair') {
       let h, tries = 0;
-      do { h = pickW(rng, HAIR_NATURAL.concat(HAIR_DYED, HAIR_OLD)); } while ((far(h.rgb, look.hair) < 0.55 || h.name === look.hairName) && tries++ < 40);
+      do { h = pickW(rng, hairChoices().concat(HAIR_DYED, HAIR_OLD)); } while ((far(h.rgb, look.hair) < 0.55 || h.name === look.hairName) && tries++ < 40);
       pl.hair = h.rgb; pl.hairName = h.name;
     } else if (variant === 'skin') {
       const n = SKIN_TONES.length;
@@ -202,7 +202,7 @@ export function generateVisitor(seed, models, opts = {}) {
       pl.skin = SKIN_TONES[idx][0]; pl.skinIdx = idx;
     } else if (variant === 'eyes') {
       let e, tries = 0;
-      do { e = pickW(rng, EYE_COLORS); } while ((far(e.rgb, look.eye) < 0.45 || e.name === look.eyeName) && tries++ < 40);
+      do { e = pickW(rng, eyeChoices()); } while ((far(e.rgb, look.eye) < 0.45 || e.name === look.eyeName) && tries++ < 40);
       pl.eye = e.rgb; pl.eyeName = e.name;
     } else if (variant === 'model') {
       const other = rng.pick(sameSex);
@@ -226,7 +226,7 @@ export function generateVisitor(seed, models, opts = {}) {
     const v = rng.pick(['height', 'eyes', 'dob', 'sex']);
     details.details = v;
     if (v === 'height') card.heightCm = heightCm + (rng.chance(0.5) ? 1 : -1) * rng.int(14, 26);
-    if (v === 'eyes') { let e; do { e = pickW(rng, EYE_COLORS); } while (e.name === look.eyeName || (look.eyeName.includes('Brown') && e.name.includes('Brown'))); card.eyeName = e.name; }
+    if (v === 'eyes') { let e; do { e = pickW(rng, eyeChoices()); } while (e.name === look.eyeName || (look.eyeName.includes('Brown') && e.name.includes('Brown'))); card.eyeName = e.name; }
     if (v === 'dob') { const y = Number(dob.slice(0, 4)) + (rng.chance(0.5) ? 1 : -1) * rng.int(3, 9); answers.dob = dateStr(y, rng.int(1, 12), rng.int(1, 28)); }
     if (v === 'sex') card.sex = sex === 'male' ? 'female' : 'male';
   }

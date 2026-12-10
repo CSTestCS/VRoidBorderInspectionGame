@@ -67,6 +67,15 @@ export function drawCardFront(spec, portrait, stamp = null) {
   for (let k = 0; k < 14; k++) { sx += rng.float(12, 26); sy = 590 + rng.float(-18, 14); g.quadraticCurveTo(sx - 8, sy + rng.float(-20, 20), sx, sy); }
   g.stroke();
   g.fillStyle = '#4b6070'; g.font = '15px Arial'; g.fillText('HOLDER SIGNATURE', 380, 620);
+  // a registrar's note, half rubbed off: not an official field, but it says something about the holder
+  const pers = spec.personality || spec.premade?.personality;
+  if (pers) {
+    g.save();
+    g.translate(742, 612); g.rotate(-0.035);
+    g.fillStyle = 'rgba(70,82,92,0.42)'; g.font = 'italic 19px Georgia, "Times New Roman", serif';
+    g.fillText(`temperament: ${pers}`, 0, 0);
+    g.restore();
+  }
   // machine readable strip
   g.fillStyle = 'rgba(255,255,255,0.45)'; g.fillRect(36, 520, 292, 96);
   g.fillStyle = '#26323a'; g.font = '19px "Consolas", monospace';

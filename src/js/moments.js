@@ -30,6 +30,14 @@ const L = {
     bold: ["Ha... wow. Sorry. Didn't expect that to hit me like that.", "Give me a moment. I... yeah. Just a moment.", "Ugh, look at me. Sorry. They'd laugh at me for crying.", "Sorry. Some days it's fine. Today, apparently not."],
     gruff: ["...", "...Give me a minute.", "Hm. ...Don't mind me.", "...Sorry. Dust. In the eyes."],
   },
+  griefHide: {
+    stoic: ['...', '...It happened.', '...It was a long time ago.', '...Next question.'],
+    proud: ["...Anyway. I don't dwell on it.", "...That's in the past. Let's move on.", "...I've made my peace with it. Don't look at me like that."],
+    grumpy: ['...Don\'t look at me like that. Next.', '...What? Do you want me to cry for you? Move on.', '...Tch. Forget I said anything.'],
+    suspicious: ['...Why do you care? ...Forget it.', "...That's none of your business. Not really.", '...Drop it.'],
+    calm: ["...It's alright. It was a while ago now.", '...I carry it. That\'s all.', '...Mm. We should continue.'],
+    any: ['...Anyway.', "...Let's keep going.", '...I\'m fine. Really.'],
+  },
   griefComforted: {
     shy: ["...Thank you. That means more than you know.", "...Okay. Okay. Thank you for waiting.", "You're kind. ...I'm alright now."],
     bold: ["Thanks. Really. They'd have liked you, I think.", "...Okay. I'm good. Thanks for not rushing me.", "Phew. Alright. Thanks, officer."],
@@ -227,7 +235,9 @@ const lineFor = (pool, tone, ctx) => {
 };
 
 // how readily each personality's feelings spill over, per kind of moment
-const GRIEF_CHANCE = { stoic: 0.3, weary: 0.6, shy: 0.75, nervous: 0.7, coward: 0.75, friendly: 0.65, cheerful: 0.55, calm: 0.45, polite: 0.55, grumpy: 0.35, proud: 0.3, suspicious: 0.35, chatty: 0.6 };
+// grief: how likely they are to break down, and (for the guarded) to visibly swallow it instead
+const GRIEF_CHANCE = { stoic: 0.04, proud: 0.07, grumpy: 0.12, suspicious: 0.1, calm: 0.3, weary: 0.6, shy: 0.75, nervous: 0.7, coward: 0.8, friendly: 0.65, cheerful: 0.5, polite: 0.45, chatty: 0.65 };
+const GRIEF_HIDE = { stoic: 0.7, proud: 0.75, grumpy: 0.6, suspicious: 0.6, calm: 0.45, polite: 0.35, cheerful: 0.35, weary: 0.15 };
 const TEMPER = { proud: 0.65, grumpy: 0.7, suspicious: 0.5, friendly: 0.08, cheerful: 0.05, chatty: 0.2, stoic: 0.25, calm: 0.1, weary: 0.15, polite: 0.05, shy: 0, nervous: 0.04, coward: 0 };
 const FRAGILE = { coward: 0.95, shy: 0.85, nervous: 0.8, polite: 0.45, weary: 0.35, friendly: 0.3, cheerful: 0.2, chatty: 0.3, calm: 0.15, suspicious: 0.2, stoic: 0.05, proud: 0.15, grumpy: 0.1 };
 const FLIRTY = { friendly: 0.4, cheerful: 0.45, chatty: 0.5, proud: 0.25, calm: 0.1, polite: 0.08, weary: 0.05, grumpy: 0.03, stoic: 0.03, suspicious: 0.03, shy: 0.1, nervous: 0.05, coward: 0.02 };
@@ -291,6 +301,8 @@ export class Moments {
     const p = V();
     for (let i = 1; i < n; i++) {
       p.lerpVectors(a, b, i / n); p.y = 0;
+      // the spot they stand on (a platform edge, a grate) is theirs to step off
+      if (Math.hypot(p.x - a.x, p.z - a.z) < 0.75) continue;
       const q = p.clone();
       col.collide(q, 0.15);
       if (Math.hypot(q.x - p.x, q.z - p.z) > 0.02) return false;
@@ -440,9 +452,27 @@ export class Moments {
   // 1. Choking up over someone they lost (called when they mention it)
   griefCheck(ch, text, delay) {
     if (!ch?.spec && !ch?.resident || this.busy(ch) || !mentionsLoss(text)) return;
-    const I = this.info(ch);
-    if (Math.random() > (GRIEF_CHANCE[I.pers] ?? 0.5) || !this.cooled(ch, 'grief', 90)) return;
-    setTimeout(() => this.grief(ch), Math.max(0, delay) * 1000 + 200);
+    const I = this.info(ch), r = Math.random(), cry = GRIEF_CHANCE[I.pers] ?? 0.5;
+    const kind = r < cry ? 'cry' : r < cry + (GRIEF_HIDE[I.pers] ?? 0) * (1 - cry) ? 'hide' : null;
+    if (!kind || !this.cooled(ch, 'grief', 90)) return;
+    setTimeout(() => (kind === 'cry' ? this.grief(ch) : this.griefHidden(ch)), Math.max(0, delay) * 1000 + 200);
+  }
+  // the guarded don't cry in front of an officer: a tight jaw, a look away, a change of subject
+  griefHidden(ch) {
+    return this.play(ch, 'griefHidden', async (st) => {
+      const I = this.info(ch), an = ch.animator;
+      this.mood(ch, { sad: 0.35, angry: I.pers === 'proud' || I.pers === 'grumpy' ? 0.25 : 0.05 });
+      an.lookWeight = 0;
+      an.play('glance');
+      await sleep(1300);
+      if (I.pers === 'proud') an.play('smoothHair'); else if (I.pers === 'stoic') an.play('lookDown'); else an.play('sigh');
+      ch.face.eyesClosed = 0.25;
+      await sleep(700);
+      ch.face.eyesClosed = 0;
+      an.lookWeight = st.lookW;
+      await this.line(st, pick(L.griefHide[I.pers] || L.griefHide.any), { emotion: I.pers === 'grumpy' || I.pers === 'suspicious' ? 'angry' : 'neutral' });
+      this.restoreFace(st);
+    });
   }
   grief(ch) {
     return this.play(ch, 'grief', async (st) => {
@@ -517,7 +547,7 @@ export class Moments {
       g.scare(run, 0.45);
       an.shiver = Math.max(an.shiver, 0.5);
       an.play('hyperventilate');
-      await this.line(st, lineFor(L.exposedPanic, I.tone), { emotion: 'scared', after: 0 });
+      await this.line(st, lineFor(L.exposedPanic, I.tone), { emotion: 'scared', after: 0, interrupt: true });
       an.play('hyperventilate'); an.play('clutchChest', 1);
       const pick = await this.choose([['breathe', '"Breathe with me. In... and out."'], ['tailor', '"The Haven tailor will make you new clothes. I\'ll see to it."'], ['go', '"There\'s no time for this. Go."']], 9);
       if (pick === 'breathe') {
@@ -575,7 +605,7 @@ export class Moments {
       an.play('shrinkBack');
       await sleep(600);
       an.play('hyperventilate');
-      await this.line(st, lineFor(L.fearPanic, I.tone), { emotion: 'scared', after: 0 });
+      await this.line(st, lineFor(L.fearPanic, I.tone), { emotion: 'scared', after: 0, interrupt: true });
       an.play(I.P.coward ? 'plead' : 'clutchChest'); an.play('tremble');
       const pick = await this.choose([['soothe', '"Hey. Nobody is going to hurt you."'], ['breathe', '"Breathe. Slowly. With me."'], ['snap', '"Pull yourself together!"']], 8);
       if (pick === 'soothe' || pick === 'breathe') {
@@ -692,7 +722,7 @@ export class Moments {
       ch.face.flash('surprised', 1, 1.2);
       this.mood(ch, { sad: 0.5, surprised: 0.4 });
       an.lookWeight = 0;
-      const yell = this.line(st, lineFor(L.rushStart, I.tone).replace('{item}', name.toLowerCase()), { emotion: 'shout', after: 0 });
+      const yell = this.line(st, lineFor(L.rushStart, I.tone).replace('{item}', name.toLowerCase()), { emotion: 'shout', after: 0, interrupt: true });
       an.play('rushReach');
       if (clear) await this.walkTo(st, go, 2.6, false); else await sleep(900);
       an.play('rushReach');
@@ -823,7 +853,7 @@ export class Moments {
       if (run) this.g.scare(run, 0.25);
       await sleep(500);
       an.play(why === 'tank' ? 'hyperventilate' : 'plead');
-      await this.line(st, lineFor(why === 'tank' ? L.tankBreak : L.interroBreak, I.tone), { emotion: I.tone === 'gruff' ? 'sad' : 'scared', after: 0 });
+      await this.line(st, lineFor(why === 'tank' ? L.tankBreak : L.interroBreak, I.tone), { emotion: I.tone === 'gruff' ? 'sad' : 'scared', after: 0, interrupt: true });
       an.play(I.tone === 'shy' ? 'sob' : 'headInHands');
       const opts = why === 'tank'
         ? [['calm', '"You caught it early. The ward cures this."'], ['cold', '"Just go to the ward."']]
@@ -941,7 +971,7 @@ export class Moments {
       this.mood(ch, { sad: 0.9 });
       an.play('shrinkBack');
       await sleep(500);
-      await this.line(st, lineFor(L.accusedHurt), { emotion: 'sad' });
+      await this.line(st, lineFor(L.accusedHurt), { emotion: 'sad', interrupt: true });
       an.play('sob');
       await sleep(2400);
       an.play('wipeEyes');

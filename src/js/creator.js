@@ -7,7 +7,7 @@ import { el, RNG, hex, fromHex } from './util.js';
 import { storeGet, storeSet } from './platform.js';
 import { Character } from './vrm/character.js';
 import { chooseUnderwear, composeUnderwear } from './vrm/underwear.js';
-import { SKIN_TONES, HAIR_NATURAL, HAIR_OLD, HAIR_DYED, EYE_COLORS, SCLERA, clothColor } from './palettes.js';
+import { SKIN_TONES, HAIR_NATURAL, HAIR_OLD, HAIR_DYED, EYE_COLORS, SCLERA, clothColor, CUSTOM_COLORS, setCustomColors, allEyes, allHair, allSkins } from './palettes.js';
 import { FIRST_F, FIRST_M, LAST } from './data.js';
 import { makeVoiceProfile } from './voice.js';
 import { randomHeightCm } from './visitor.js';
@@ -21,8 +21,11 @@ const nearest = (list, rgb) => {
   for (const [e] of list) { const d = Math.abs(e.rgb[0] - rgb[0]) + Math.abs(e.rgb[1] - rgb[1]) + Math.abs(e.rgb[2] - rgb[2]); if (d < bd) { bd = d; best = e; } }
   return best;
 };
-export const eyeNameFor = (rgb) => nearest(EYE_COLORS, rgb).name;
-export const hairNameFor = (rgb) => nearest([...HAIR_NATURAL, ...HAIR_OLD, ...HAIR_DYED], rgb).name;
+export const eyeNameFor = (rgb) => nearest(allEyes(), rgb).name;
+export const hairNameFor = (rgb) => nearest(allHair(), rgb).name;
+export const skinNameFor = (rgb) => nearest(allSkins(), rgb).name || null;
+export async function loadCustomColors() { setCustomColors(await storeGet('customColors')); }
+const saveCustomColors = () => storeSet('customColors', JSON.parse(JSON.stringify(CUSTOM_COLORS)));
 
 export async function loadPremades() { return (await storeGet('premades')) || []; }
 
@@ -233,6 +236,40 @@ export class CharacterCreator {
 
   markDirty() { this.dirty = true; if (this.saveBtn) this.saveBtn.disabled = false; }
 
+  // Your own named skin, hair and eye colours: they show up as presets above, and (unless set to
+  // "only my characters") random visitors can be generated with them. Eye colour names go on IDs.
+  customColorsPanel(color, L) {
+    const TYPES = [['skin', 'Skin'], ['hair', 'Hair'], ['eyes', 'Eyes']];
+    const FREQ = [['never', 'Only my characters'], ['rare', 'Rare in visitors'], ['uncommon', 'Uncommon in visitors'], ['common', 'Common in visitors']];
+    const commit = () => { saveCustomColors(); this.renderPanel(); };
+    const box = el('details', { class: 'ws-field', open: this._ccOpen || undefined, ontoggle: (e) => { this._ccOpen = e.target.open; } }, el('summary', {}, 'Your own colours…'));
+    for (const [k, label] of TYPES) {
+      for (const [i, c] of CUSTOM_COLORS[k].entries()) {
+        box.append(el('div', { style: { display: 'flex', gap: '4px', alignItems: 'center', marginTop: '4px' } },
+          el('span', { class: 'muted', style: { width: '34px', fontSize: '11px' } }, label),
+          color(c.rgb, (rgb) => { c.rgb = rgb; saveCustomColors(); }),
+          el('input', { value: c.name, maxlength: 24, style: { width: '110px' }, onchange: (e) => { c.name = e.target.value.trim() || c.name; commit(); } }),
+          el('select', { onchange: (e) => { c.freq = e.target.value; commit(); } }, FREQ.map(([v, t]) => el('option', { value: v, selected: v === c.freq }, t))),
+          el('button', { title: 'Use on this character', onclick: () => { L[k === 'eyes' ? 'eye' : k] = c.rgb.slice(); this.markDirty(); this.applyLook(); this.renderPanel(); } }, 'Use'),
+          el('button', { class: 'danger', title: 'Delete this colour', onclick: () => { CUSTOM_COLORS[k].splice(i, 1); commit(); } }, '✕')));
+      }
+    }
+    // add a new one (starts from this character's current colour)
+    const nw = { type: 'eyes', name: '', freq: 'rare', rgb: (L.eye || [0.4, 0.3, 0.2]).slice() };
+    const pickr = color(nw.rgb, (rgb) => { nw.rgb = rgb; });
+    const typeSel = el('select', { onchange: (e) => { nw.type = e.target.value; nw.rgb = (L[nw.type === 'eyes' ? 'eye' : nw.type] || nw.rgb).slice(); pickr.value = hex(nw.rgb); } }, TYPES.map(([v, t]) => el('option', { value: v, selected: v === 'eyes' }, t)));
+    const nameIn = el('input', { placeholder: 'Name, e.g. Violet', maxlength: 24, style: { width: '110px' }, oninput: (e) => { nw.name = e.target.value.trim(); } });
+    const freqSel = el('select', { onchange: (e) => { nw.freq = e.target.value; } }, FREQ.map(([v, t]) => el('option', { value: v, selected: v === 'rare' }, t)));
+    box.append(el('div', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center', marginTop: '8px' } }, typeSel, pickr, nameIn, freqSel,
+      el('button', { onclick: () => {
+        if (!nw.name) { this.ui.toast('Give the colour a name first.', 'warn'); nameIn.focus(); return; }
+        CUSTOM_COLORS[nw.type].push({ name: nw.name, rgb: nw.rgb.slice(), freq: nw.freq });
+        this._ccOpen = true; commit();
+      } }, 'Add colour')));
+    box.append(el('div', { class: 'muted', style: { fontSize: '11px', marginTop: '4px' } }, 'Custom colours appear as presets for every character. Eye colour names are printed on ID cards.'));
+    return box;
+  }
+
   renderPanel() {
     const p = this.cur, P = this.panel;
     const scroll = P.scrollTop;
@@ -276,9 +313,10 @@ export class CharacterCreator {
     P.append(el('h3', {}, 'Colours'));
     const L = p.look;
     const setC = (k, rgb) => { L[k] = rgb; this.markDirty(); this.applyLook(); this.renderPanel(); };
-    P.append(field('Skin', el('div', {}, color(L.skin, (rgb) => { L.skin = rgb; this.markDirty(); this.applyLook(); }), presets(SKIN_TONES, (rgb) => setC('skin', rgb)))));
-    P.append(field('Hair', el('div', {}, color(L.hair, (rgb) => { L.hair = rgb; this.markDirty(); this.applyLook(); }), presets([...HAIR_NATURAL, ...HAIR_OLD, ...HAIR_DYED], (rgb) => setC('hair', rgb)))));
-    P.append(field('Eyes', el('div', {}, color(L.eye, (rgb) => { L.eye = rgb; this.markDirty(); this.applyLook(); }), presets(EYE_COLORS, (rgb) => setC('eye', rgb)), el('div', { class: 'muted', style: { fontSize: '11px' } }, `ID card will say: ${eyeNameFor(L.eye)}`))));
+    P.append(field('Skin', el('div', {}, color(L.skin, (rgb) => { L.skin = rgb; this.markDirty(); this.applyLook(); }), presets(allSkins(), (rgb) => setC('skin', rgb)))));
+    P.append(field('Hair', el('div', {}, color(L.hair, (rgb) => { L.hair = rgb; this.markDirty(); this.applyLook(); }), presets(allHair(), (rgb) => setC('hair', rgb)))));
+    P.append(field('Eyes', el('div', {}, color(L.eye, (rgb) => { L.eye = rgb; this.markDirty(); this.applyLook(); }), presets(allEyes(), (rgb) => setC('eye', rgb)), el('div', { class: 'muted', style: { fontSize: '11px' } }, `ID card will say: ${eyeNameFor(L.eye)}`))));
+    P.append(this.customColorsPanel(color, L));
     const slotNames = { A: 'Clothing A', B: 'Clothing B', C: 'Clothing C', D: 'Clothing D', dark: 'Dark trims', light: 'Light trims' };
     for (const [k, label] of Object.entries(slotNames)) P.append(field(label, color(L.slots[k] || [0.5, 0.5, 0.5], (rgb) => { L.slots[k] = rgb; this.markDirty(); this.applyLook(); })));
 

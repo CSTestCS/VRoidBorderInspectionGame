@@ -324,7 +324,14 @@ export class Game {
     // a speaker always finishes their current line: a new one waits its turn
     const key = ch || this;
     const now = performance.now() / 1000;
-    const delay = key._busyUntil > now ? key._busyUntil - now + 0.25 : 0;
+    // the one exception: a shock cuts them off mid-sentence (and drops whatever they were about to say)
+    if (opts.interrupt && key._busyUntil > now) {
+      for (const q of key._lines || []) { try { q.v.stop?.(); } catch {} clearTimeout(q.timer); }
+      key._lines = [];
+      key._busyUntil = now;
+      ch?.face && (ch.face.talkUntil = ch.face.time);
+    }
+    const delay = key._busyUntil > now ? key._busyUntil - now + (opts.interrupt ? 0.05 : 0.25) : 0;
     const v = ch
       ? audio.voice(text, female, { profile: ch.voice, radio: behindGlass, pan: behindGlass ? 0 : pan, emotion, template, overrides: this.nameSay(ch), delay })
       : audio.voice(text, false, { profile: this.interrogatorVoice || (this.interrogatorVoice = makeVoiceProfile(4242, 'male', 'adult')), radio: true, template, delay });
@@ -337,7 +344,9 @@ export class Game {
       if (an && text.length > 28 && !an.walking && an.pose !== 'armsUp' && Math.random() < an.personality.gesture) an.play(Math.random() < 0.6 ? 'explain' : 'explainL');
       this.ui.subtitle(who || (ch?.spec ? this.speakerName(ch) : ''), text, Math.max(2.5, dur + 1.2));
     };
-    if (delay > 0) setTimeout(start, delay * 1000); else start();
+    const entry = { v, timer: delay > 0 ? setTimeout(start, delay * 1000) : null };
+    if (!delay) start();
+    key._lines = (key._lines || []).filter((q) => q.end > now).concat(Object.assign(entry, { end: now + delay + dur }));
     // talking about someone they lost can choke them up
     if (ch && !opts.moment) this.moments.griefCheck(ch, text, delay + dur);
     return delay + dur;
@@ -351,12 +360,13 @@ export class Game {
     if (pm.say.last) o[c.last.toLowerCase()] = pm.say.last;
     return o;
   }
-  react(kind, emotion = null, w = 0.8, run = this.run) {
+  react(kind, emotion = null, w = 0.8, run = this.run, opts = {}) {
     const r = run;
     if (!r?.ch) return;
     const trait = { admit: 'admit', admire: null, deny: 'deny', tank: 'tank', dressed: 'dressed', hoseStart: 'hose', hoseExpect: 'hose', interro: null }[kind];
     const line = this.pickLine(REACT[kind], r, trait);
-    if (line) this.say(r.ch, line);
+    // a startle cuts off whatever they were saying
+    if (line) this.say(r.ch, line, undefined, null, { interrupt: emotion === 'surprised' || opts.interrupt });
     if (emotion) r.ch.face.flash(emotion, w, 2.2);
   }
 
@@ -484,7 +494,7 @@ export class Game {
     run.shyTimer = setTimeout(() => { if (run.ch) { an.lookWeight = 0.4; } }, 14000);
     this.blush(run, 1, 0.55);
     const lines = SOIL_LINES[tone];
-    setTimeout(() => { if (run.ch) this.say(ch, lines[Math.floor(Math.random() * lines.length)]); }, 900);
+    setTimeout(() => { if (run.ch) this.say(ch, lines[Math.floor(Math.random() * lines.length)], undefined, null, { interrupt: true }); }, 900);
     setTimeout(() => { if (run.ch && Math.random() < 0.7) this.say(ch, SOIL_AFTER[Math.floor(Math.random() * SOIL_AFTER.length)]); }, 9000);
     run.fear = Math.max(0.6, run.fear - 0.2);
     this.favor(run, tone === 'gruff' ? -6 : -3);
@@ -503,11 +513,13 @@ export class Game {
       if (seen[p] !== 'pending') continue;
       const at = ch.boneWorld(bone); at.y += dy * sc;
       const v = at.sub(o), dist = v.length();
-      if (dist < 3.2 && v.normalize().dot(d) > Math.cos(0.17 + 0.05 / Math.max(0.5, dist))) { part = p; break; }
+      // a deliberate look: close, and aimed squarely at it (zooming in widens the margin a little)
+      const cone = 0.075 + 0.025 / Math.max(0.5, dist) + this.player.zoom * 0.03;
+      if (dist < 2.6 && v.normalize().dot(d) > Math.cos(cone)) { part = p; break; }
     }
-    if (!part) { run.uwLook = Math.max(0, (run.uwLook || 0) - dt); return; }
+    if (!part) { run.uwLook = Math.max(0, (run.uwLook || 0) - dt * 2); return; }
     run.uwLook = (run.uwLook || 0) + dt;
-    if (run.uwLook < 0.5) return;
+    if (run.uwLook < 1.1) return;
     run.uwLook = 0;
     seen[part] = true;
     const line = this.underwearSeen(run, part);
@@ -1197,7 +1209,7 @@ export class Game {
       s.cureDays = Math.max(s.cureDays || 0, 2);
       this.scare(run, 0.3);
       ch.face.flash('surprised', 0.9, 2);
-      setTimeout(() => this.run === run && this.say(ch, TICK_BURROW[Math.floor(Math.random() * TICK_BURROW.length)]), 600);
+      setTimeout(() => this.run === run && this.say(ch, TICK_BURROW[Math.floor(Math.random() * TICK_BURROW.length)], undefined, null, { interrupt: true }), 600);
     }
   }
 
@@ -1228,14 +1240,15 @@ export class Game {
     if (female && run.spec.underwear?.bra && !run.uwSeen.bra && !worn.some((o) => ['top', 'outer', 'onepiece'].includes(o.category))) run.uwSeen.bra = 'pending';
     // soiled clothes coming off are a fresh humiliation
     if (!uwLine && ['bottom', 'onepiece'].includes(cat) && (run.clothSoil || 0) > 0.2) { uwLine = pick(SOIL_CLOTHES); this.blush(run, 0.9); }
+    const startled = first && !run.expects;
     if (uwLine) {
-      if (first && !run.expects) { ch.face.flash('surprised', 0.8, 1.6); an.play('recoil'); }
-      this.say(ch, uwLine);
+      if (startled) { ch.face.flash('surprised', 0.8, 1.6); an.play('recoil'); }
+      this.say(ch, uwLine, undefined, null, { interrupt: startled });
       if (shy) this.scare(run, 0.04);
       return;
     }
-    if (first && ownStrip && Math.random() < 0.75) this.say(ch, pick(ownStrip));
-    else if (first && !run.expects && embarrassing) this.say(ch, pick(REACT.stripSurprise) + ' ' + pick(pool));
+    if (first && ownStrip && Math.random() < 0.75) this.say(ch, pick(ownStrip), undefined, null, { interrupt: startled });
+    else if (startled && embarrassing) this.say(ch, pick(REACT.stripSurprise) + ' ' + pick(pool), undefined, null, { interrupt: true });
     // don't talk over every single sock; plain items only sometimes get a comment
     else if (shy || first || Math.random() < (run.expects ? 0.35 : 0.6)) this.say(ch, pick(pool));
     if (first && !run.expects) { ch.face.flash('surprised', 0.8, 1.6); an.play('recoil'); }
@@ -2378,7 +2391,7 @@ export class Game {
       const fixedPupils = run.spec.problems.includes('fixedPupils') && !run.spec.cured;
       ch._pupil = fixedPupils ? damp(ch._pupil ?? 1.12, 1.12, 2, dt) : damp(ch._pupil ?? 1, 1 - 0.5 * lit, lit > (1 - (ch._pupil ?? 1)) * 2 ? 9 : 1.2, dt);
       ch.setPupil(ch._pupil);
-      if (lit > 0.3) { ch.face.squint = Math.max(ch.face.squint, 0.35 + lit * 0.4); if (!run._flinched) { run._flinched = true; run.lightHits = (run.lightHits || 0) + 1; if (run.lightHits >= 4) { run.lightHits = 0; this.moments.frustrated(ch, 'light'); } ch.face.flash('angry', 0.35, 1.2); ch.animator.play(Math.random() < 0.3 ? 'flinch' : 'flinchHead'); this.favor(run, -3); if (Math.random() < 0.4) this.react('flashlight', null, 0, run); } }
+      if (lit > 0.3) { ch.face.squint = Math.max(ch.face.squint, 0.35 + lit * 0.4); if (!run._flinched) { run._flinched = true; run.lightHits = (run.lightHits || 0) + 1; if (run.lightHits >= 4) { run.lightHits = 0; this.moments.frustrated(ch, 'light'); } ch.face.flash('angry', 0.35, 1.2); ch.animator.play(Math.random() < 0.3 ? 'flinch' : 'flinchHead'); this.favor(run, -3); if (Math.random() < 0.4) this.react('flashlight', null, 0, run, { interrupt: true }); } }
       else if (lit === 0) run._flinched = false;
     }
     this.updateXray();

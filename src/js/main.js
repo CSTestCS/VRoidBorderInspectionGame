@@ -12,7 +12,7 @@ import { resolveConfig } from './vrm/modelConfig.js';
 import { Game } from './game.js';
 import { Tutorial, makeTutorialVisitor } from './tutorial.js';
 import { Workshop } from './workshop.js';
-import { CharacterCreator, loadPremades } from './creator.js';
+import { CharacterCreator, loadPremades, loadCustomColors } from './creator.js';
 import { UnderwearStudio } from './underwearStudio.js';
 import { loadPron } from './pron.js';
 import { MAX_LEVELS } from './upgrades.js';
@@ -56,6 +56,7 @@ class App {
     try { this.builtinDefaults = await (await fetch('../assets/models/builtin-config.json')).json(); } catch { this.builtinDefaults = {}; }
     await loadWalkClips();
     this.premades = await loadPremades();
+    await loadCustomColors();
     await loadPron();
     this.configs = (await storeGet('modelConfigs')) || {};
     await this.loadModels();
