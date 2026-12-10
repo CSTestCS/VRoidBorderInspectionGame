@@ -463,7 +463,7 @@ export class Character {
     const q = this.opts.lowRes ? 0.5 : 1;
     for (const S of [this.surfBody, this.surfFace]) {
       if (!S) continue;
-      S.addLayer('damp', Math.round(256 * q));
+      S.addLayer('damp', Math.round((S === this.surfFace ? 512 : 256) * q)); // the face: fine enough for thin tear tracks
       paintDamp(this, S, { face: S === this.surfFace });
     }
     for (const m of this.skinMats) {
@@ -509,6 +509,17 @@ export class Character {
     if (on) { T.run = Math.min(1, T.run + dt * 0.45 * (0.5 + T.level)); T.wet = Math.min(1, T.wet + dt * 1.5); }
     else { T.wet = Math.max(0, T.wet - dt / 40); if (T.wet <= 0) T.run = 0; }
     this.dampSkin.hvTear.value = T.run;
+    // the tears wash a clean line through dirt, makeup and blood as they run
+    const F = this.surfFace, P = on && F?._tearPath, fx = F?.layers.fx;
+    if (P && fx) {
+      let any = false;
+      for (const s of P) {
+        if (s.done || s.u > T.run) continue;
+        s.done = true; any = true;
+        F.paint('fx', s.p, s.r, (i, t) => { const f = t < 0.6 ? 0.1 : 0.1 + 0.9 * (t - 0.6) / 0.4; fx.data[i] *= f; fx.data[i + 1] *= f; fx.data[i + 2] *= f; });
+      }
+      if (any) F.flush();
+    }
     this.dampSkin.hvTearWet.value = T.wet;
     // glistening eyes: glossier and brighter while crying, easing back afterwards
     const want = on ? T.level : 0;

@@ -131,6 +131,53 @@ export function vertexProps(ch, geometry) {
 // ---- tears: a path down each cheek, painted into the face's damp layer (alpha channel) -------
 // The value falls from 1 under the eye to ~0.25 at the jaw, so the shader can reveal a tear
 // running down as the crying level rises. Returns the vertex at the jaw end of each path, for drips.
+// the inner corner of each eye (the tear duct): on the rim of the face mesh's eye opening, the
+// point nearest the middle of the face
+function tearDucts(ch, surf, fz) {
+  const pos = surf.bindPos, nrm = surf.normals;
+  // the eye openings: where the eye-white meshes are (the eye bones sit deep in the head, near the middle)
+  const whites = [];
+  ch.vrm.scene.traverse((o) => { if (o.isMesh && ch.scleraMats.includes(o.material)) whites.push(o); });
+  if (!whites.length) return [null, null];
+  // weld split vertices (UV seams) so only real holes count as rims
+  const key = (v) => `${Math.round(pos[v * 3] * 2e4)},${Math.round(pos[v * 3 + 1] * 2e4)},${Math.round(pos[v * 3 + 2] * 2e4)}`;
+  const weld = new Map(), id = new Int32Array(pos.length / 3);
+  for (const v of surf.usedVerts) { const k = key(v); if (!weld.has(k)) weld.set(k, v); id[v] = weld.get(k); }
+  const edges = new Map();
+  for (let t = 0; t < surf.triCount; t++) {
+    for (let j = 0; j < 3; j++) {
+      const a = id[surf.vi(t, j)], b = id[surf.vi(t, (j + 1) % 3)];
+      if (a === b) continue;
+      const k = a < b ? a * 4194304 + b : b * 4194304 + a;
+      edges.set(k, (edges.get(k) || 0) + 1);
+    }
+  }
+  const rim = [];
+  for (const [k, n] of edges) if (n === 1) rim.push(Math.floor(k / 4194304), k % 4194304);
+  // the innermost point of each eye white (bind space is shared by the face's parts)
+  const inner = [null, null]; // [x > 0 side, x < 0 side]
+  for (const w of whites) {
+    const pa = w.geometry.attributes.position, idx = w.geometry.index;
+    const n = idx ? idx.count : pa.count;
+    for (let i = 0; i < n; i++) {
+      const v = idx ? idx.getX(i) : i;
+      const x = pa.getX(v), sd = x > 0 ? 0 : 1;
+      if (!inner[sd] || Math.abs(x) < Math.abs(inner[sd].x)) inner[sd] = new THREE.Vector3(x, pa.getY(v), pa.getZ(v));
+    }
+  }
+  return inner.map((c) => {
+    if (!c) return null;
+    // the face's own rim vertex there (the corner of the eye opening)
+    let best = -1, bd = Infinity;
+    for (const v of rim) {
+      if (nrm[v * 3 + 2] * fz < -0.3) continue;
+      const d = Math.hypot(pos[v * 3] - c.x, pos[v * 3 + 1] - c.y, (pos[v * 3 + 2] - c.z) * 0.5);
+      if (d < bd) { bd = d; best = v; }
+    }
+    return best >= 0 && bd < 0.008 ? new THREE.Vector3(pos[best * 3], pos[best * 3 + 1], pos[best * 3 + 2]) : c;
+  });
+}
+
 export function paintTears(ch, surf) {
   if (!surf?.layers?.damp || surf._tears) return surf?._tears || [];
   const lEye = bindBone(ch, 'leftEye'), rEye = bindBone(ch, 'rightEye'), head = bindBone(ch, 'head');
@@ -151,29 +198,33 @@ export function paintTears(ch, surf) {
     // keep the path smooth: the asked-for x/y, at the depth of the nearest face vertex
     const out = new THREE.Vector3(x, y, pos[best * 3 + 2]); out.v = best; return out;
   };
-  const ends = [];
+  const ends = [], path = [];
   const L = surf.layers.damp, d = L.data;
   const eyeR = Math.abs(lEye.x - rEye.x) * 0.5;
-  for (const eye of [lEye, rEye]) {
+  const ducts = tearDucts(ch, surf, fz);
+  [lEye, rEye].forEach((eye, e) => {
     const side = Math.sign(eye.x - (lEye.x + rEye.x) / 2) || 1;
-    const x0 = eye.x - side * eyeR * 0.08, y0 = eye.y - 0.014 * k;
-    const len = 0.075 * k, steps = 70;
+    const duct = ducts[side > 0 ? 0 : 1];
+    const x0 = duct ? duct.x : eye.x - side * eyeR * 0.6, y0 = duct ? duct.y : eye.y - 0.008 * k;
+    const len = 0.08 * k, steps = 80;
     let last = null;
     const wob = Math.random() * 6;
     for (let s = 0; s <= steps; s++) {
       const u = s / steps;
-      // runs down the cheek, drifting a little outward, with a slight wander
-      const x = x0 + side * (u * 0.012 * k + Math.sin(u * 5 + wob) * 0.0025 * k), y = y0 - u * len;
-      const p = onFace(x, y);
+      // from the duct down beside the nose, curving out over the cheek, with a slight wander
+      const x = x0 + side * (u * u * 0.016 * k + Math.sin(u * 5 + wob) * 0.0015 * k), y = y0 - u * len;
+      const p = s === 0 && duct ? Object.assign(duct.clone(), { v: -1 }) : onFace(x, y);
       if (!p) continue;
-      last = p;
+      if (p.v >= 0) last = p;
       const val = 255 * (1 - 0.75 * u);
-      const r = (0.0032 + u * 0.0012) * k;
-      surf.paint('damp', p, r, (i, t) => { const v = val * (t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4); if (v > d[i + 3]) d[i + 3] = v; });
+      const r = (0.0015 + u * 0.0007) * k;
+      surf.paint('damp', p, r, (i, t) => { const v = val * (t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45); if (v > d[i + 3]) d[i + 3] = v; });
+      if (s % 2 === 0) path.push({ p, r: r * 1.4, u, done: false });
     }
     if (last) ends.push(last.v);
-  }
+  });
   L.dirty = true;
   surf.flush();
+  surf._tearPath = path;
   return (surf._tears = ends);
 }
