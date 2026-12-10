@@ -148,7 +148,8 @@ export function paintTears(ch, surf) {
       if (d < bd) { bd = d; best = v; }
     }
     if (best < 0) return null;
-    const out = new THREE.Vector3(pos[best * 3], pos[best * 3 + 1], pos[best * 3 + 2]); out.v = best; return out;
+    // keep the path smooth: the asked-for x/y, at the depth of the nearest face vertex
+    const out = new THREE.Vector3(x, y, pos[best * 3 + 2]); out.v = best; return out;
   };
   const ends = [];
   const L = surf.layers.damp, d = L.data;
@@ -156,7 +157,7 @@ export function paintTears(ch, surf) {
   for (const eye of [lEye, rEye]) {
     const side = Math.sign(eye.x - (lEye.x + rEye.x) / 2) || 1;
     const x0 = eye.x - side * eyeR * 0.08, y0 = eye.y - 0.014 * k;
-    const len = 0.075 * k, steps = 26;
+    const len = 0.075 * k, steps = 70;
     let last = null;
     const wob = Math.random() * 6;
     for (let s = 0; s <= steps; s++) {
@@ -167,7 +168,7 @@ export function paintTears(ch, surf) {
       if (!p) continue;
       last = p;
       const val = 255 * (1 - 0.75 * u);
-      const r = (0.0028 + u * 0.0012) * k;
+      const r = (0.0032 + u * 0.0012) * k;
       surf.paint('damp', p, r, (i, t) => { const v = val * (t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4); if (v > d[i + 3]) d[i + 3] = v; });
     }
     if (last) ends.push(last.v);

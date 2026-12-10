@@ -117,7 +117,8 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
   float hvSo = smoothstep(1.0 - hvSoil, 1.07 - hvSoil, hvD.g) * step(0.002, hvSoil);
   hvWet = max(hvWet, hvSw * 0.8);
   // tear streaks: revealed from the eye downward as the tear runs, wet until they dry
-  hvWet = max(hvWet, smoothstep(1.0 - hvTear, 1.05 - hvTear, hvD.a) * step(0.002, hvTear) * hvTearWet);
+  float hvTr = smoothstep(1.0 - hvTear, 1.05 - hvTear, hvD.a) * step(0.002, hvTear) * hvTearWet;
+  hvWet = max(hvWet, hvTr);
   // embarrassment: the cheeks flush
   // exponential tint so the intensity setting has no ceiling: high gains also push the faint edges of the patch red
   diffuseColor.rgb *= pow(vec3(1.02, 0.66, 0.64), vec3(min(hvD.b * hvBlush * hvBlushGain * 0.75, 60.0)));
@@ -140,20 +141,25 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
   vec3 hvBloodC = mix(vec3(0.36, 0.025, 0.02), vec3(0.16, 0.01, 0.01), hvN);
   diffuseColor.rgb = mix(diffuseColor.rgb, hvBloodC, clamp(hvF.g * 1.1, 0.0, 1.0));
   diffuseColor.rgb *= 1.0 - hvWet * 0.1;
+  // a tear track: glassy, a touch darker, with a thin bright line where it catches the light
+  diffuseColor.rgb *= 1.0 - hvTr * 0.1;
 `;
       roughCode = `
   roughnessFactor = mix(roughnessFactor, 0.28, hvWet);
+  roughnessFactor = mix(roughnessFactor, 0.06, hvTr);
   roughnessFactor = mix(roughnessFactor, 0.85, clamp(hvF.r, 0.0, 1.0) * (1.0 - hvWet));
 `;
       emissiveCode = `
   totalEmissiveRadiance += hvGlowColor * texture2D(hvGlow, vMapUv).r * hvUvSpot() * 3.0;
   ${radGlow}
+  float hvTrV = 1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0);
+  totalEmissiveRadiance += vec3(0.9, 0.93, 1.0) * hvTr * (0.03 + 0.18 * hvTrV * hvTrV) * smoothstep(0.35, 0.95, hvD.a);
   // cosmetics fluoresce a pale blue-white under UV, giving away concealed skin
   totalEmissiveRadiance += vec3(0.62, 0.7, 1.0) * clamp(texture2D(hvFx, vMapUv).b * hvFxOn * 1.3, 0.0, 1.0) * hvUvSpot() * 1.8;
 `;
       lightCode = `
   #ifdef USE_CLEARCOAT
-  material.clearcoat = hvWet * 0.6;
+  material.clearcoat = max(hvWet * 0.6, hvTr);
   material.clearcoatRoughness = 0.12;
   #endif
 `;
