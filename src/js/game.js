@@ -28,6 +28,7 @@ import * as FX from './vrm/fx.js';
 import { makeResident } from './haven/residents.js';
 import { Haven } from './haven/haven.js';
 import { interrogationScript } from './interrogation.js';
+import { Moments } from './moments.js';
 
 // visitors' walking pace (m/s)
 const WALK = 1.5;
@@ -61,6 +62,7 @@ export class Game {
     this.paused = false;
     this.busy = false;
     this.objectViewer = null;
+    this.moments = new Moments(this); // emotional beats: grief, panic, temper, joy (see moments.js)
   }
 
   on(evt, fn) { if (!this.listeners.has(evt)) this.listeners.set(evt, new Set()); this.listeners.get(evt).add(fn); return () => this.listeners.get(evt).delete(fn); }
@@ -86,7 +88,7 @@ export class Game {
     this.player.invertY = !!this.app.settings.invertY;
     this.player.radiationFn = (p, fwd, level) => this.radiationAt(p, level);
     this.player.detectFn = (p) => this.metalNear(p);
-    this.player.extraColliders = () => (this.run?.ch && this.run.phase !== 'gone' ? [{ x: this.run.ch.root.position.x, z: this.run.ch.root.position.z, r: 0.25 }] : []);
+    this.player.extraColliders = () => (this.run?.ch && this.run.phase !== 'gone' ? [{ x: this.run.ch.root.position.x, z: this.run.ch.root.position.z, r: this.moments.close ? 0.02 : 0.25 }] : []);
     this.player.onSpray = (o, d, dt) => this.onSpray(o, d, dt);
     this.player.aimDistanceFn = (origin, dir) => {
       const hit = this.run?.proxies?.raycast(origin, dir, 6, ['skin', 'hair', 'item']);
@@ -336,8 +338,9 @@ export class Game {
       this.ui.subtitle(who || (ch?.spec ? this.speakerName(ch) : ''), text, Math.max(2.5, dur + 1.2));
     };
     if (delay > 0) setTimeout(start, delay * 1000); else start();
+    // talking about someone they lost can choke them up
+    if (ch && !opts.moment) this.moments.griefCheck(ch, text, delay + dur);
     return delay + dur;
-    return dur;
   }
   // a premade character's own pronunciation of their name
   nameSay(ch) {
@@ -972,6 +975,7 @@ export class Game {
         else { this.react('returnItem', 'happy', 0.4); this.favor(run, 6); this.ui.toast('Item kept with the visitor\'s belongings.'); }
         this.emit('objectDecided', { type: o.type, choice });
         m.close();
+        if (choice === 'confiscate') setTimeout(() => this.moments.rushCheck(run, 'bin', { bad: o.bad, name: def.label || 'things' }), 400);
       };
       const content = el('div', {},
         itemId === 'body' ? el('p', {}, 'Taped to the visitor\'s ', el('b', {}, BODY_SPOTS[o.spot]?.label || 'body'), ':') : el('p', {}, 'You found something in the ', el('b', {}, run.ch.items.get(itemId).name.toLowerCase()), '.'),
@@ -1008,7 +1012,7 @@ export class Game {
       run.ch.animator.setPose('shy');
       // heaters keep a stripped visitor comfortable; an unheated room leaves them shivering
       if (this.lv.room >= 2) { run.ch.animator.mood = 'calm'; run.ch.face.setBase({ relaxed: 0.15 }); this.favor(run, 3); }
-      else { run.ch.animator.mood = 'cold'; run.ch.face.setBase({ sad: 0.25 }); if (this.lv.room === 0) { run.ch.animator.shiver = 0.6; this.favor(run, -2); } }
+      else { run.ch.animator.mood = 'cold'; run.ch.face.setBase({ sad: 0.25 }); if (this.lv.room === 0) { run.ch.animator.shiver = 0.6; this.favor(run, -2); if (Math.random() < 0.45) setTimeout(() => { if (this.run === run && !run.clothesReturned && !run.inBath) this.moments.frustrated(run.ch, 'cold'); }, 5000 + Math.random() * 4000); } }
       this.setObjective(`All clothing removed. Finish sorting, then ${this.washHint()} ${K('arms')} raise arms, ${K('turn')} turn around.`);
     }
   }
@@ -1277,9 +1281,10 @@ export class Game {
       this.world.incGlow.material.emissiveIntensity = 4;
       this.world.incLight.intensity = 6;
       setTimeout(() => { this.world.incGlow.material.emissiveIntensity = 0.6; this.world.incLight.intensity = 0.6; }, 1600);
-      this.react('burn', 'sad', 0.8);
-      run.ch.animator.play('shake');
-      this.favor(run, CONTAMINATED.includes(run.spec.clothing[c.itemId]) ? -3 : -15);
+      const contaminated = CONTAMINATED.includes(run.spec.clothing[c.itemId]);
+      // sometimes they lunge for it, too late
+      if (!this.moments.rushCheck(run, 'burn', { contaminated, name: c.name })) { this.react('burn', 'sad', 0.8); run.ch.animator.play('shake'); }
+      this.favor(run, contaminated ? -3 : -15);
       this.ui.toast(`${c.name} burned.`, 'warn');
     }
     this.emit('deposited', { itemId: c.itemId, dest });
@@ -1372,8 +1377,26 @@ export class Game {
     const run = this.run;
     if (!run?.ch || !['decon', 'hose', 'inspect'].includes(run.phase)) return;
     if (this.player.pos.z < 9) return; // must be in the washroom
+    if (this.moments.busy(run.ch)) return; // they're in no state to listen right now
+    // being ordered back and forth wears thin
+    const now = performance.now() / 1000;
+    run.cmdTimes = (run.cmdTimes || []).filter((t) => now - t < 25).concat(now);
+    const P = personalityOf(run.spec);
+    if (run.cmdTimes.length >= (['grumpy', 'proud'].includes(run.spec.personality) ? 5 : 7)) { run.cmdTimes = []; this.ui.subtitle('You', cmd === 'arms' ? (run.armsUp ? 'Lower your arms.' : 'Raise your arms.') : 'Turn around.', 1.5); this.moments.frustrated(run.ch, 'commands'); return; }
     if (cmd === 'arms') {
       run.armsUp = !run.armsUp;
+      // a proud or resentful visitor makes a show of taking their time
+      const defiant = run.armsUp && !run.defied && (run.favor ?? 0) < -20 && ['proud', 'grumpy', 'suspicious'].includes(run.spec.personality) && Math.random() < 0.5;
+      if (defiant) {
+        run.defied = true;
+        const an = run.ch.animator, prev = an.armStyle;
+        an.armStyle = 'crossed'; an.play('eyeRoll'); run.ch.face.flash('angry', 0.6, 2);
+        this.say(run.ch, ['...Fine. Happy now?', '...Seriously? ...Fine.', '*sigh* ...If you insist.', '...Whatever.'][Math.floor(Math.random() * 4)]);
+        setTimeout(() => { if (run.armsUp && run.ch) { an.armStyle = prev; an.setPose('armsUp'); this.rebake(1500); } }, 1900);
+        this.ui.subtitle('You', 'Raise your arms.', 1.5);
+        this.emit('command', cmd);
+        return;
+      }
       run.ch.animator.setPose(run.armsUp ? 'armsUp' : (this.removableItems().every((o) => o.removed) ? 'shy' : 'idle'));
       if (run.armsUp) this.react('armsUp'); else this.react('armsDown');
       this.ui.subtitle('You', run.armsUp ? 'Raise your arms.' : 'Lower your arms.', 1.5);
@@ -1400,7 +1423,8 @@ export class Game {
     run.armsUp = false;
     this.world.washerLamp.material.emissiveIntensity = 0;
     audio.washer();
-    this.react('dressed', 'relaxed', 0.6);
+    if (this.moments.flirtCheck(run.ch)) setTimeout(() => this.moments.flirt(run.ch), 600);
+    else this.react('dressed', 'relaxed', 0.6);
     const burned = Object.entries(run.fate).filter(([, f]) => f === 'burn').length;
     this.ui.toast(burned ? `Clothes returned (${burned} item${burned > 1 ? 's' : ''} burned).` : 'Clothes returned.');
     this.rebake(300);
@@ -1471,14 +1495,15 @@ export class Game {
       this.favor(run, choice === 'admit' ? 25 : -50);
       if (choice === 'admit') this.admitResident(run, 'admit');
       this.scare(run, choice === 'admit' ? -0.5 : 0.35);
-      this.react(choice, choice === 'admit' ? 'happy' : 'sad', 1);
-      ch.animator.play(choice === 'admit' ? 'nod' : 'shake');
       ch.face.setBase(choice === 'admit' ? { happy: 0.5 } : { sad: 0.6, angry: 0.2 });
       run.phase = 'leaving';
+      ch.animator.setPose('idle');
+      // how they take the news: a moment of their own, or the usual few words
+      const moment = this.verdictMoment(run, choice);
+      if (!moment) { this.react(choice, choice === 'admit' ? 'happy' : 'sad', 1); ch.animator.play(choice === 'admit' ? 'nod' : 'shake'); }
       const door = choice === 'admit' ? this.world.doors.haven : this.world.doors.waste;
       const dpos = choice === 'admit' ? SPOTS.havenDoor : SPOTS.wasteDoor;
-      ch.animator.setPose('idle');
-      await sleep(1200);
+      await (moment ? moment() : sleep(1200));
       door.set(1); audio.bigDoor();
       await this.walkPath(ch, [new THREE.Vector3(dpos.x, 0, dpos.z - 0.9), new THREE.Vector3(dpos.x, 0, dpos.z + 1.2)], WALK);
       door.set(0);
@@ -1486,8 +1511,9 @@ export class Game {
     } else if (choice === 'tank') {
       this.favor(run, -8);
       this.scare(run, 0.2);
-      this.react('tank', 'sad', 0.8);
-      await sleep(1500);
+      const moment = this.verdictMoment(run, 'tank');
+      if (!moment) this.react('tank', 'sad', 0.8);
+      await (moment ? moment() : sleep(1500));
       const i = this.tanks.findIndex((t) => !t);
       const patient = { spec: run.spec, ch: null, level: run.spec.cureDays ? 100 : 0, daysIn: 0, checkedToday: true, idStamp: run.idStamp, run, arriving: true };
       this.tanks[i] = patient;
@@ -1506,14 +1532,40 @@ export class Game {
     } else if (choice === 'interro') {
       this.favor(run, -20);
       this.scare(run, 0.4);
-      this.react('interro', 'angry', 0.7);
       run.proxies?.dispose();
       if (run.armsUp) { run.armsUp = false; ch.animator.setPose('idle'); }
+      const moment = this.verdictMoment(run, 'interro');
+      if (moment) await moment(); else this.react('interro', 'angry', 0.7);
       if (!run.clothesReturned) this.world.washerLamp.material.emissiveIntensity = 0;
       this.recordResults(run.spec, this.evaluate(run, 'interro'));
       this.noteAttitude(run);
       await this.sendToInterrogation(run);
     }
+  }
+
+  // An emotional reaction to the officer's decision, chosen by who they are and how they feel:
+  // returns a function that plays it (and resolves when they're ready to move on), or null.
+  verdictMoment(run, choice, { ctx = 'admit', strength = 0, inPlace = false } = {}) {
+    const M = this.moments, ch = run.ch;
+    if (!ch || M.busy(ch)) return null;
+    const timed = (fn, min = 1200) => async () => { const t0 = performance.now(); await fn(); const left = min - (performance.now() - t0); if (left > 0) await sleep(left); };
+    if (choice === 'admit') {
+      if (ctx === 'admit' && M.exposedPanicCheck(run)) return timed(() => M.exposedPanic(run));
+      const f = run.favor ?? 0;
+      if (Math.random() < clamp((f + 15) / 90, 0.2, 0.95) || strength >= 0.9) return timed(() => M.joy(ch, ctx, { strength, inPlace }));
+      return null;
+    }
+    if (choice === 'deny') {
+      if (M.temperCheck(ch, 0.1)) return timed(() => M.outburst(ch, 'deny'));
+      if (Math.random() < 0.55) return timed(() => M.sorrow(ch));
+      return null;
+    }
+    if (choice === 'tank') return M.breakdownCheck(ch, 'tank') ? timed(() => M.breakdown(ch, 'tank'), 1500) : null;
+    if (choice === 'interro') {
+      if (M.temperCheck(ch)) return timed(() => M.outburst(ch, 'interro'), 0);
+      if (M.breakdownCheck(ch, 'interro')) return timed(() => M.breakdown(ch, 'interro'), 0);
+    }
+    return null;
   }
 
   // Walk a visitor to the interrogation cell and sit them at the table.
@@ -1784,8 +1836,10 @@ export class Game {
     ch.animator.lookTarget = this.engine.camera;
     ch.lookAt(this.engine.camera);
     ch.face.setBase(choice === 'admit' ? { happy: 0.3 } : { sad: 0.5, angry: 0.3 });
-    this.react(choice === 'admit' ? 'admit' : 'deny', choice === 'admit' ? 'happy' : 'angry', 0.8, run);
-    await sleep(1200);
+    await sleep(500);
+    const moment = this.verdictMoment(run, choice === 'admit' ? 'admit' : 'deny', { ctx: 'cleared', strength: choice === 'admit' ? 0.5 : 0 });
+    if (moment) await moment();
+    else { this.react(choice === 'admit' ? 'admit' : 'deny', choice === 'admit' ? 'happy' : 'angry', 0.8, run); await sleep(1200); }
     // held without their clothes: they get them back on the way out of the cell
     if (!run.clothesReturned) {
       this.dressVisitor(run);
@@ -1910,17 +1964,18 @@ export class Game {
     // a severe case that was cured and simply let in remembers this officer
     const s = run.spec;
     const severe = s.cureDays >= 3 || ['discoloredSclera', 'discoloredSkin', 'biteMarks', 'radiation', 'fixedPupils'].filter((p) => s.problems.includes(p)).length >= 2;
-    if (choice === 'admit' && severe && !run.early) { run.admire = true; this.favor(run, 100); this.react('admire', 'happy', 1, run); }
-    else if (choice === 'admit') { this.favor(run, 20); this.react('admit', 'happy', 0.9, run); }
+    let moment = null;
+    if (choice === 'admit' && severe && !run.early) { run.admire = true; this.favor(run, 100); moment = this.verdictMoment(run, 'admit', { ctx: 'cured', strength: 1 }); if (!moment) this.react('admire', 'happy', 1, run); }
+    else if (choice === 'admit') { this.favor(run, 20); moment = this.verdictMoment(run, 'admit', { ctx: 'cured', strength: 0.6 }); if (!moment) this.react('admit', 'happy', 0.9, run); }
     if (choice === 'admit') this.admitResident(run, 'cured');
-    else if (choice === 'deny') { this.favor(run, -60); this.react('deny', 'sad', 1, run); }
+    else if (choice === 'deny') { this.favor(run, -60); moment = this.verdictMoment(run, 'deny'); if (!moment) this.react('deny', 'sad', 1, run); }
     this.noteAttitude(run);
-    if (choice === 'interro') { this.favor(run, -25); this.noteAttitude(run); this.react('interro', 'angry', 0.7, run); await this.sendToInterrogation(run); return; }
+    if (choice === 'interro') { this.favor(run, -25); this.noteAttitude(run); moment = this.verdictMoment(run, 'interro'); if (moment) await moment(); else this.react('interro', 'angry', 0.7, run); await this.sendToInterrogation(run); return; }
     this.run = null;
     this.updateHUD();
     this.prepareNext();
     this.setObjective(this.queue.length ? 'Return to the booth and call the next visitor (<b>NEXT</b> button).' : 'All visitors processed. Press <b>NEXT</b> in the booth to end your shift.');
-    await sleep(1500);
+    await (moment ? moment() : sleep(1500));
     await this.walkOut(run, choice === 'admit');
   }
 
@@ -2259,6 +2314,7 @@ export class Game {
   update(dt) {
     if (!this.active) return;
     this.player.update(dt);
+    this.moments.update(dt);
     // characters (deduplicated: someone can be both walking and the current visitor)
     const set = new Set();
     if (this.run?.ch) set.add(this.run.ch);
@@ -2322,12 +2378,12 @@ export class Game {
       const fixedPupils = run.spec.problems.includes('fixedPupils') && !run.spec.cured;
       ch._pupil = fixedPupils ? damp(ch._pupil ?? 1.12, 1.12, 2, dt) : damp(ch._pupil ?? 1, 1 - 0.5 * lit, lit > (1 - (ch._pupil ?? 1)) * 2 ? 9 : 1.2, dt);
       ch.setPupil(ch._pupil);
-      if (lit > 0.3) { ch.face.squint = Math.max(ch.face.squint, 0.35 + lit * 0.4); if (!run._flinched) { run._flinched = true; ch.face.flash('angry', 0.35, 1.2); ch.animator.play(Math.random() < 0.3 ? 'flinch' : 'flinchHead'); this.favor(run, -3); if (Math.random() < 0.4) this.react('flashlight', null, 0, run); } }
+      if (lit > 0.3) { ch.face.squint = Math.max(ch.face.squint, 0.35 + lit * 0.4); if (!run._flinched) { run._flinched = true; run.lightHits = (run.lightHits || 0) + 1; if (run.lightHits >= 4) { run.lightHits = 0; this.moments.frustrated(ch, 'light'); } ch.face.flash('angry', 0.35, 1.2); ch.animator.play(Math.random() < 0.3 ? 'flinch' : 'flinchHead'); this.favor(run, -3); if (Math.random() < 0.4) this.react('flashlight', null, 0, run); } }
       else if (lit === 0) run._flinched = false;
     }
     this.updateXray();
     // sweat, fear and the rest; then drips from anyone wet nearby
-    if (run?.ch) { this.updateBody(run, dt); this.updateExtras(run); this.watchUnderwear(run, dt); }
+    if (run?.ch) { this.updateBody(run, dt); this.updateExtras(run); this.watchUnderwear(run, dt); if (['decon', 'hose', 'inspect'].includes(run.phase) && !run.inBath && !run.washing) this.moments.fearCheck(run); }
     if (this.interro?.run?.ch && this.interro.run !== run) this.updateBody(this.interro.run, dt);
     for (const ch of chars) if (ch.root.visible && this.player.pos.distanceTo(ch.root.position) < 12) emitDrips(ch, this.drips, dt);
     this.drips.update(dt);

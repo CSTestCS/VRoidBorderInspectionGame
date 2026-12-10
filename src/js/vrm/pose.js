@@ -209,6 +209,38 @@ const GESTURES = {
   reachOut: { dur: 1.6, fk: (t, s, d) => { const k = env(t, d, 0.2, 0.5); return { rightUpperArm: [0, 0.8 * k, -0.6 * k], rightLowerArm: [0, 0.2 * k, 0], spine: [0.08 * k, 0, 0] }; } },
   stretch: { dur: 3.2, fk: (t, s, d) => { const k = env(t, d, 0.8, 0.9); return { spine: [-0.12 * k, 0, 0], chest: [-0.08 * k, 0, 0], head: [-0.2 * k, 0, 0], leftShoulder: [0, 0, 0.15 * k], rightShoulder: [0, 0, -0.15 * k] }; } },
   footTap: { dur: 2.6, foot: (t, s, d) => ({ side: s, lift: Math.max(0, Math.sin(t * 9)) * 0.035 * env(t, d, 0.2, 0.3) }) },
+  // ---- emotional moments (see moments.js) ----
+  // crying: shoulders jolt with each sob, head hangs
+  sob: { dur: 3.4, fk: (t, s, d) => { const k = env(t, d, 0.4, 0.8); const j = Math.max(0, Math.sin(t * 8.5)) ** 2 * k; return { spine: [0.06 * k, 0, 0], chest: [0.06 * k + 0.05 * j, 0, 0], neck: [0.12 * k, 0, 0], head: [0.28 * k + 0.05 * j, 0, 0.04 * s * k], leftShoulder: [0, 0, 0.07 * k + 0.07 * j], rightShoulder: [0, 0, -0.07 * k - 0.07 * j] }; } },
+  wipeEyes: { dur: 2.6, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'head', off: [0.035 * s + Math.sin(t * 6) * 0.018, 0.05, 0.1], w: env(t, d, 0.45, 0.6), pole: [0.5, -0.8, 0.2], curl: 0.55 } }), fk: (t, s, d) => ({ head: [0.16 * env(t, d), -0.08 * s * env(t, d), 0] }) },
+  // panic: fast shallow breaths, shoulders hunched
+  hyperventilate: { dur: 3.2, fk: (t, s, d) => { const k = env(t, d, 0.3, 0.8); const b = Math.sin(t * 15); return { spine: [0.05 * k, 0, 0], chest: [-0.05 * b * k, 0, 0], leftShoulder: [0, 0, (0.13 + 0.05 * b) * k], rightShoulder: [0, 0, -(0.13 + 0.05 * b) * k], head: [(0.06 + 0.03 * b) * k, Math.sin(t * 3.1) * 0.12 * k, 0] }; } },
+  clutchChest: { dur: 3.4, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'chest', off: [0.03 * s, 0.07, 0.17], w: env(t, d, 0.35, 0.7), pole: [0.6, -0.8, 0.1], curl: 0.85 } }), fk: (t, s, d) => ({ spine: [0.09 * env(t, d), 0, 0], head: [0.16 * env(t, d), 0, 0] }) },
+  tremble: { dur: 3.0, fk: (t, s, d) => { const k = env(t, d, 0.3, 0.6) * 0.03; return { chest: [Math.sin(t * 41) * k, 0, Math.sin(t * 37) * k], head: [Math.sin(t * 47) * k * 0.7, Math.sin(t * 29) * k, 0], leftUpperArm: [0, 0, Math.sin(t * 43) * k], rightUpperArm: [0, 0, Math.sin(t * 39) * k], leftShoulder: [0, 0, 3 * k], rightShoulder: [0, 0, -3 * k] }; } },
+  // joy
+  jumpForJoy: { dur: 2.1, hop: (t, s, d) => Math.abs(Math.sin(t * Math.PI * 1.9)) * 0.12 * env(t, d, 0.2, 0.35),
+    ik: (t, s, d) => { const w = env(t, d, 0.2, 0.4); const y = 0.3 + Math.sin(t * 12) * 0.02; return { left: { bone: 'head', off: [0.22, y, 0.06], w, pole: [0.9, 0, -0.4], curl: 0.9 }, right: { bone: 'head', off: [-0.22, y, 0.06], w, pole: [0.9, 0, -0.4], curl: 0.9 } }; },
+    fk: (t, s, d) => ({ head: [-0.12 * env(t, d), 0, 0], spine: [-0.06 * env(t, d), 0, 0] }) },
+  cheer: { dur: 1.9, ik: (t, s, d) => { const w = env(t, d, 0.25, 0.5); const y = 0.26 + Math.sin(t * 10) * 0.03; return { left: { bone: 'head', off: [0.2, y, 0.05], w, pole: [0.9, 0, -0.4], curl: 0.9 }, right: { bone: 'head', off: [-0.2, y, 0.05], w, pole: [0.9, 0, -0.4], curl: 0.9 } }; }, fk: (t, s, d) => ({ head: [-0.1 * env(t, d), 0, 0] }) },
+  clap: { dur: 2.2, ik: (t, s, d) => { const w = env(t, d, 0.3, 0.4); const x = 0.025 + 0.07 * Math.abs(Math.sin(t * 8)); return { left: { bone: 'chest', off: [x, -0.02, 0.24], w, pole: [0.6, -0.8, -0.1], curl: 0.1 }, right: { bone: 'chest', off: [-x, -0.02, 0.24], w, pole: [0.6, -0.8, -0.1], curl: 0.1 } }; }, fk: (t, s, d) => ({ head: [-0.05 * env(t, d), 0, Math.sin(t * 4) * 0.05 * env(t, d)] }) },
+  giggle: { dur: 2.2, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'head', off: [0.02 * s, -0.035, 0.1], w: env(t, d, 0.3, 0.5), pole: [0.5, -0.8, 0.2], curl: 0.45 } }), fk: (t, s, d) => { const k = env(t, d); const b = Math.max(0, Math.sin(t * 13)) * 0.05 * k; return { head: [0.1 * k, 0.12 * s * k, 0.1 * s * k], leftShoulder: [0, 0, b], rightShoulder: [0, 0, -b], spine: [0.04 * k, 0, 0] }; } },
+  bow: { dur: 2.2, fk: (t, s, d) => { const k = env(t, d, 0.5, 0.7); return { spine: [0.32 * k, 0, 0], chest: [0.12 * k, 0, 0], neck: [0.08 * k, 0, 0], head: [0.1 * k, 0, 0] }; } },
+  blowKiss: { dur: 2.4, ik: (t, s, d) => { const u = THREE.MathUtils.smoothstep(t / d, 0.42, 0.62); return { [s > 0 ? 'right' : 'left']: { bone: 'head', off: [0.02 * s + 0.12 * s * u, -0.03 - 0.03 * u, 0.11 + 0.35 * u], w: env(t, d, 0.35, 0.55), pole: [0.6, -0.7, 0], curl: 0.35 * (1 - u) } }; }, fk: (t, s, d) => ({ head: [0, 0.06 * s * env(t, d), 0.12 * s * env(t, d)] }) },
+  // a quick kiss on the cheek: lean in and turn the head
+  peck: { dur: 1.7, fk: (t, s, d) => { const k = env(t, d, 0.45, 0.6); return { spine: [0.18 * k, 0, 0], chest: [0.08 * k, 0, 0], neck: [0.06 * k, 0.1 * s * k, 0], head: [0.04 * k, 0.28 * s * k, -0.16 * s * k] }; } },
+  // frustration and anger
+  facepalm: { dur: 2.5, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'head', off: [0.0, 0.06, 0.1], w: env(t, d, 0.3, 0.6), pole: [0.6, -0.8, 0.2], curl: 0.2 } }), fk: (t, s, d) => ({ head: [0.24 * env(t, d), 0, 0], neck: [0.06 * env(t, d), 0, 0] }) },
+  throwHandsUp: { dur: 1.9, ik: (t, s, d) => { const w = env(t, d, 0.25, 0.7); return { left: { bone: 'head', off: [0.32, 0.12, 0.12], w, pole: [0.9, -0.2, -0.3], curl: 0.05 }, right: { bone: 'head', off: [-0.32, 0.12, 0.12], w, pole: [0.9, -0.2, -0.3], curl: 0.05 } }; }, fk: (t, s, d) => ({ head: [-0.16 * env(t, d), 0, 0], spine: [-0.05 * env(t, d), 0, 0] }) },
+  stomp: { dur: 1.1, foot: (t, s, d) => ({ side: s, lift: Math.max(0, Math.sin(Math.min(1, t / (d * 0.75)) * Math.PI)) * 0.1 }), fk: (t, s, d) => { const k = env(t, d, 0.15, 0.4); return { spine: [0.06 * k, 0, 0], head: [0.12 * k, 0, 0], leftShoulder: [0, 0, 0.08 * k], rightShoulder: [0, 0, -0.08 * k] }; } },
+  fistsClench: { dur: 2.6, ik: (t, s, d) => { const w = env(t, d, 0.3, 0.6); return { left: { bone: 'hips', off: [0.21, -0.03, 0.07], w, pole: [0.7, -0.4, -0.6], curl: 1 }, right: { bone: 'hips', off: [-0.21, -0.03, 0.07], w, pole: [0.7, -0.4, -0.6], curl: 1 } }; }, fk: (t, s, d) => { const k = env(t, d); const j = Math.sin(t * 31) * 0.012 * k; return { leftShoulder: [0, 0, 0.1 * k], rightShoulder: [0, 0, -0.1 * k], chest: [-0.04 * k + j, 0, 0], head: [-0.05 * k, 0, 0] }; } },
+  pointAt: { dur: 2.0, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'chest', off: [0.1 * s, 0.14 + Math.sin(t * 9) * 0.02, 0.52], w: env(t, d, 0.25, 0.5), pole: [0.6, -0.6, -0.4], curl: 0.7 } }), fk: (t, s, d) => ({ spine: [0.06 * env(t, d), 0, 0] }) },
+  // defeat, sorrow, pleading
+  slump: { dur: 3.2, fk: (t, s, d) => { const k = env(t, d, 0.6, 0.9); return { spine: [0.12 * k, 0, 0], chest: [0.08 * k, 0, 0], neck: [0.06 * k, 0, 0], head: [0.26 * k, 0, 0], leftShoulder: [0, 0, -0.07 * k], rightShoulder: [0, 0, 0.07 * k] }; } },
+  headInHands: { dur: 3.6, ik: (t, s, d) => { const w = env(t, d, 0.5, 0.7); return { left: { bone: 'head', off: [0.065, 0.03, 0.11], w, pole: [0.5, -0.85, 0.1], curl: 0.3 }, right: { bone: 'head', off: [-0.065, 0.03, 0.11], w, pole: [0.5, -0.85, 0.1], curl: 0.3 } }; }, fk: (t, s, d) => { const k = env(t, d, 0.5, 0.7); return { head: [0.3 * k, 0, 0], neck: [0.1 * k, 0, 0], spine: [0.12 * k, 0, 0] }; } },
+  plead: { dur: 2.8, ik: (t, s, d) => { const w = env(t, d, 0.35, 0.6); const y = Math.sin(t * 5) * 0.015; return { left: { bone: 'chest', off: [0.018, y, 0.22], w, pole: [0.6, -0.8, -0.1], curl: 0.75 }, right: { bone: 'chest', off: [-0.018, y, 0.22], w, pole: [0.6, -0.8, -0.1], curl: 0.75 } }; }, fk: (t, s, d) => ({ spine: [0.06 * env(t, d), 0, 0], head: [-0.06 * env(t, d), 0, 0.08 * s * env(t, d)] }) },
+  shrinkBack: { dur: 2.4, ik: (t, s, d) => { const w = env(t, d, 0.15, 0.7); return { left: { bone: 'chest', off: [0.08, 0.16, 0.2], w, pole: [0.6, -0.8, 0], curl: 0.45 }, right: { bone: 'chest', off: [-0.08, 0.16, 0.2], w, pole: [0.6, -0.8, 0], curl: 0.45 } }; }, fk: (t, s, d) => { const k = env(t, d, 0.15, 0.7); return { spine: [-0.1 * k, 0, 0], head: [0.12 * k, 0.25 * s * k, 0] }; } },
+  // reaching out desperately for something being taken away
+  rushReach: { dur: 2.2, ik: (t, s, d) => { const w = env(t, d, 0.2, 0.6); return { left: { bone: 'chest', off: [0.13, 0.06, 0.5], w, pole: [0.7, -0.6, -0.2], curl: 0.25 }, right: { bone: 'chest', off: [-0.13, 0.06, 0.5], w, pole: [0.7, -0.6, -0.2], curl: 0.25 } }; }, fk: (t, s, d) => ({ spine: [0.14 * env(t, d), 0, 0], head: [-0.08 * env(t, d), 0, 0] }) },
 };
 
 // arm "holding styles" while standing idle, as IK targets relative to bones
@@ -310,6 +342,13 @@ export class Animator {
     this.gestures.push({ name, g, t: 0, side, dur: g.dur * (0.85 + rnd() * 0.3) });
   }
 
+  // jumping: how far the whole body is off the ground (scene-local units)
+  lift() {
+    let y = 0;
+    for (const gs of this.gestures) if (gs.g.hop) y += gs.g.hop(gs.t, gs.side, gs.dur);
+    return y / (this.vrm.scene.scale.y || 1);
+  }
+
   setPose(name, instant = false) {
     if (name !== this.pose) { this.anchorTimer = 0.9; this.footAnchors = null; }
     this.pose = name;
@@ -328,7 +367,7 @@ export class Animator {
   _idleScheduler(dt) {
     const resting = this.pose === 'lie' || this.pose === 'float';
     if (!this.standing && this.pose !== 'sit' && !resting) return;
-    if (this.still) return; // asleep, or held still by a scripted move
+    if (this.still || this.inMoment) return; // asleep, held still by a scripted move, or in the middle of an emotional moment
     if (this.walking || this.gestures.some((g) => GESTURES[g.name].ik)) return;
     this.nextIdle -= dt * (1 + this.personality.fidget * 4);
     if (this.nextIdle > 0) return;
@@ -441,7 +480,7 @@ export class Animator {
       let yaw = Math.atan2(_v.x, _v.z);
       let pitch = -Math.atan2(_v.y - 0.25, Math.hypot(_v.x, _v.z));
       if (Math.abs(yaw) > 1.6) { yaw = 0; pitch = 0; }
-      const busy = this.gestures.some((g) => ['glance', 'lookAround', 'lookDown', 'flinch', 'coverFace'].includes(g.name)) ? 0.3 : 1;
+      const busy = this.gestures.some((g) => ['glance', 'lookAround', 'lookDown', 'flinch', 'coverFace', 'sob', 'wipeEyes', 'headInHands', 'bow', 'slump', 'facepalm', 'peck', 'hyperventilate', 'giggle'].includes(g.name)) ? 0.3 : 1;
       yaw = THREE.MathUtils.clamp(yaw, -0.9, 0.9) * this.lookWeight * busy;
       pitch = THREE.MathUtils.clamp(pitch, -0.5, 0.6) * this.lookWeight * busy;
       add('neck', pitch * 0.4, yaw * 0.4, 0);
@@ -547,6 +586,7 @@ export class Animator {
       const A = this.bones[side + 'UpperLeg'], B = this.bones[side + 'LowerLeg'], C = this.bones[side + 'Foot'];
       if (!A || !B || !C) continue;
       const tgt = this.footAnchors[side].clone();
+      tgt.y += this.lift();
       if (tap) { const f = tap.g.foot(tap.t, tap.side, tap.dur); if ((f.side > 0) === (side === 'right')) tgt.y += f.lift; }
       const pole = V(side === 'left' ? 0.15 : -0.15, 0, 1).applyQuaternion(rootQ);
       twoBoneIK(A, B, C, root.localToWorld(tgt), pole, this.legIK, FLEX_LEG);
@@ -596,6 +636,7 @@ export class Animator {
       this.hipsOffset.y = damp(this.hipsOffset.y, y, this.sitDrop != null ? 10 : 6, dt);
       this.hipsOffset.x = damp(this.hipsOffset.x, x, 3, dt);
       hips.position.copy(this.hipsRest).add(this.hipsOffset);
+      hips.position.y += this.lift();
       if (clip && this.walkW > 0.001) {
         const f = this.walkU * clip.frames, i = Math.floor(f) % clip.frames, j = (i + 1) % clip.frames, t = f - Math.floor(f), H = clip.hips, sc = this.hipsRest.y;
         const cy = (H[i * 3 + 1] * (1 - t) + H[j * 3 + 1] * t) * sc, cx = (H[i * 3] * (1 - t) + H[j * 3] * t) * sc;
@@ -626,6 +667,7 @@ export class Face {
     this.blinkV = 0;
     this.eyesClosed = 0;
     this.squint = 0;
+    this.wink = 0; // 0..1: one eye closed (flirting)
     this.talkUntil = 0;
     this.time = 0;
     this.viseme = 'aa';
@@ -688,5 +730,6 @@ export class Face {
       this.em.setValue(k, this.weights[k]);
     }
     this.em.setValue('blink', Math.min(1, blink));
+    if (this.wink > 0 || this._winked) { this._winked = this.wink > 0; this.em.setValue('blinkRight', Math.min(1, this.wink * (1 - blink))); }
   }
 }

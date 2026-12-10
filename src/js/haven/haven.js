@@ -287,6 +287,7 @@ export class Haven {
   update(dt) {
     if (!this.place) return;
     if (this.active && !this.game.paused) this.player.update(dt);
+    this.game.moments.update(dt);
     const P = this.place;
     this.sky.update(dt, this.player.pos);
     P.update(dt, this.sky);
@@ -386,7 +387,7 @@ export class Haven {
         add('You', '"Let me take you to the clinic. Now."', 'muted');
         r.away = this.dayKey + 2; this.bond(r, 3);
         if (!r.memories.includes('clinic')) r.memories.push('clinic');
-        speak(pickL({ shy: ["...Okay. Thank you. I was scared to go alone.", "You'd do that? ...Alright."], bold: ["Fine, fine. You're right. Lead the way.", "Ugh. Okay. Thanks, officer."], gruff: ["...Alright. Maybe I should.", "Hm. Fine."] }[toneOf(r)]));
+        g.moments.clinicRelief(ch);
         this.ui.toast(`${ch.knownName} goes to the Haven clinic for treatment (back in two days).`, 'ok', 5);
         ch.leaveAfterTalk = true;
       } }, '"Let me take you to the clinic. Now."'));
@@ -398,8 +399,13 @@ export class Haven {
     if (!this.complimented.has(r.id)) ask('compliment', '"You look nice today."', () => {
       this.complimented.add(r.id);
       const hi = tierOf(r).i >= 3 || bandOf(r) === 'warm';
-      speak(pickL(COMPLIMENT[hi ? 'hi' : 'lo'][toneOf(r)]));
-      if (hi) { this.bond(r, 1); ch.setBlush(toneOf(r) === 'shy' ? 0.9 : 0.4); setTimeout(() => ch.setBlush(ch.baseBlush || 0), 5000); ch.face.flash('happy', 0.5, 2); }
+      if (hi) {
+        this.bond(r, 1);
+        // a flirt answers in kind; everyone else gets flustered
+        const M = g.moments;
+        if (toneOf(r) === 'bold' && (r.affection || 0) >= 12 && Math.random() < 0.6) { speak(pickL(COMPLIMENT.hi.bold)); M.flirt(ch); }
+        else M.bashful(ch, 'compliment');
+      } else speak(pickL(COMPLIMENT.lo[toneOf(r)]));
       hearts.innerHTML = heartsHTML(r);
     });
     // spending time together: once you know each other a little
@@ -453,9 +459,16 @@ export class Haven {
         this.talked.add(r.id);
       },
     });
-    speak(r.romance === 'together' ? pickL(SWEET_GREET[toneOf(r)]) : greeting(r));
-    if (r.romance === 'together') ch.setBlush(0.4);
-    ch.face.flash(bandOf(r) === 'cold' ? 'angry' : 'happy', 0.4, 1.8);
+    // a sweetheart, or a close friend not seen for days, may come and throw their arms around you
+    const away = r.lastMet != null ? this.dayKey - r.lastMet : 0;
+    const M = g.moments;
+    if (r.romance === 'together' && !ch.seated && !ch.lying && Math.random() < 0.45) { ch.setBlush(0.4); M.joy(ch, 'sweet', { strength: 1 }); }
+    else if (!first && bandOf(r) === 'warm' && (r.affection || 0) >= 22 && away >= 2 && !ch.seated && !ch.lying && Math.random() < 0.7) M.joy(ch, 'reunion', { strength: 0.9 });
+    else {
+      speak(r.romance === 'together' ? pickL(SWEET_GREET[toneOf(r)]) : greeting(r));
+      if (r.romance === 'together') ch.setBlush(0.4);
+      ch.face.flash(bandOf(r) === 'cold' ? 'angry' : 'happy', 0.4, 1.8);
+    }
   }
   blushFor(ch, v, secs) {
     ch.setBlush(Math.max(v, ch.baseBlush || 0));
@@ -606,6 +619,9 @@ export class Haven {
     if (c.suspect !== r.id) {
       speak(pickL(ACCUSE.wrong[tone]));
       ch.face.flash(tone === 'shy' ? 'sad' : 'angry', 0.8, 3);
+      // the shy are wounded; the hot-headed see red
+      if (tone === 'shy') { if (Math.random() < 0.7) g.moments.hurt(ch); }
+      else if (g.moments.temperCheck(ch, 0.3)) g.moments.outburst(ch, 'accused');
       this.bond(r, -6); r.favor = (r.favor ?? 0) - 10; c.wrong++;
       refresh();
       this.ui.toast(`Wrong person. ${ch.knownName} won't forget that.`, 'bad');
@@ -620,12 +636,13 @@ export class Haven {
     }
     speak(pickL(ACCUSE.confess[c.kind]));
     ch.face.flash('sad', 0.8, 4);
+    g.moments.confession(ch);
     opts.replaceChildren(
       el('button', { class: 'primary', onclick: () => {
         add('You', '"I\'m turning you in to the Watch."', 'muted');
         c.status = 'solved'; r.gone = 'arrested'; r.goneDay = this.dayKey;
         g.credits += BOUNTIES[c.kind];
-        speak(pickL({ shy: ['...I understand.', 'I\'m sorry. For all of it.'], bold: ['Figures.', 'Yeah. I guess I knew this was coming.'], gruff: ['...Fine.', 'Do what you have to.'] }[tone]));
+        g.moments.arrested(ch);
         g.havenNews.push({ day: this.dayKey, text: `${ch.knownName} was arrested for ${CASE_TITLE[c.kind]}. The Council paid you ${BOUNTIES[c.kind]} cr.`, kind: 'ok' });
         this.ui.toast(`Case closed. Bounty: +${BOUNTIES[c.kind]} cr.`, 'ok', 5);
         ch.leaveAfterTalk = true;
@@ -636,8 +653,7 @@ export class Haven {
         c.status = 'spared'; r.spared = true; r.flags.contraband = []; r.flags.falseId = false;
         if (c.kind === 'violence') r.flags.dangerous = false;
         this.bond(r, 6); refresh();
-        speak(pickL({ shy: ['Th-thank you... I won\'t forget this. Ever.', 'You\'re... you\'re kind. Thank you.'], bold: ['I owe you. Big time.', 'You\'re alright, officer. Really.'], gruff: ['...I owe you one.', 'Won\'t happen again. You have my word.'] }[tone]));
-        ch.face.flash('happy', 0.5, 3);
+        g.moments.joy(ch, 'spared', { strength: 0.85 });
         opts.replaceChildren();
       } }, SPARE_ASK[c.kind]));
   }
@@ -975,8 +991,9 @@ export class Haven {
       const name = r.names?.[shown] || 'clothes';
       cur = null; shown = null; borrowed = null; alt = null; // bought: it stays on
       clearTimeout(react);
-      say(pickL((j.score >= 0 ? THANKS : GRUDGING)[taste.tone]));
-      ch.face.flash(j.score >= 0 ? 'happy' : 'sad', 0.7, 3);
+      // a garment they love: a little celebration right there at the fitting
+      if (j.score >= 1) { line.textContent = ''; g.moments.joy(ch, 'gift', { inPlace: true, strength: bandOf(r) === 'warm' ? 0.8 : 0.5 }); }
+      else { say(pickL((j.score >= 0 ? THANKS : GRUDGING)[taste.tone])); ch.face.flash(j.score >= 0 ? 'happy' : 'sad', 0.7, 3); }
       if (j.score >= 1 && bandOf(r) === 'warm') { ch.setBlush(0.6); setTimeout(() => ch.setBlush(0), 4000); }
       audio.good();
       this.ui.toast(`Bought ${name} for ${ch.knownName} (−${price} cr).`, 'ok');

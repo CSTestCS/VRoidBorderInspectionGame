@@ -56,6 +56,12 @@ export class Player {
     this.geigerReading = 0;
     this.geigerAcc = 0;
     this.extraColliders = () => [];
+    // being shaken, grabbed or hugged (see moments.js)
+    this.shakeT = 0; this.shakeDur = 1; this.shakeAmp = 0;
+    this.nudge = new THREE.Vector3(); this.nudgeTo = new THREE.Vector3();
+    this.roll = 0; this.rollTo = 0;
+    this.held = false; // someone has hold of the officer: no walking
+    this.focus = null; // () => Vector3: the view turns toward it while held
     this.onSpray = null;
     this.aimDistanceFn = null; // distance along the view ray to whatever the reticle is on
     this.toolGroup = new THREE.Group();
@@ -253,15 +259,19 @@ export class Player {
     return target.copy(aim).sub(this.nozzleWorld()).normalize();
   }
 
+  // a jolt of the view: amp in metres, for `dur` seconds
+  shake(amp, dur = 0.6) { if (amp >= this.shakeAmp * (this.shakeT / this.shakeDur || 0)) { this.shakeAmp = amp; this.shakeDur = this.shakeT = dur; } }
+
   update(dt) {
     const k = this.keys;
     const moving = this.enabled;
     // movement
     const speed = (k[KB.run] ? 3.8 : 2.3) * (1 - this.crouch * 0.5);
-    let f = (moving && (k[KB.forward] || k.ArrowUp) ? 1 : 0) - (moving && (k[KB.back] || k.ArrowDown) ? 1 : 0);
-    let s = (moving && (k[KB.right] || k.ArrowRight) ? 1 : 0) - (moving && (k[KB.left] || k.ArrowLeft) ? 1 : 0);
+    const free = moving && !this.held;
+    let f = (free && (k[KB.forward] || k.ArrowUp) ? 1 : 0) - (free && (k[KB.back] || k.ArrowDown) ? 1 : 0);
+    let s = (free && (k[KB.right] || k.ArrowRight) ? 1 : 0) - (free && (k[KB.left] || k.ArrowLeft) ? 1 : 0);
     // a gamepad's left stick: analogue, so a light tilt walks slowly
-    const pm = moving && this.padMove;
+    const pm = free && this.padMove;
     if (pm) { f -= pm.y; s += pm.x; }
     const dir = new THREE.Vector3(Math.sin(this.yaw) * -f + Math.cos(this.yaw) * s, 0, Math.cos(this.yaw) * -f - Math.sin(this.yaw) * s);
     const tilt = Math.min(1, dir.length());
@@ -288,8 +298,28 @@ export class Player {
     const fov = 70 - this.zoom * 44;
     if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     const bob = Math.sin(performance.now() * 0.009) * Math.min(1, this.vel.length() / 2) * 0.018;
-    this.camera.position.set(this.pos.x, this.eye - this.crouch * 0.55 + bob, this.pos.z);
-    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    // grabbed, hugged or shaken: the view is pulled toward whoever has hold and jolts
+    if (this.focus && this.held) {
+      const f = this.focus();
+      if (f) {
+        const dx = f.x - this.pos.x, dz = f.z - this.pos.z, dy = f.y - this.eye;
+        let dyaw = Math.atan2(-dx, -dz) - this.yaw;
+        while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+        while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+        this.yaw += dyaw * Math.min(1, dt * 3);
+        this.pitch += (Math.atan2(dy, Math.max(0.2, Math.hypot(dx, dz))) - this.pitch) * Math.min(1, dt * 3);
+      }
+    }
+    this.nudge.x = damp(this.nudge.x, this.nudgeTo.x, 7, dt); this.nudge.y = damp(this.nudge.y, this.nudgeTo.y, 7, dt); this.nudge.z = damp(this.nudge.z, this.nudgeTo.z, 7, dt);
+    this.roll = damp(this.roll, this.rollTo, 4, dt);
+    let sx = 0, sy = 0, sr = 0;
+    if (this.shakeT > 0) {
+      this.shakeT = Math.max(0, this.shakeT - dt);
+      const a = this.shakeAmp * (this.shakeT / this.shakeDur), t = performance.now() * 0.001;
+      sx = Math.sin(t * 37) * a; sy = Math.sin(t * 43 + 1) * a * 0.7; sr = Math.sin(t * 29 + 2) * a * 0.6;
+    }
+    this.camera.position.set(this.pos.x + this.nudge.x + sx, this.eye - this.crouch * 0.55 + bob + this.nudge.y + sy, this.pos.z + this.nudge.z);
+    this.camera.rotation.set(this.pitch, this.yaw, this.roll + sr, 'YXZ');
 
     // tools
     const tool = this.carrying ? (this.carrying.model ? 'model' : 'bundle') : this.tool;

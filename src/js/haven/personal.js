@@ -20,6 +20,8 @@ const DISLIKES = ['the canteen\'s grey porridge', 'thunder', 'crowds', 'cold wat
 const FAMILY = [
   { k: 'sibling', t: 'A {rel} out in {place}. We write when the couriers run.' },
   { k: 'lost', t: "Nobody now. My parents didn't make it through the bad winter." },
+  { k: 'lost', t: 'I had a {rel}. A sickness went through {place} last spring. My {rel} died in my arms.' },
+  { k: 'lost', t: "My {par} was killed on the road here. We had to leave them by the roadside. I didn't even get to say goodbye." },
   { k: 'kids', t: 'A little one, staying with my aunt in {place} until I can bring them here.' },
   { k: 'alone', t: "Just me. It's always been just me." },
   { k: 'parent', t: 'My {par} is still in {place}. Too stubborn to leave.' },
