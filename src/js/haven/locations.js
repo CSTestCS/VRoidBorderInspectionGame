@@ -656,15 +656,18 @@ function buildLibrary(P) {
   // tall shelves along the north and west walls
   const shelf = (x, z, ry, len) => {
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; P.group.add(g);
-    P.box(len, 3, 0.4, dark, 0, 1.5, 0, { parent: g });
+    // a back panel, sides and open shelves, with a row of book spines standing on each
+    P.box(len, 3, 0.05, dark, 0, 1.5, -0.18, { parent: g });
+    for (const k of [-1, 1]) P.box(0.05, 3, 0.4, dark, k * (len / 2 - 0.025), 1.5, 0, { parent: g });
+    P.box(len, 0.05, 0.4, dark, 0, 3, 0, { parent: g });
     for (let k = 0; k < 5; k++) {
-      const y = 0.35 + k * 0.55;
-      P.box(len - 0.1, 0.04, 0.38, wood, 0, y, 0.02, { parent: g });
+      const y = 0.12 + k * 0.57;
+      P.box(len - 0.1, 0.04, 0.38, wood, 0, y, 0.0, { parent: g });
       const books = new THREE.Mesh(new THREE.PlaneGeometry(len - 0.2, 0.42), P.std({ map: spineTex(rng), roughness: 0.8 }));
-      books.position.set(0, y + 0.23, 0.18); g.add(books);
+      books.position.set(0, y + 0.23, 0.06); g.add(books);
     }
     g.updateMatrixWorld(true);
-    const bb = new THREE.Box3().setFromObject(g.children[0]);
+    const bb = new THREE.Box3().setFromObject(g);
     P.colliders.push([bb.min.x, bb.max.x, bb.min.z, bb.max.z]);
   };
   shelf(-4.5, -D + 0.25, 0, 4.5); shelf(1.5, -D + 0.25, 0, 4.5); shelf(-W + 0.25, -1, Math.PI / 2, 5);
