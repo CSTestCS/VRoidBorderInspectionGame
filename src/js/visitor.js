@@ -343,7 +343,8 @@ const TEARABLE = ['top', 'bottom', 'outer', 'onepiece', 'socks', 'gloves', 'hat'
 function rollClothDamage(seed, items, body) {
   const r = new RNG((seed ^ 0x7ea2) >>> 0);
   const damage = {}, bloody = {};
-  const bleeding = body.blood || (body.bites.length > 0 && !body.bitesFaded) || body.decoys.some((d) => d.type === 'cut');
+  const bleeding = body.blood || (body.bites.length > 0 && !body.bitesFaded);
+  const nicked = body.decoys.some((d) => d.type === 'cut'); // a small cut: now and then it bled onto something
   const rough = r.chance(0.2); // someone who has been through it: several things torn
   for (const it of items) {
     if (!TEARABLE.includes(it.category)) continue;
@@ -353,7 +354,7 @@ function rollClothDamage(seed, items, body) {
       damage[it.id] = d;
     }
     const covers = ['top', 'bottom', 'onepiece', 'outer'].includes(it.category);
-    const p = (bleeding ? (covers ? 0.6 : 0.25) : 0.02) + (damage[it.id] ? (bleeding ? 0.2 : 0.07) : 0);
+    const p = (bleeding ? (covers ? 0.6 : 0.25) : nicked ? (covers ? 0.12 : 0.04) : 0.02) + (damage[it.id] ? (bleeding ? 0.2 : 0.07) : 0);
     if (r.chance(p)) bloody[it.id] = +r.float(0.45, 1).toFixed(2);
   }
   return { damage, bloody };
