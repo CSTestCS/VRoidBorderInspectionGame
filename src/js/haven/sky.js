@@ -205,5 +205,7 @@ export class Sky {
     this.snow.geometry.dispose(); this.snow.material.map.dispose(); this.snow.material.dispose();
     this.dome.geometry.dispose(); this.dome.material.dispose();
     this.rain.geometry.dispose(); this.rain.material.dispose();
+    this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
+    this.sun.dispose?.(); this.hemi.dispose?.();
   }
 }

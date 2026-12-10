@@ -168,9 +168,16 @@ export class Game {
   async startDay(dayNumber, { count = null, preset = null, resume = null } = {}) {
     this.day = dayNumber;
     this.dayOver = false;
+    // a fresh shift: nothing left over from the day before (a transition, someone's hold on the officer)
+    this.moments.reset();
+    this.engine.fade = 0;
     this.dayLog = resume?.dayLog || [];
     const rng = new RNG((Date.now() ^ (dayNumber * 7919)) >>> 0);
-    const n = count ?? (dayNumber === 1 ? rng.int(3, 4) : rng.int(3, 7));
+    // the fuller the med bay, the shorter the queue (both ends of the range come down), so the ward doesn't flood
+    const beds = Math.max(1, this.world.beds?.length || this.tanks.length || 1);
+    const occ = Math.min(1, this.tanks.filter(Boolean).length / beds);
+    const hi = Math.max(2, Math.round(7 - occ * 5)), lo = Math.min(hi, occ >= 0.75 ? 1 : occ >= 0.4 ? 2 : 3);
+    const n = count ?? (dayNumber === 1 ? rng.int(3, 4) : rng.int(lo, hi));
     this.queue = preset ? preset.slice() : Array.from({ length: n }, () => generateVisitor(rng.int(1, 2 ** 31 - 1), this.models, { tools: this.owned, clothingPool: this.clothingPool }));
     if (!preset && !resume) this.addPremades(rng);
     this.dayTotal = resume?.dayTotal ?? this.queue.length;
@@ -481,6 +488,9 @@ export class Game {
     const bottomsOn = [...ch.items.values()].some((it) => !it.removed && ['bottom', 'onepiece'].includes(it.category));
     const coward = personalityOf(run.spec).coward;
     run.soilAnim = { t: 0, to: coward ? 0.9 + Math.random() * 0.1 : 0.7 + Math.random() * 0.3, cloth: bottomsOn };
+    // the sound of it: through clothes it's muffled, bare it splashes on the floor; fainter from afar
+    const near = this.player.pos.distanceTo(ch.root.position);
+    if (near < 9) audio.trickle({ dur: 4.5 + Math.random() * 2, gain: 0.22 * Math.min(1, 1.6 / Math.max(0.8, near)) * (bottomsOn ? 0.75 : 1), muffled: bottomsOn });
     ch.soilFlow = coward ? 1.5 : 1;
     // utterly mortifying: frozen, then hiding their face, red to the ears
     ch.face.flash('surprised', 1, 1.2);
@@ -519,7 +529,7 @@ export class Game {
     }
     if (!part) { run.uwLook = Math.max(0, (run.uwLook || 0) - dt * 2); return; }
     run.uwLook = (run.uwLook || 0) + dt;
-    if (run.uwLook < 1.1) return;
+    if (run.uwLook < 0.4) return;
     run.uwLook = 0;
     seen[part] = true;
     const line = this.underwearSeen(run, part);
@@ -754,11 +764,11 @@ export class Game {
 
   async fade(fn) {
     this.busy = true;
-    for (let t = 0; t <= 1; t += 0.08) { this.engine.fade = t; await sleep(16); }
+    await this.engine.fadeTo(1, 0.2);
     this.engine.fade = 1;
     try { await fn(); } catch (e) { console.error(e); }
     await sleep(150);
-    for (let t = 1; t >= 0; t -= 0.06) { this.engine.fade = t; await sleep(16); }
+    await this.engine.fadeTo(0, 0.27);
     this.engine.fade = 0;
     this.busy = false;
   }

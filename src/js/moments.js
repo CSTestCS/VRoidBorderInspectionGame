@@ -286,6 +286,15 @@ export class Moments {
     ch.face.wink = 0;
     this.cur.delete(ch);
   }
+  // drop every running moment (a scene change, a new shift): nobody keeps hold of the officer
+  reset() {
+    for (const st of [...this.cur.values()]) { st.cancelled = true; try { this.end(st); } catch (e) { console.warn(e); } }
+    this.cur.clear();
+    try { this.prompt?.close?.(); } catch {}
+    this.prompt = null;
+    const P = this.player;
+    if (P) { P.held = false; P.focus = null; P.nudgeTo.set(0, 0, 0); P.rollTo = 0; P.shakeT = 0; }
+  }
   // say a line and wait for it to be over
   async line(st, text, opts = {}) {
     if (!text || !st.ch.root.parent) return;
@@ -323,6 +332,7 @@ export class Moments {
 
   // walk up to the officer (stop `dist` short of them)
   approach(st, dist = 0.45, speed = 2.2) {
+    if (st.cancelled) return Promise.resolve();
     st.near = true;
     // the officer stands their ground while someone rushes up to them
     this.player.held = true;
@@ -330,6 +340,7 @@ export class Moments {
     return new Promise((resolve) => { st.approach = { to: 'player', dist, speed, resolve }; });
   }
   walkTo(st, pos, speed = 1.3, faceAfter = true) {
+    if (st.cancelled) return Promise.resolve();
     return new Promise((resolve) => { st.approach = { to: pos.clone(), dist: 0.03, speed, resolve, faceAfter }; });
   }
   async goHome(st, speed = 1.1) {
@@ -343,6 +354,7 @@ export class Moments {
 
   // hands on the officer: 'hug' | 'collar' | 'shoulder'
   hold(st, kind) {
+    if (st.cancelled) return;
     st.hold = kind;
     st.near = true;
     const P = this.player;

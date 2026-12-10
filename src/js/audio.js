@@ -81,6 +81,33 @@ export class Audio {
     const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     s.connect(f).connect(g).connect(this.master); s.start(t); s.stop(t + dur + 0.05);
   }
+  // a thin stream of liquid: fluttering band-limited noise that swells, holds and tapers off,
+  // with a few drips as it ends. muffled: running down through clothing rather than onto the floor.
+  trickle({ dur = 5, gain = 0.2, muffled = false } = {}) {
+    if (!this.ensure()) return;
+    const c = this.ctx, t = c.currentTime;
+    const s = this.noiseSrc();
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = muffled ? 900 : 1900; bp.Q.value = 1.4;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = muffled ? 1400 : 4200;
+    const g = c.createGain();
+    // the stream's flutter: an irregular gain curve, and a wandering pitch
+    const n = Math.ceil(dur * 40), curve = new Float32Array(n);
+    let w = 0.6;
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1);
+      const env = Math.min(1, u / 0.08) * (u < 0.7 ? 1 : Math.max(0, 1 - (u - 0.7) / 0.3) ** 1.5);
+      w += (Math.random() - 0.5) * 0.35; w = Math.min(1, Math.max(0.35, w));
+      curve[i] = gain * env * w * (0.85 + Math.random() * 0.3);
+    }
+    g.gain.setValueAtTime(0, t);
+    g.gain.setValueCurveAtTime(curve, t + 0.01, dur);
+    for (let k = 0; k < dur * 3; k++) bp.frequency.setTargetAtTime((muffled ? 800 : 1700) + Math.random() * (muffled ? 400 : 900), t + k / 3, 0.12);
+    s.connect(bp).connect(lp).connect(g).connect(this.bus.sfx || this.master);
+    s.start(t); s.stop(t + dur + 0.1);
+    // last drips
+    const drips = muffled ? 2 : 5;
+    for (let k = 0; k < drips; k++) setTimeout(() => this.tone({ freq: 900 + Math.random() * 700, dur: 0.05, type: 'sine', gain: gain * 0.35, to: 400 + Math.random() * 200 }), (dur * 0.85 + k * 0.35 + Math.random() * 0.25) * 1000);
+  }
   tone({ freq = 440, dur = 0.15, type = 'sine', gain = 0.2, to = null } = {}) {
     if (!this.ensure()) return;
     const c = this.ctx, t = c.currentTime;

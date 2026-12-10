@@ -102,6 +102,7 @@ export class Haven {
     this.player.enabled = false;
     this.ui.prompt('');
     this.app.loading(`${LOCATIONS[id].name} · ${TIME_LABEL[this.time]}`, 0.1);
+    this.game.moments.reset();
     this.clearPlace();
     const P = buildLocation(id, this.scene);
     this.place = P;
@@ -353,16 +354,17 @@ export class Haven {
       if (/underwear|pants|accident|what I had on/i.test(line)) { this.blushFor(ch, 0.9, 5); ch.face.flash('sad', 0.4, 2); }
     });
     if (missingItems(r).length) ask('clothes', '"You\'re missing some clothes."', () => { speak(missingLine(r)); if (r.spec.sex !== 'male' || missingItems(r).length > 1) ch.setBlush(0.6); });
-    if (missingItems(r).length && ch !== this.companion) {
+    if (ch !== this.companion) {
+      const lacking = missingItems(r).length > 0;
       const b = el('button', { onclick: () => {
-        add('You', '"Come with me to the tailor. I\'ll buy you something to wear."', 'muted');
+        add('You', lacking ? '"Come with me to the tailor. I\'ll buy you something to wear."' : '"Come with me to the tailor. I\'ll buy you something new."', 'muted');
         const t = toneOf(r), band = bandOf(r);
         speak(band === 'cold' ? pickL(["...Fine. If you're paying.", "Hmph. Don't expect a thank-you yet."]) : pickL({ shy: ["R-really? You'd do that? ...Okay.", "Oh! I... yes. Thank you."], bold: ["Shopping? With you? Lead the way!", "Ha! You don't have to ask twice."], gruff: ["...You'd do that? Alright.", "Huh. Fine. Lead on."] }[t]));
         if (band !== 'cold') ch.face.flash('happy', 0.6, 2);
         this.startFollow(ch);
         opts.replaceChildren();
         setTimeout(() => m.close(), 1400);
-      } }, '"Come with me to the tailor. I\'ll buy you something."');
+      } }, lacking ? '"Come with me to the tailor. I\'ll buy you something."' : '"Come to the tailor with me. My treat."');
       opts.append(b);
     }
     if (ch === this.companion) opts.append(el('button', { onclick: () => { add('You', '"Never mind, you can go."', 'muted'); speak(pickL(["Oh. Okay.", "Alright then.", "Maybe another time."])); this.stopFollow(); } }, '"Never mind, you can go."'));
@@ -672,7 +674,7 @@ export class Haven {
     this.hungOut.add(r.id);
     if (this.companion === ch) this.stopFollow();
     this.busy = true;
-    for (let t = 0; t <= 1; t += 0.1) { this.engine.fade = t; await sleep(16); }
+    await this.engine.fadeTo(1);
     // a free seat (a table in the canteen), and the officer's place beside or across from it
     const taken = (sp) => this.chars.some((c) => c !== ch && c.root.position.distanceTo(sp.pos) < 0.5);
     const seats = P.spots.filter((sp) => sp.pose === 'sit' && (!P.indoor || sp.table || P.bath) && !sp.counter && !taken(sp));
@@ -696,7 +698,7 @@ export class Haven {
     }
     this.player.enabled = false;
     for (let i = 0; i < 6; i++) ch.update(1 / 30);
-    for (let t = 1; t >= 0; t -= 0.1) { this.engine.fade = t; await sleep(16); }
+    await this.engine.fadeTo(0);
     this.engine.fade = 0;
     if (meal) g.credits -= 8;
     const tone = toneOf(r);
@@ -765,18 +767,18 @@ export class Haven {
     this.minutes = Math.min(DAY_END + 60, this.minutes + HANGOUT_MINUTES);
     if (this.minutes >= DAY_END) {
       this.ui.toast(`It's late. You walk ${ch.knownName} home, then head home yourself.`, '', 6);
-      for (let t = 0; t <= 1; t += 0.1) { this.engine.fade = t; await sleep(16); }
+      await this.engine.fadeTo(1);
       this.busy = false;
       this.finish();
       this.engine.fade = 0;
       return;
     }
     const where = this.player.pos.clone(), yaw = this.player.yaw;
-    for (let t = 0; t <= 1; t += 0.1) { this.engine.fade = t; await sleep(16); }
+    await this.engine.fadeTo(1);
     this.ti = slotOf(this.minutes);
     await this.enter(P.id, null);
     this.player.teleport(where, yaw, -0.05);
-    for (let t = 1; t >= 0; t -= 0.1) { this.engine.fade = t; await sleep(16); }
+    await this.engine.fadeTo(0);
     this.engine.fade = 0;
     this.busy = false;
     this.ui.toast(`Time flies. ${clockText(this.minutes)} · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
@@ -835,12 +837,16 @@ export class Haven {
   openTailor() {
     const ch = this.companion, T = this.place.tailor;
     if (!ch) {
-      this.ui.toast('The tailor makes clothes to measure, in any fabric or colour. Bring along someone who needs clothes: ask them while you talk.', '', 6);
+      this.ui.toast('The tailor makes clothes to measure, in any fabric or colour. Bring a resident along: ask them while you talk.', '', 6);
       return;
     }
     if (ch.root.position.distanceTo(this.player.pos) > 6) { this.ui.toast(`Wait for ${ch.knownName} to catch up.`); return; }
     const r = ch.resident, g = this.game;
-    const missing = missingItems(r).filter((id) => ch.items.has(id));
+    // what can be bought: replacements for what they lost, or something new in place of (or a restyle of) what they wear
+    const tailorable = (id) => { const it = ch.items.get(id); return it && !['underwear', 'fixed'].includes(it.category); };
+    const tabList = () => [...missingItems(r).filter((id) => ch.items.has(id)), ...r.wearing.filter(tailorable)];
+    const isMissing = (id) => missingItems(r).includes(id);
+    const missing = tabList();
     if (!missing.length) { this.stopFollow(); return; }
     // the customer steps up to be fitted; the officer stands back to look
     ch.fitting = true;
@@ -854,7 +860,9 @@ export class Haven {
     const models = g.models.filter((M) => M.entry.id !== r.spec.modelId);
     const modelName = (id) => { const M = g.modelsById[id]; return M ? M.cfg.name || M.entry.name : id; };
     const orig = {}; // fabric each shown garment was made in
-    for (const id of missing) orig[id] = ch.itemFabric(id);
+    const origColor = {}; // colour each was in (a restyle from an earlier visit)
+    const keep = (id) => { if (!(id in orig)) { orig[id] = ch.itemFabric(id); origColor[id] = ch.look?.itemColor?.[id] || null; } };
+    for (const id of missing) keep(id);
     const say = (text) => { line.textContent = `${ch.knownName}: "${text}"`; g.say(ch, text); };
     // cur: the missing garment being replaced; shown: what is on them now (cur itself, or a borrowed garment)
     // alt: another garment from their own model's wardrobe made in its place
@@ -868,16 +876,19 @@ export class Haven {
     const takeOff = () => {
       if (!shown) return;
       if (borrowed) ch.ungraftItem(shown);
-      else { ch.setItemFabric(shown, orig[shown]); ch.setItemColor(shown, null); ch.setItemVisible(shown, r.wearing.includes(shown) && shown !== cur); }
+      else { ch.setItemFabric(shown, orig[shown]); ch.setItemColor(shown, origColor[shown] || null); ch.setItemVisible(shown, r.wearing.includes(shown)); }
       shown = null;
+      if (cur && r.wearing.includes(cur)) ch.setItemVisible(cur, true);
     };
     // the kind of garment on show (any kind can replace what was lost)
     const categoryOf = () => ch.items.get(shown)?.category || ch.items.get(cur).category;
     const tryOn = (comment = true) => {
       if (!shown) return;
+      // something else tried in place of a garment they're wearing: that one comes off meanwhile
+      if (cur && shown !== cur && r.wearing.includes(cur)) ch.setItemVisible(cur, false);
       ch.setItemVisible(shown, true);
       ch.setItemFabric(shown, fabric);
-      ch.setItemColor(shown, color ? { [ch.itemSlots(shown)[0]]: color } : null);
+      ch.setItemColor(shown, color ? { [ch.itemSlots(shown)[0]]: color } : origColor[shown] || null);
       clearTimeout(react);
       if (!comment) return; // just laid out on the counter: no comment yet
       react = setTimeout(() => {
@@ -909,7 +920,7 @@ export class Haven {
     const ownAlt = (id) => {
       if (fitting) return;
       takeOff(); borrowed = null; alt = id; shown = id;
-      if (!(id in orig)) orig[id] = ch.itemFabric(id);
+      keep(id);
       fabric = orig[id]; color = null; tryOn(); render();
     };
     const judgeFit = (b, v) => {
@@ -939,7 +950,7 @@ export class Haven {
           opts.push({ b, label: `${ic.name} (${ic.category}) · ${modelName(M.entry.id)}${v === 'good' ? ' ✓' : ''}` });
         }
         const sel = el('select', { onchange: (e) => { const v = e.target.value; if (v === 'own') own(); else if (v.startsWith('m:')) ownAlt(v.slice(2)); else borrow(opts[Number(v)].b); } },
-          el('option', { value: 'own', selected: !borrowed && !alt }, `Their own ${ch.items.get(cur).name} (remade)`),
+          el('option', { value: 'own', selected: !borrowed && !alt }, isMissing(cur) ? `Their own ${ch.items.get(cur).name} (remade)` : `Their ${r.names?.[cur] || ch.items.get(cur).name}, restyled`),
           mine.length ? el('optgroup', { label: 'Their own wardrobe' }, ...mine.map((x) => el('option', { value: 'm:' + x.id, selected: alt === x.id }, `${r.names?.[x.id] || x.name} (${x.category})`))) : null,
           opts.length ? el('optgroup', { label: 'Other wardrobes' }, ...opts.map((o, i) => el('option', { value: String(i), selected: borrowed && borrowed.src === o.b.src && borrowed.item === o.b.item }, o.label))) : null);
         kids.push(el('div', { class: 'muted' }, 'Garment'), sel);
@@ -972,8 +983,8 @@ export class Haven {
       cur = id; shown = id; fabric = orig[id]; color = null;
       tryOn(comment); renderTabs(); render();
     };
-    const renderTabs = () => tabs.replaceChildren(...missingItems(r).filter((id) => ch.items.has(id)).map((id) =>
-      el('button', { class: id === cur ? 'primary' : '', onclick: () => select(id) }, r.names?.[id] || ch.items.get(id).name)));
+    const renderTabs = () => tabs.replaceChildren(...tabList().map((id) =>
+      el('button', { class: id === cur ? 'primary' : '', title: isMissing(id) ? 'Lost at the checkpoint' : 'Something new in place of this, or this one restyled', onclick: () => select(id) }, (isMissing(id) ? '✗ ' : '') + (r.names?.[id] || ch.items.get(id).name))));
     const buy = (price) => {
       const j = judge(r, taste, categoryOf(), fabric, orig[shown], color);
       g.credits -= price;
@@ -982,16 +993,20 @@ export class Haven {
       const gone = alt && missingItems(r).includes(alt) ? alt : cur;
       r.burned = (r.burned || []).filter((x) => x !== gone);
       r.lost = (r.lost || []).filter((x) => x !== gone);
+      // something new in place of a garment they still have: that one goes back in the wardrobe
+      if (shown !== cur && r.wearing.includes(cur)) { r.wearing = r.wearing.filter((x) => x !== cur); ch.setItemVisible(cur, false); }
       if (!r.wearing.includes(shown)) r.wearing.push(shown);
-      const colorMap = color ? { [ch.itemSlots(shown)[0]]: color } : null;
-      const newFabric = fabric !== orig[shown] ? fabric : null;
+      // unchanged fabric or colour keeps whatever restyle it had before
+      const prev = r.custom?.[shown] || {};
+      const colorMap = color ? { [ch.itemSlots(shown)[0]]: color } : prev.color || null;
+      const newFabric = fabric !== orig[shown] ? fabric : prev.fabric || null;
       (r.custom ||= {})[shown] = { fabric: newFabric, color: colorMap };
       if (borrowed) (r.grafts ||= []).push({ id: shown, src: borrowed.src, item: borrowed.item });
       if (!r.memories.includes('gift')) r.memories.push('gift');
       r.gifts = (r.gifts || 0) + 1;
       this.bond(r, j.score >= 0 ? 3 + Math.round(j.score) : 1);
       // a new style for this body: future visitors may turn up wearing it
-      if (borrowed || newFabric || colorMap) {
+      if (borrowed || fabric !== orig[shown] || color) {
         const pool = (g.clothingPool[r.spec.modelId] ||= []);
         const entry = { itemId: shown, fabric: newFabric, color: colorMap, ...(borrowed ? { graft: { src: borrowed.src, item: borrowed.item, category: categoryOf() } } : {}) };
         if (!pool.some((x) => JSON.stringify(x) === JSON.stringify(entry))) pool.push(entry);
@@ -1007,7 +1022,7 @@ export class Haven {
       this.ui.toast(`Bought ${name} for ${ch.knownName} (−${price} cr).`, 'ok');
       const left = missingItems(r).filter((id) => ch.items.has(id));
       if (left.length) select(left[0]);
-      else { renderTabs(); body.replaceChildren(el('p', {}, `${ch.knownName} has everything they lost at the checkpoint now.`)); credits.innerHTML = `Your credits: <b>${g.credits}</b>`; }
+      else { renderTabs(); body.replaceChildren(el('p', {}, r.burned?.length || r.lost?.length ? `${ch.knownName} has everything the tailor can make now.` : `Anything else? Pick another of ${ch.knownName}'s garments above, or press Done.`)); credits.innerHTML = `Your credits: <b>${g.credits}</b>`; }
     };
     const m = this.ui.modal(content, {
       title: `Tailor · fitting ${ch.knownName}`, side: true,
@@ -1038,12 +1053,12 @@ export class Haven {
     }
     this.busy = true;
     audio.step?.();
-    for (let t = 0; t <= 1; t += 0.1) { this.engine.fade = t; await sleep(16); }
+    await this.engine.fadeTo(1);
     const from = this.place.id;
     this.minutes = Math.min(DAY_END, this.minutes + TRAVEL_MINUTES);
     this.ti = slotOf(this.minutes);
-    await this.enter(to, from);
-    for (let t = 1; t >= 0; t -= 0.1) { this.engine.fade = t; await sleep(16); }
+    try { await this.enter(to, from); } catch (e) { console.error(e); }
+    await this.engine.fadeTo(0);
     this.engine.fade = 0;
     this.busy = false;
     this.ui.toast(`${clockText(this.minutes)} · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
@@ -1081,8 +1096,10 @@ export class Haven {
     this.engine.renderer.domElement.removeEventListener('click', this._click);
     document.removeEventListener('pointerlockchange', this._plc);
     this.ui.prompt('');
+    this.game.moments.reset();
     this.clearPlace();
     this.sky.dispose();
+    this.engine.fade = 0;
     const g = this.game, s = this._saved;
     this.player.world = s.world;
     this.player.toolGroup.visible = s.tools;

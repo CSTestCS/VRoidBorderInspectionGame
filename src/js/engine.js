@@ -117,6 +117,21 @@ export class Engine {
     this.composer.render(dt);
   }
 
-  set fade(v) { this.vignette.uniforms.fade.value = v; }
+  set fade(v) { this._fadeTok = (this._fadeTok || 0) + 1; this.vignette.uniforms.fade.value = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0; }
+  // animate the black-out to `to` over `secs`; a newer fade (or a direct set) cancels an older one,
+  // so overlapping transitions can never leave the screen stuck dark
+  fadeTo(to, secs = 0.17) {
+    const tok = this._fadeTok = (this._fadeTok || 0) + 1;
+    const u = this.vignette.uniforms.fade, from = u.value, t0 = performance.now();
+    return new Promise((res) => {
+      const step = () => {
+        if (tok !== this._fadeTok) return res(false);
+        const k = Math.min(1, (performance.now() - t0) / 1000 / Math.max(0.001, secs));
+        u.value = from + (to - from) * k;
+        if (k < 1) setTimeout(step, 16); else res(true);
+      };
+      step();
+    });
+  }
   get fade() { return this.vignette.uniforms.fade.value; }
 }

@@ -318,6 +318,14 @@ export class Player {
       const a = this.shakeAmp * (this.shakeT / this.shakeDur), t = performance.now() * 0.001;
       sx = Math.sin(t * 37) * a; sy = Math.sin(t * 43 + 1) * a * 0.7; sr = Math.sin(t * 29 + 2) * a * 0.6;
     }
+    // never let a bad number into the view (it would black out every scene from then on)
+    if (![this.yaw, this.pitch, this.roll, this.pos.x, this.pos.z, this.nudge.x, this.nudge.y, this.nudge.z, sx, sy, sr].every(Number.isFinite)) {
+      console.warn('player view reset (non-finite)');
+      if (!Number.isFinite(this.yaw)) this.yaw = 0;
+      if (!Number.isFinite(this.pitch)) this.pitch = 0;
+      if (!Number.isFinite(this.pos.x) || !Number.isFinite(this.pos.z)) this.pos.set(0, 0, 0);
+      this.roll = this.rollTo = 0; this.nudge.set(0, 0, 0); this.nudgeTo.set(0, 0, 0); this.shakeT = 0; sx = sy = sr = 0;
+    }
     this.camera.position.set(this.pos.x + this.nudge.x + sx, this.eye - this.crouch * 0.55 + bob + this.nudge.y + sy, this.pos.z + this.nudge.z);
     this.camera.rotation.set(this.pitch, this.yaw, this.roll + sr, 'YXZ');
 
