@@ -242,13 +242,13 @@ export class CharacterCreator {
     const TYPES = [['skin', 'Skin'], ['hair', 'Hair'], ['eyes', 'Eyes']];
     const FREQ = [['never', 'Only my characters'], ['rare', 'Rare in visitors'], ['uncommon', 'Uncommon in visitors'], ['common', 'Common in visitors']];
     const commit = () => { saveCustomColors(); this.renderPanel(); };
-    const box = el('details', { class: 'ws-field', open: this._ccOpen || undefined, ontoggle: (e) => { this._ccOpen = e.target.open; } }, el('summary', {}, 'Your own colours…'));
+    const box = el('details', { style: { display: 'block', margin: '6px 0', padding: '6px 8px', border: '1px solid #ffffff1a', borderRadius: '6px' }, open: this._ccOpen || undefined, ontoggle: (e) => { this._ccOpen = e.target.open; } }, el('summary', {}, 'Your own colours…'));
     for (const [k, label] of TYPES) {
       for (const [i, c] of CUSTOM_COLORS[k].entries()) {
-        box.append(el('div', { style: { display: 'flex', gap: '4px', alignItems: 'center', marginTop: '4px' } },
+        box.append(el('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center', marginTop: '6px', paddingBottom: '4px', borderBottom: '1px solid #ffffff10' } },
           el('span', { class: 'muted', style: { width: '34px', fontSize: '11px' } }, label),
           color(c.rgb, (rgb) => { c.rgb = rgb; saveCustomColors(); }),
-          el('input', { value: c.name, maxlength: 24, style: { width: '110px' }, onchange: (e) => { c.name = e.target.value.trim() || c.name; commit(); } }),
+          el('input', { value: c.name, maxlength: 24, style: { flex: '1 1 90px', minWidth: '80px' }, onchange: (e) => { c.name = e.target.value.trim() || c.name; commit(); } }),
           el('select', { onchange: (e) => { c.freq = e.target.value; commit(); } }, FREQ.map(([v, t]) => el('option', { value: v, selected: v === c.freq }, t))),
           el('button', { title: 'Use on this character', onclick: () => { L[k === 'eyes' ? 'eye' : k] = c.rgb.slice(); this.markDirty(); this.applyLook(); this.renderPanel(); } }, 'Use'),
           el('button', { class: 'danger', title: 'Delete this colour', onclick: () => { CUSTOM_COLORS[k].splice(i, 1); commit(); } }, '✕')));
@@ -258,7 +258,7 @@ export class CharacterCreator {
     const nw = { type: 'eyes', name: '', freq: 'rare', rgb: (L.eye || [0.4, 0.3, 0.2]).slice() };
     const pickr = color(nw.rgb, (rgb) => { nw.rgb = rgb; });
     const typeSel = el('select', { onchange: (e) => { nw.type = e.target.value; nw.rgb = (L[nw.type === 'eyes' ? 'eye' : nw.type] || nw.rgb).slice(); pickr.value = hex(nw.rgb); } }, TYPES.map(([v, t]) => el('option', { value: v, selected: v === 'eyes' }, t)));
-    const nameIn = el('input', { placeholder: 'Name, e.g. Violet', maxlength: 24, style: { width: '110px' }, oninput: (e) => { nw.name = e.target.value.trim(); } });
+    const nameIn = el('input', { placeholder: 'Name, e.g. Violet', maxlength: 24, style: { flex: '1 1 90px', minWidth: '80px' }, oninput: (e) => { nw.name = e.target.value.trim(); } });
     const freqSel = el('select', { onchange: (e) => { nw.freq = e.target.value; } }, FREQ.map(([v, t]) => el('option', { value: v, selected: v === 'rare' }, t)));
     box.append(el('div', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center', marginTop: '8px' } }, typeSel, pickr, nameIn, freqSel,
       el('button', { onclick: () => {
