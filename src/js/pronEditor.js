@@ -10,7 +10,7 @@ const fill = (t) => t.replace(/\{(\w+)\}/g, (_, k) => SAMPLE[k] ?? k);
 let previewVoice = 0;
 function hear(text, opts = {}) {
   const female = previewVoice % 2 === 0;
-  audio.voice(text, female, { profile: makeVoiceProfile(female ? 7 : 3, female ? 'female' : 'male'), ...opts });
+  audio.voice(text, female, { profile: makeVoiceProfile(female ? 7 : 3, female ? 'female' : 'male', 'adult', { bases: false }), ...opts });
 }
 
 export function openPronunciation(ui) {

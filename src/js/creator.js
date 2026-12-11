@@ -9,7 +9,7 @@ import { Character } from './vrm/character.js';
 import { chooseUnderwear, composeUnderwear } from './vrm/underwear.js';
 import { SKIN_TONES, HAIR_NATURAL, HAIR_OLD, HAIR_DYED, EYE_COLORS, SCLERA, clothColor, CUSTOM_COLORS, setCustomColors, allEyes, allHair, allSkins } from './palettes.js';
 import { FIRST_F, FIRST_M, LAST } from './data.js';
-import { makeVoiceProfile } from './voice.js';
+import { makeVoiceProfile, voiceBaseList, baseDefaults } from './voice.js';
 import { randomHeightCm } from './visitor.js';
 import { audio } from './audio.js';
 
@@ -43,7 +43,7 @@ export function randomPremade(models, rng = new RNG((Math.random() * 1e9) | 0)) 
       skin: rng.weighted(SKIN_TONES), hair: hairE.rgb, eye: eyeE.rgb,
       slots: { A: clothColor(rng, 'top'), B: clothColor(rng, 'bottom'), C: clothColor(rng, 'top'), D: clothColor(rng, 'shoes'), dark: clothColor(rng, 'shoes').map((x) => x * 0.6), light: [0.86, 0.86, 0.83] },
     },
-    voice: { pitch: Math.round(v.pitch), rate: +v.rate.toFixed(2), breath: +v.breath.toFixed(2), rasp: +v.rasp.toFixed(2), formant: +v.formant.toFixed(2), shrill: +v.shrill.toFixed(2), accent: +v.accent.toFixed(1), bright: +v.bright.toFixed(2) },
+    voice: { pitch: Math.round(v.pitch), rate: +v.rate.toFixed(2), breath: +v.breath.toFixed(2), rasp: +v.rasp.toFixed(2), formant: +v.formant.toFixed(2), shrill: +v.shrill.toFixed(2), accent: +v.accent.toFixed(1), bright: +v.bright.toFixed(2), ...(v.base ? { base: v.base, range: +v.range.toFixed(2) } : {}) },
     personality: rng.pick(Object.keys(PERSONALITIES)),
     hidden: [],
   };
@@ -223,7 +223,7 @@ export class CharacterCreator {
 
   voiceProfile() {
     const p = this.cur, M = this.modelOf(p.modelId);
-    return { ...makeVoiceProfile(7, M?.cfg.sex, M?.cfg.age), ...p.voice, seed: 7 };
+    return { ...makeVoiceProfile(7, M?.cfg.sex, M?.cfg.age, { bases: false }), ...p.voice, seed: 7 };
   }
 
   previewVoice() {
@@ -323,7 +323,25 @@ export class CharacterCreator {
     P.append(el('h3', {}, 'Voice'));
     const V = p.voice;
     const female = M?.cfg.sex !== 'male';
-    P.append(field('Pitch', slider(female ? 150 : 70, female ? 460 : 190, 1, V.pitch, (v) => `${v} Hz`, (v) => { V.pitch = v; this.markDirty(); })));
+    // a voice base: a recorded speaker's sound as the first layer; the sliders start at its own values
+    const own = voiceBaseList(female ? 'female' : 'male'), other = voiceBaseList(female ? 'male' : 'female');
+    const pickBase = (id) => {
+      for (const k of Object.keys(V)) delete V[k];
+      if (id) Object.assign(V, baseDefaults(id));
+      else { const d = makeVoiceProfile(p.id.length * 7919, M?.cfg.sex, M?.cfg.age, { bases: false }); Object.assign(V, { pitch: Math.round(d.pitch), rate: +d.rate.toFixed(2), breath: +d.breath.toFixed(2), rasp: +d.rasp.toFixed(2), formant: +d.formant.toFixed(2), shrill: 0, accent: +d.accent.toFixed(1), bright: +d.bright.toFixed(2) }); }
+      if (V.pitch != null) V.pitch = Math.round(V.pitch);
+      for (const k of ['rate', 'breath', 'rasp', 'formant', 'bright', 'range']) if (V[k] != null) V[k] = +V[k].toFixed(2);
+      if (V.accent != null) V.accent = +V.accent.toFixed(1);
+      this.markDirty(); this.renderPanel(); this.previewVoice();
+    };
+    P.append(field('Voice base', el('div', {},
+      el('select', { onchange: (e) => pickBase(e.target.value) },
+        el('option', { value: '', selected: !V.base }, 'None (synthesized)'),
+        el('optgroup', { label: female ? 'Female voices' : 'Male voices' }, ...own.map((b) => el('option', { value: b.id, selected: V.base === b.id }, b.label))),
+        el('optgroup', { label: female ? 'Male voices' : 'Female voices' }, ...other.map((b) => el('option', { value: b.id, selected: V.base === b.id }, b.label)))),
+      V.base ? el('button', { style: { marginLeft: '6px' }, onclick: () => pickBase(V.base) }, 'Reset to base') : null,
+      el('div', { class: 'muted', style: { fontSize: '11px' } }, V.base ? 'The sound of a recorded speaker is the first layer. The sliders start at its own values and move the voice away from it.' : 'Pick a recorded voice base to start from its sound instead of the plain synthesizer.'))));
+    P.append(field('Pitch', slider(female ? 150 : 70, female ? 560 : 190, 1, V.pitch, (v) => `${v} Hz`, (v) => { V.pitch = v; this.markDirty(); })));
     P.append(field('Voice depth', slider(0.85, 1.3, 0.01, V.formant, (v) => (v < 1 ? 'deep ' : 'light ') + v.toFixed(2), (v) => { V.formant = v; this.markDirty(); })));
     P.append(field('Speed', slider(0.7, 1.4, 0.01, V.rate, (v) => v.toFixed(2) + '×', (v) => { V.rate = v; this.markDirty(); })));
     P.append(field('Breathiness', slider(0, 0.4, 0.01, V.breath, (v) => v.toFixed(2), (v) => { V.breath = v; this.markDirty(); })));

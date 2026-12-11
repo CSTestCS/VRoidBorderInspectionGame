@@ -396,7 +396,7 @@ export class Game {
     if (!text) { performActions(ch, acted.actions, this); return acted.actions.length ? 1.2 : 0; }
     if (ch && !ch.voice && ch.spec) {
       const P = personalityOf(ch.spec), v = makeVoiceProfile(ch.spec.seed, ch.spec.sex, ch.spec.age);
-      ch.voice = { ...v, rate: v.rate * (P.rate || 1), pitch: v.pitch * (P.pitch || 1), ...(ch.spec.premade?.voice || {}) };
+      ch.voice = { ...v, rate: v.rate * (P.rate || 1), pitch: v.pitch * (P.pitch || 1), ...(ch.spec.premade?.voice ? { base: undefined, ...ch.spec.premade.voice } : {}) };
     }
     // voices behind glass come through the intercom; in-room voices are panned
     const behindGlass = ch && (this.run?.ch === ch && ['arriving', 'booth'].includes(this.run.phase) || this.interro?.run.ch === ch);
@@ -423,7 +423,7 @@ export class Game {
     const delay = key._busyUntil > now ? key._busyUntil - now + (opts.interrupt ? 0.05 : 0.25) : 0;
     const v = ch
       ? audio.voice(text, female, { profile: ch.voice, radio: behindGlass, pan: behindGlass ? 0 : pan, emotion, template, overrides: this.nameSay(ch), delay })
-      : audio.voice(text, false, { profile: this.interrogatorVoice || (this.interrogatorVoice = makeVoiceProfile(4242, 'male', 'adult')), radio: true, template, delay });
+      : audio.voice(text, false, { profile: this.interrogatorVoice || (this.interrogatorVoice = makeVoiceProfile(4242, 'male', 'adult', { bases: false })), radio: true, template, delay });
     const dur = v.duration || text.length * 0.05;
     key._busyUntil = now + delay + dur;
     const start = () => {

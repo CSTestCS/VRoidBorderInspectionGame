@@ -40,16 +40,52 @@ function res(o, F, BW, sr) {
   o.C = -r * r; o.B = 2 * r * Math.cos(TAU * F / sr); o.A = 1 - o.B - o.C;
 }
 
+// The base's colour: what is left of the recorded voice's long-term spectrum once the formants and
+// the source are matched, as a short linear-phase FIR (built once per base and sample rate)
+function colour(x, B, sr) {
+  const cache = B._fir || (B._fir = {});
+  let h = cache[sr];
+  if (!h) {
+    const L = 127, M = 512, half = (L - 1) / 2, { f, g } = B.eq;
+    const gainAt = (hz) => {
+      if (hz <= f[0]) return g[0];
+      for (let j = 1; j < f.length; j++) if (hz <= f[j]) { const u = Math.log(hz / f[j - 1]) / Math.log(f[j] / f[j - 1]); return g[j - 1] + (g[j] - g[j - 1]) * u; }
+      return g[g.length - 1];
+    };
+    const mag = new Float64Array(M + 1);
+    for (let m = 0; m <= M; m++) mag[m] = Math.pow(10, gainAt(Math.max(1, (m / M) * sr / 2)) / 20);
+    h = new Float32Array(L);
+    for (let n = 0; n < L; n++) {
+      let acc = mag[0] + mag[M] * Math.cos(Math.PI * (n - half));
+      for (let m = 1; m < M; m++) acc += 2 * mag[m] * Math.cos(Math.PI * m * (n - half) / M);
+      h[n] = (acc / (2 * M)) * (0.54 - 0.46 * Math.cos(TAU * n / (L - 1)));
+    }
+    cache[sr] = h;
+  }
+  const L = h.length, half = (L - 1) >> 1, src = x.slice();
+  for (let n = 0; n < x.length; n++) {
+    let acc = 0;
+    const k0 = Math.max(0, n + half - (x.length - 1)), k1 = Math.min(L - 1, n + half);
+    for (let k = k0; k <= k1; k++) acc += h[k] * src[n + half - k];
+    x[n] = acc;
+  }
+}
+
 export function renderVoice(segs, T, P, E, sr, seed, opts = {}) {
   const R = prng(seed);
   const nF = Math.ceil((T + 0.2) / FR) + 2;
   const N = Math.ceil((T + 0.15) * sr);
   const mk = (v = 0) => new Float32Array(nF).fill(v);
   const sh = Math.max(0, Math.min(1, P.shrill || 0));
-  const fs = P.formant * (1 + 0.12 * sh);
+  // a voice base (voiceBases.js) is the first layer: its own vowels, resonances, source and colour.
+  // The profile's settings then move the voice away from it (at the base's defaults: the base itself)
+  const B = opts.base, BD = B?.defaults;
+  const fs = (B ? P.formant / BD.formant : P.formant) * (1 + 0.12 * sh);
   const bright = opts.bright;
   const whisper = !!E.whisper;
-  const breath = opts.breath;
+  const breath = B ? Math.max(0, B.noise + opts.breath - BD.breath) : opts.breath;
+  // formant targets of the generic (adult male) tables, in this base's own vowel space
+  const mapF = !B ? (v) => v : (v, ph) => B.V[ph] || [v[0] * B.r[0], v[1] * B.r[1], v[2] * B.r[2]];
   const amp = opts.amp;
   const open = E.open || 1;
 
@@ -59,13 +95,13 @@ export function renderVoice(segs, T, P, E, sr, seed, opts = {}) {
   const fi = (t) => Math.max(0, Math.min(nF - 1, Math.round(t / FR)));
   const fill = (arr, a, e, v) => { for (let i = fi(a); i < fi(e); i++) arr[i] = typeof v === 'function' ? v((i * FR - a) / Math.max(1e-4, e - a)) : v; };
   let cur = [500, 1500, 2500];
-  const setF = (vals, a, e) => { for (let k = 0; k < 3; k++) fill(Ft[k], a, e, vals[k] * fs); cur = vals; };
+  const setF = (vals, a, e, mapped) => { const m = mapped ? vals : mapF(vals); for (let k = 0; k < 3; k++) fill(Ft[k], a, e, m[k] * fs); cur = m; };
   const f0anch = []; // [t, hz]
   const bumps = []; // micro-prosody: [t, factor]
   let prev = null;
   for (const s of segs) {
     const a = s.t, e = s.t + s.d, after = prev; prev = s;
-    if (s.kind === 'pause') { setF(cur, a, e); continue; }
+    if (s.kind === 'pause') { setF(cur, a, e, 1); continue; }
     if (s.kind === 'vowel') {
       const lvl = (s.reduced ? 0.5 : 0.62 + 0.38 * s.stress) * (s.emph ? 1.15 : 1);
       const vl = after?.kind === 'cons' && !after.cons.v && ['plosive', 'affric', 'fric', 'h'].includes(after.cons.t);
@@ -77,7 +113,7 @@ export function renderVoice(segs, T, P, E, sr, seed, opts = {}) {
       fill(AH, a + vot, e, breath * lvl * 0.5);
       // F1 kept above the pitch (high voices), and opened up in a shout
       const tune = (v) => [Math.max(v[0] * open, (s.f0 * 1.12) / fs), v[1], v[2]];
-      if (s.F2) { setF(tune(s.F), a, a + s.d * 0.4); setF(tune(s.F2), a + s.d * 0.4, e); } else setF(tune(s.F), a, e);
+      if (s.F2) { setF(tune(mapF(s.F)), a, a + s.d * 0.4, 1); setF(tune(mapF(s.F2)), a + s.d * 0.4, e, 1); } else setF(tune(mapF(s.F, s.ph)), a, e, 1);
       f0anch.push([a + s.d * (s.f1 ? 0.35 : 0.5), s.f0]);
       if (s.f1) f0anch.push([a + s.d * 0.95, s.f1]);
       // after a voiceless consonant the pitch starts a little high; after a voiced one a little low
@@ -85,16 +121,16 @@ export function renderVoice(segs, T, P, E, sr, seed, opts = {}) {
       continue;
     }
     const c = s.cons;
-    const loc = c.loc ? [300, c.loc[1], c.loc[2]] : [300, cur[1], cur[2]];
+    const loc = c.loc ? mapF([300, c.loc[1], c.loc[2]]) : [300 * (B ? B.r[0] : 1), cur[1], cur[2]];
     if (c.t === 'plosive' || c.t === 'affric') {
-      setF(loc, a, e);
+      setF(loc, a, e, 1);
       fill(AV, a, e, c.v ? 0.12 : 0); // voice bar under a voiced closure
       const rel = c.t === 'affric' ? a + s.d * 0.4 : e - 0.012;
       fill(FF, rel, e + 0.03, c.f); fill(FQ, rel, e + 0.03, c.t === 'affric' ? 2 : 1.4);
       if (c.t === 'affric') fill(AF, rel, e, 0.5);
       else { const i0 = fi(rel); for (let i = i0; i < Math.min(nF, i0 + 14); i++) BU[i] = Math.max(BU[i], (c.v ? 0.55 : 0.9) * Math.exp(-(i - i0) * FR / 0.007)); }
     } else if (c.t === 'fric') {
-      setF(loc, a, e);
+      setF(loc, a, e, 1);
       fill(AV, a, e, c.v ? 0.3 : 0);
       fill(FF, a, e, c.f); fill(FQ, a, e, c.q ?? 2);
       fill(AF, a, e, Math.min(1, (c.g ?? 0.16) * 3.2));
@@ -105,7 +141,7 @@ export function renderVoice(segs, T, P, E, sr, seed, opts = {}) {
       setF([250, F[1], F[2]], a, e);
       fill(AV, a, e, 0.5); fill(NAS, a, e, 1);
     } else { // liquids and glides
-      const F = c.F || [380, cur[1] > 1600 ? 2100 : 1000, 2400];
+      const F = c.F || [380, cur[1] > 1600 * (B ? B.r[1] : 1) ? 2100 : 1000, 2400];
       setF(F, a, e);
       fill(AV, a, e, 0.62);
     }
@@ -126,12 +162,13 @@ export function renderVoice(segs, T, P, E, sr, seed, opts = {}) {
 
   // ---- voice settings ----
   const rasp = Math.max(0, (P.rasp || 0) + (E.rasp || 0));
-  const jitter = 0.006 + rasp * 0.03; // cycle-to-cycle period variation
-  const shimmer = 0.015 + rasp * 0.1; // cycle-to-cycle strength variation
+  const dr = B ? rasp - BD.rasp : rasp, db = B ? bright - BD.bright : bright, dbr = B ? opts.breath - BD.breath : breath;
+  const jitter = Math.max(0.002, (B ? B.jit : 0.006) + dr * 0.03); // cycle-to-cycle period variation
+  const shimmer = Math.max(0.005, (B ? B.shim : 0.015) + dr * 0.1); // cycle-to-cycle strength variation
   // open quotient: breathy voices stay open longer (softer, darker), pressed/loud voices shorter (brighter)
-  const oq = Math.max(0.35, Math.min(0.85, 0.62 + breath * 0.6 - bright * 0.12 - (E.bright || 0) * 0.15));
+  const oq = Math.max(0.35, Math.min(0.85, (B ? B.oq : 0.62) + dbr * 0.6 - db * 0.12 - (E.bright || 0) * 0.15));
   // extra tilt: a one-pole low-pass mixed into the source
-  const tiltK = Math.max(0, Math.min(0.9, 0.24 - 0.35 * bright + breath * 0.4));
+  const tiltK = Math.max(0, Math.min(0.9, (B ? B.tilt : 0.24) - 0.35 * db + dbr * 0.4));
   const fac = 1 / sr;
   const trem = E.tremble ? 0.03 : 0;
   const baseF0 = P.pitch;
@@ -146,12 +183,12 @@ export function renderVoice(segs, T, P, E, sr, seed, opts = {}) {
   let fb0 = 0, fb2 = 0, fa1 = 0, fa2 = 0, fx1 = 0, fx2 = 0, fy1 = 0, fy2 = 0; // frication band-pass
   let pre = 0; // higher-pole correction: the formants above F5 that a cascade leaves out (+6 dB/oct)
   let pt = 1, T0 = 0.01, Te = 0.006, pAmp = 1, odd = false, tl = 0, drift = 0, nPrev = 0;
-  const F4 = Math.min(3650 * fs, sr * 0.45), F5 = Math.min(4750 * fs, sr * 0.45);
-  const bwK = 1 - 0.25 * sh;
+  const F4 = Math.min((B ? B.F45[0] : 3650) * fs, sr * 0.45), F5 = Math.min((B ? B.F45[1] : 4750) * fs, sr * 0.45);
+  const bwK = 1 - 0.25 * sh, bw = B?.bw || [1, 1, 1, 1, 1], frK = B?.fric || 1;
   const spf = Math.round(FR * sr), ispf = 1 / spf;
   const keep = 1 - tiltK, wAsp = whisper ? 0.5 : 1.3;
-  res(rc, F4, 250 * bwK, sr); A4 = rc.A; B4 = rc.B; C4 = rc.C;
-  res(rc, F5, 320 * bwK, sr); A5 = rc.A; B5 = rc.B; C5 = rc.C;
+  res(rc, F4, 250 * bwK * bw[3], sr); A4 = rc.A; B4 = rc.B; C4 = rc.C;
+  res(rc, F5, 320 * bwK * bw[4], sr); A5 = rc.A; B5 = rc.B; C5 = rc.C;
   res(rc, 270, 100, sr); pA = rc.A; pB = rc.B; pC = rc.C;
   let xs = (seed * 2654435761 >>> 0) || 7; // inline xorshift for the noise
   let i = 0, k = 0, av0 = 0, dav = 0, ah0 = 0, dah = 0, af0 = 0, daf = 0, hz0 = 0, dhz = 0;
@@ -161,13 +198,13 @@ export function renderVoice(segs, T, P, E, sr, seed, opts = {}) {
       // formants and bandwidths for this frame (bandwidths widen with an open, breathy glottis and a high pitch)
       const F1 = Ft[0][i], F2 = Ft[1][i], F3 = Ft[2][i];
       const op = breath * 120 + Math.max(0, f0[i] - 200) * 0.12;
-      res(rc, F1, (55 + 0.06 * F1 + op) * bwK, sr); A1 = rc.A; B1 = rc.B; C1 = rc.C;
-      res(rc, F2, (70 + 0.05 * F2 + op * 0.5) * bwK, sr); A2 = rc.A; B2 = rc.B; C2 = rc.C;
-      res(rc, F3, (110 + 0.04 * F3) * bwK, sr); A3 = rc.A; B3 = rc.B; C3 = rc.C;
+      res(rc, F1, (55 + 0.06 * F1 + op) * bwK * bw[0], sr); A1 = rc.A; B1 = rc.B; C1 = rc.C;
+      res(rc, F2, (70 + 0.05 * F2 + op * 0.5) * bwK * bw[1], sr); A2 = rc.A; B2 = rc.B; C2 = rc.C;
+      res(rc, F3, (110 + 0.04 * F3) * bwK * bw[2], sr); A3 = rc.A; B3 = rc.B; C3 = rc.C;
       // nasal: a zero that sits on the pole in vowels (they cancel) and moves away in nasals
       const nk = NAS[i];
       res(rc, 270 + nk * 480, 100 + nk * 80, sr); nA = rc.A; nB = rc.B; nC = rc.C;
-      const f = Math.min(FF[i] * (0.92 + 0.08 * fs), sr * 0.45), q = FQ[i];
+      const f = Math.min(FF[i] * frK * (0.92 + 0.08 * fs), sr * 0.45), q = FQ[i];
       const w0 = TAU * f / sr, al = Math.sin(w0) / (2 * q), a0 = 1 + al;
       fb0 = al / a0; fb2 = -al / a0; fa1 = -2 * Math.cos(w0) / a0; fa2 = (1 - al) / a0;
       // per-sample linear interpolation of the amplitudes and pitch across this frame
@@ -219,6 +256,7 @@ export function renderVoice(segs, T, P, E, sr, seed, opts = {}) {
   // ---- clean up: remove DC / rumble, level, gentle limiter ----
   let hx = 0, hy = 0; const hk = Math.exp(-TAU * 70 / sr);
   for (let n = 0; n < N; n++) { const v = out[n]; hy = hk * (hy + v - hx); hx = v; out[n] = hy; }
+  if (B?.eq) colour(out, B, sr);
   let s = 0, c = 0; const win = Math.round(0.02 * sr);
   for (let n = 0; n + win < N; n += win) { let e = 0; for (let k = 0; k < win; k++) e += out[n + k] * out[n + k]; e /= win; if (e > 1e-6) { s += e; c++; } }
   // equal loudness for every voice; but a whisper is quiet and a shout loud

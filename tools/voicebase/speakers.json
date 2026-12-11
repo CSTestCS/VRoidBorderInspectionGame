@@ -1,0 +1,51 @@
+[
+ [
+  "f18a",
+  "Bright young woman",
+  "F_18_01",
+  "female",
+  "young"
+ ],
+ [
+  "f20a",
+  "Woman, 20s (1)",
+  "f_20s_01",
+  "female",
+  "young"
+ ],
+ [
+  "f20b",
+  "Woman, 20s (2)",
+  "F_20s_02",
+  "female",
+  "adult"
+ ],
+ [
+  "f30a",
+  "Breathy woman, 30s",
+  "F_30s_01_breathy",
+  "female",
+  "adult"
+ ],
+ [
+  "m20a",
+  "Man, 20s",
+  "m_20s_01",
+  "male",
+  "young"
+ ],
+ [
+  "m30a",
+  "Man, 30s",
+  "m_30s_01",
+  "male",
+  "adult"
+ ],
+ [
+  "m50a",
+  "Older man, 50s",
+  "m_50s_01",
+  "male",
+  "old"
+ ]
+]

@@ -16,6 +16,7 @@ import { Workshop } from './workshop.js';
 import { CharacterCreator, loadPremades, loadCustomColors } from './creator.js';
 import { UnderwearStudio } from './underwearStudio.js';
 import { loadPron } from './pron.js';
+import { setVoiceBaseChance } from './voice.js';
 import { MAX_LEVELS } from './upgrades.js';
 import { openPronunciation } from './pronEditor.js';
 import { openRulebook } from './rulebook.js';
@@ -30,7 +31,7 @@ class App {
     this.models = [];
     this.game = null;
     this.tutorial = null;
-    this.settings = { quality: 'high', sensitivity: 1, invertY: false, volume: 0.8, sfx: 1, voice: 1, water: 0.7, ambience: 0.8, voiceMode: 'speech', keys: {}, crouchMode: 'toggle', zoomMode: 'toggle', blush: 1, crossFit: false };
+    this.settings = { quality: 'high', sensitivity: 1, invertY: false, volume: 0.8, sfx: 1, voice: 1, water: 0.7, ambience: 0.8, voiceMode: 'speech', keys: {}, crouchMode: 'toggle', zoomMode: 'toggle', blush: 1, crossFit: false, voiceBases: 0.25 };
   }
 
   loading(text, frac) {
@@ -52,6 +53,7 @@ class App {
     this.gamepad.lookSpeed = this.settings.padLook ?? 2.6;
     GLOBAL_UNIFORMS.hvBlushGain.value = this.settings.blush ?? 1;
     audio.voiceMode = this.settings.voiceMode;
+    setVoiceBaseChance(this.settings.voiceBases ?? 0.25);
     audio.setVolume(this.settings.volume);
     audio.setLevels({ sfx: this.settings.sfx, voice: this.settings.voice, water: this.settings.water, ambience: this.settings.ambience });
     this.engine = new Engine($('#viewport'), { quality: this.settings.quality });
@@ -234,6 +236,8 @@ class App {
       row('Visitor voices', el('select', { onchange: (e) => { s.voiceMode = e.target.value; save(); } },
         el('option', { value: 'speech', selected: s.voiceMode === 'speech' }, 'Speak the lines'),
         el('option', { value: 'babble', selected: s.voiceMode === 'babble' }, 'Gibberish babble'))),
+      row('Recorded voice bases', el('select', { title: 'Voice bases are the sound of recorded speakers, used as the starting layer of a synthesized voice. Characters you make can always pick one; this is how often random visitors start from one.', onchange: (e) => { s.voiceBases = Number(e.target.value); setVoiceBaseChance(s.voiceBases); save(); } },
+        ...[[0, 'Random visitors: never'], [0.25, 'Random visitors: sometimes'], [0.5, 'Random visitors: often'], [1, 'Random visitors: always']].map(([v, t]) => el('option', { value: v, selected: (s.voiceBases ?? 0.25) === v }, t)))),
       row('Pronunciation', el('button', { onclick: () => openPronunciation(this.ui) }, 'Words & emphasis…')),
       row('Crouch', el('select', { onchange: (e) => { s.crouchMode = e.target.value; save(); } }, el('option', { value: 'toggle', selected: s.crouchMode !== 'hold' }, 'Toggle'), el('option', { value: 'hold', selected: s.crouchMode === 'hold' }, 'Hold'))),
       row('Zoom', el('select', { onchange: (e) => { s.zoomMode = e.target.value; save(); } }, el('option', { value: 'toggle', selected: s.zoomMode !== 'hold' }, 'Toggle'), el('option', { value: 'hold', selected: s.zoomMode === 'hold' }, 'Hold'))),

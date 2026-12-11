@@ -146,7 +146,7 @@ export class Audio {
   // Returns { duration, syllables } for lip-sync.
   voice(text, female = true, opts = {}) {
     if (!this.ensure()) return { duration: 0, syllables: [] };
-    const profile = opts.profile || makeVoiceProfile(female ? 7 : 3, female ? 'female' : 'male');
+    const profile = opts.profile || makeVoiceProfile(female ? 7 : 3, female ? 'female' : 'male', 'adult', { bases: false });
     const words = this.voiceMode !== 'babble';
     // the player's pronunciations (global, plus per-character ones such as a premade's name)
     const extra = words ? { overrides: { ...pron.words, ...(opts.overrides || {}) }, emphasis: opts.emphasis ?? emphasisFor(text, opts.template) } : {};

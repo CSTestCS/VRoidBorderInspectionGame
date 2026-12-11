@@ -4,6 +4,7 @@
 import { RNG } from './util.js';
 import { textToPhonemes, VOWEL_PH } from './phonemes.js';
 import { renderVoice } from './voiceKlatt.js';
+import { VOICE_BASES } from './voiceBases.js';
 
 // ---- phoneme table for word mode (adult male formants, Hz) ----
 const PV = {
@@ -59,7 +60,7 @@ function wordSegs(text, P, rate, E, rng, opts = {}) {
         let d = (ph === 'AX' ? 0.05 : LONG_V.has(ph) ? 0.115 : 0.078) * (stress ? 1.3 : 0.92) * (emph ? 1.35 : 1) * rng.float(0.92, 1.08) / rate;
         if (last) d *= 1.5; else if (preP) d *= 1.3;
         const di = DIPH[ph];
-        segs.push({ t, d, kind: 'vowel', F: di ? di[0] : PV[ph], F2: di ? di[1] : null, vis: PVIS[ph] || 'aa', stress: ph === 'AX' ? 0 : stress, f0: P.pitch, last, reduced: ph === 'AX', emph, accent: emph ? 1.6 : stress ? (hasEmph ? 0.6 : 1) : 0 });
+        segs.push({ t, d, kind: 'vowel', ph, F: di ? di[0] : PV[ph], F2: di ? di[1] : null, vis: PVIS[ph] || 'aa', stress: ph === 'AX' ? 0 : stress, f0: P.pitch, last, reduced: ph === 'AX', emph, accent: emph ? 1.6 : stress ? (hasEmph ? 0.6 : 1) : 0 });
         t += d;
       } else {
         const c = PC[ph];
@@ -79,6 +80,7 @@ const VOWELS = {
   a: [730, 1090, 2440], e: [530, 1840, 2480], i: [290, 2250, 3010],
   o: [570, 840, 2410], u: [320, 870, 2240], '@': [500, 1500, 2500], y: [300, 1700, 2300], ae: [660, 1720, 2410],
 };
+const BAB_PH = { a: 'AA', e: 'EH', i: 'IY', o: 'AO', u: 'UW', '@': 'AX', y: 'IH', ae: 'AE' };
 const VOWEL_W = [['a', 5], ['e', 4], ['i', 3], ['o', 3], ['u', 2], ['@', 4], ['ae', 1.5], ['y', 0.6]];
 const VISEME = { a: 'aa', ae: 'aa', e: 'ee', i: 'ih', y: 'ih', o: 'oh', u: 'ou', '@': 'aa' };
 // consonant classes: type, noise centre freq, voiced?
@@ -96,7 +98,42 @@ const CONS = [
   [{ t: 'liquid', f: 0, v: true }, 4], // l/r/w/y
 ];
 
-export function makeVoiceProfile(seed, sex = 'female', age = 'adult') {
+// how often a random voice starts from a voice base (a setting); 0 = never
+let BASE_CHANCE = 0;
+export function setVoiceBaseChance(x) { BASE_CHANCE = Math.max(0, Math.min(1, Number(x) || 0)); }
+export const voiceBaseList = (sex) => Object.values(VOICE_BASES).filter((b) => !sex || b.sex === sex);
+// a profile that sounds exactly like the base (its settings at the base's own values)
+export function baseDefaults(id) {
+  const B = VOICE_BASES[id];
+  return B ? { ...B.defaults, shrill: 0, base: id } : null;
+}
+
+export function makeVoiceProfile(seed, sex = 'female', age = 'adult', { bases = true } = {}) {
+  const P = makeSynthProfile(seed, sex, age);
+  if (!bases) return P;
+  // some random voices start from a recorded speaker's base (its own rng, so other voices stay the same)
+  const br = new RNG((seed ^ 0xba5e) >>> 0);
+  const pool = BASE_CHANCE > 0 ? voiceBaseList(sex === 'male' ? 'male' : 'female') : [];
+  if (pool.length && br.chance(BASE_CHANCE)) {
+    const same = pool.filter((b) => b.age === age);
+    const B = br.pick(same.length && br.chance(0.7) ? same : pool), D = B.defaults;
+    return {
+      ...P, base: B.id,
+      pitch: D.pitch * Math.pow(2, br.float(-1.5, 1.5) / 12),
+      formant: D.formant * br.float(0.97, 1.03),
+      rate: D.rate * br.float(0.93, 1.07),
+      breath: Math.max(0, D.breath + br.float(-0.03, 0.03)),
+      rasp: Math.max(0, D.rasp + br.float(-0.04, 0.04)),
+      accent: D.accent + br.float(-0.8, 0.8),
+      bright: Math.max(0, D.bright + br.float(-0.1, 0.1)),
+      range: D.range ?? P.range,
+      shrill: 0,
+    };
+  }
+  return P;
+}
+
+function makeSynthProfile(seed, sex, age) {
   const rng = new RNG((seed ^ 0x701ce) >>> 0);
   const female = sex !== 'male';
   // recorded women spoke at 240-460 Hz, men at 115-155 Hz; about a third of women's voices are bright and high
@@ -164,7 +201,7 @@ function babbleSegs(text, P, rate, E, rng) {
       const last = sylIndex === totalSyl - 1;
       if (last) vd *= 1.6; // phrase-final lengthening
       else if (s === w.syl - 1 && words[words.indexOf(w) + 1]?.pause) vd *= 1.3;
-      segs.push({ t, d: vd, kind: 'vowel', F: VOWELS[vowel], vis: VISEME[vowel], stress, f0: P.pitch, last, accent: stress ? 0.9 : 0 });
+      segs.push({ t, d: vd, kind: 'vowel', ph: BAB_PH[vowel], F: VOWELS[vowel], vis: VISEME[vowel], stress, f0: P.pitch, last, accent: stress ? 0.9 : 0 });
       t += vd;
       if (rng.chance(0.18)) { // closed syllable (CVC)
         const c = rng.weighted(CONS.filter(([x]) => x.t !== 'h'));
@@ -245,23 +282,28 @@ export const EMOTIONS = {
 };
 const EMO_DEF = { st: 0, range: 1, rate: 1, pause: 1, breath: 0, rasp: 0, bright: 0, amp: 1, decl: 1, fall: 1, rise: 1, lift: 0, open: 1, tremble: 0, whisper: 0 };
 
-// Schedules an utterance. opts: { profile, emotion, radio, pan, bus }
-export function speak(ctx, destination, noiseBuffer, text, opts = {}) {
-  const P = opts.profile || makeVoiceProfile(1);
-  const seed = ((Math.random() * 1e9) | 0) ^ P.seed;
+// Builds and renders one line without playing it: { data, segs, T }. opts: { emotion, words, overrides, emphasis, seed }
+export function renderLine(text, P, sr, opts = {}) {
+  const seed = opts.seed ?? (((Math.random() * 1e9) | 0) ^ P.seed);
   const rng = new RNG(seed);
-  const emo = opts.emotion || 'neutral';
-  const E = { ...EMO_DEF, ...(EMOTIONS[emo] || {}) };
+  const E = { ...EMO_DEF, ...(EMOTIONS[opts.emotion || 'neutral'] || {}) };
   const rate = P.rate * E.rate;
   const built = opts.words ? wordSegs(text, P, rate, E, rng, opts) : babbleSegs(text, P, rate, E, rng);
   const { segs, T, exclaim } = built;
   intonate(segs, P, E, rng, built.firstWord);
   const bright = Math.max(0, Math.min(1.6, (P.bright ?? (P.female ? 0.85 : 0.35)) + E.bright));
   const breath = Math.max(0, (P.breath ?? 0.1) + E.breath);
+  const base = P.base ? VOICE_BASES[P.base] || null : null;
+  const data = renderVoice(segs, T, P, E, sr, seed, { bright, breath, amp: E.amp * (exclaim ? 1.08 : 1), base });
+  return { data, segs, T };
+}
+
+// Schedules an utterance. opts: { profile, emotion, radio, pan, bus }
+export function speak(ctx, destination, noiseBuffer, text, opts = {}) {
   // the waveform itself (see voiceKlatt.js): a few milliseconds of work for a line
   // rendered at half the output rate (speech has little above 11 kHz; the browser resamples)
   const vsr = ctx.sampleRate >= 44100 ? ctx.sampleRate / 2 : ctx.sampleRate;
-  const data = renderVoice(segs, T, P, E, vsr, seed, { bright, breath, amp: E.amp * (exclaim ? 1.08 : 1) });
+  const { data, segs, T } = renderLine(text, opts.profile || makeVoiceProfile(1), vsr, opts);
   const buf = ctx.createBuffer(1, data.length, vsr);
   buf.getChannelData(0).set(data);
   const t0 = ctx.currentTime + 0.03 + Math.max(0, opts.delay || 0);
