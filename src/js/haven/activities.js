@@ -41,7 +41,7 @@ export class Scene {
     const pl = H.player;
     this.saved = { eye: pl.eye };
     H.busy = true; H.inScene = true;
-    pl.enabled = false;
+    pl.enabled = false; pl.ghost = true;
     if (H.companion === ch) H.stopFollow();
     H.ui.prompt?.('');
     document.body.classList.add('acting');
@@ -280,6 +280,7 @@ export class Scene {
     for (const c of this.cast) { this.stand(c); c.animator.walking = false; c.animator.gestures = []; c.face.eyesClosed = 0; }
     audio.loop('act-boil', false); audio.loop('act-sizzle', false);
     pl.eye = this.saved.eye;
+    pl.ghost = false;
     const here = this.P.standNear(V(pl.pos.x, 0, pl.pos.z), 0.3);
     pl.teleport(here, pl.yaw, -0.05);
     // face whoever this was with
@@ -926,13 +927,13 @@ async function actNap(sc) {
   await H.engine.fadeTo(1);
   const headZ = L.bedZ - 0.92, top = 0.55;
   sc.lie(ch, L.bedX - flip * 0.3, top, headZ);
-  const myHead = V(L.bedX + flip * 0.32, 0, headZ + 0.3);
+  const myHead = V(L.bedX + flip * 0.34, 0, headZ + 0.02);
   H.player.pos.set(myHead.x, 0, myHead.z);
-  H.player.eye = top + 0.38;
+  H.player.eye = top + 0.42;
   const theirFace = () => sc.head(ch).add(V(0, 0.02, 0));
   const f = theirFace();
   H.player.yaw = lookYaw(H.player.pos, f); H.player.pitch = Math.atan2(f.y - H.player.eye, Math.hypot(f.x - myHead.x, f.z - myHead.z));
-  H.player.rollTo = flip * 0.22;
+  H.player.rollTo = flip * 0.15;
   for (let k = 0; k < 8; k++) ch.update(1 / 30);
   await H.engine.fadeTo(0); H.engine.fade = 0;
   sc.track(theirFace, 1.5);

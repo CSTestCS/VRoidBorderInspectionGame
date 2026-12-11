@@ -281,10 +281,11 @@ export class Player {
     this.vel.z = damp(this.vel.z, dir.z, 12, dt);
     const before = this.pos.clone();
     this.pos.addScaledVector(this.vel, dt);
-    this.world.collide(this.pos, 0.28);
+    // a scene placing the view (seated at a table, lying on a bed) switches collisions off
+    if (!this.ghost) this.world.collide(this.pos, 0.28);
     // characters push gently instead of snapping the camera
     const pushed = this.pos.clone();
-    this.world.collide(pushed, 0.28, this.extraColliders());
+    if (!this.ghost) this.world.collide(pushed, 0.28, this.extraColliders());
     const maxPush = 1.5 * dt;
     const dx = pushed.x - this.pos.x, dz = pushed.z - this.pos.z, dl = Math.hypot(dx, dz);
     if (dl > 0) { const k = Math.min(1, maxPush / dl); this.pos.x += dx * k; this.pos.z += dz * k; this.world.collide(this.pos, 0.28); }
