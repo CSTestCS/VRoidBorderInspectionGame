@@ -64,7 +64,7 @@ export class CharacterCreator {
     this.buildSeq = 0;
   }
 
-  get models() { return this.app.activeModels(); }
+  get models() { return this.app.models; } // every model, including ones switched off for random visitors
   modelOf(id) { return this.models.find((m) => m.entry.id === id); }
 
   async open() {
@@ -153,7 +153,7 @@ export class CharacterCreator {
   }
 
   async create() {
-    if (!this.models.length) { this.ui.toast('No visitor models are enabled. Enable one in the Model Workshop first.', 'bad'); return; }
+    if (!this.models.length) { this.ui.toast('No visitor models are loaded. Import one in the Model Workshop first.', 'bad'); return; }
     if (this.dirty && !(await this.ui.confirm('Unsaved changes', 'Discard unsaved changes?', 'Discard', 'Cancel'))) return;
     this.cur = randomPremade(this.models);
     this.isNew = true;
@@ -300,7 +300,7 @@ export class CharacterCreator {
     p.say = p.say || { first: '', last: '' };
     P.append(field('Say first name as', el('input', { value: p.say.first, placeholder: 'e.g. TESS-ah', oninput: (e) => { p.say.first = e.target.value; this.markDirty(); } })));
     P.append(field('Say last name as', el('input', { value: p.say.last, placeholder: 'e.g. kwill', oninput: (e) => { p.say.last = e.target.value; this.markDirty(); } })));
-    P.append(field('Model', sel(this.models.map((m) => [m.entry.id, `${m.cfg.name || m.entry.name} (${m.cfg.sex}, ${m.cfg.age})`]), p.modelId, async (v) => {
+    P.append(field('Model', sel(this.models.map((m) => [m.entry.id, `${m.cfg.name || m.entry.name} (${m.cfg.sex}, ${m.cfg.age})${m.cfg.enabled === false ? ' · premades only' : ''}`]), p.modelId, async (v) => {
       const nm = this.modelOf(v);
       p.modelId = v; p.hidden = [];
       this.markDirty(); await this.rebuild(); this.renderPanel();

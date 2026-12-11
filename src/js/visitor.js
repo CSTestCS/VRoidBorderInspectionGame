@@ -121,7 +121,8 @@ export function generateVisitor(seed, models, opts = {}) {
   const enabled = models.filter((m) => m.cfg.enabled !== false);
   const pm = opts.premade || null;
   const modelId = pm?.modelId || opts.modelId;
-  const M = modelId ? enabled.find((m) => m.entry.id === modelId) || enabled[0] : rng.pick(enabled);
+  // a premade keeps its own model even when that model is switched off for random visitors
+  const M = modelId ? (pm ? models : enabled).find((m) => m.entry.id === modelId) || enabled[0] : rng.pick(enabled);
   const cfg = M.cfg;
   const sex = cfg.sex;
   const tools = opts.tools || null;

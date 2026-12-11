@@ -274,7 +274,7 @@ export class Workshop {
     P.append(field('Display name', el('input', { value: cfg.name, oninput: (e) => { cfg.name = e.target.value; this.markDirty(); } })));
     P.append(field('Body type', sel([['female', 'Female (bras + all underwear, 20% prints)'], ['male', 'Male (briefs/boxers, no bra)']], cfg.sex, (v) => { cfg.sex = v; this.markDirty(); this.rebuild(); })));
     P.append(field('Age group', sel([['young', 'Young (18-32)'], ['adult', 'Adult (30-52)'], ['old', 'Old (58+)']], cfg.age, (v) => { cfg.age = v; this.markDirty(); })));
-    P.append(field('Use for visitors', el('input', { type: 'checkbox', checked: cfg.enabled !== false, onchange: (e) => { cfg.enabled = e.target.checked; this.markDirty(); } })));
+    P.append(field('Use for random visitors (premades can always use it)', el('input', { type: 'checkbox', checked: cfg.enabled !== false, onchange: (e) => { cfg.enabled = e.target.checked; this.markDirty(); } })));
     // whole parts at once: every hair material, both skin materials, the eyes...
     P.append(el('h3', {}, 'Body, hair & eyes'));
     P.append(el('p', { class: 'muted', style: { fontSize: '12px' } }, 'One material (and optionally one fixed colour) for every material of that part. The game\'s own effects stay: blushing, sweat, wetness, dirt and underwear on skin, pupil size on irises, discoloured scleras. Hair, eye and face-detail settings travel with the texture: a visitor generated with this model\'s hair also gets its hair material.'));

@@ -204,12 +204,12 @@ export class Game {
 
   // premade characters: each may turn up once per save, at most one a day
   addPremades(rng) {
-    const pool = (this.app.premades || []).filter((p) => p.enabled !== false && !this.premadeSeen.has(p.id) && this.models.some((m) => m.entry.id === p.modelId));
+    const pool = (this.app.premades || []).filter((p) => p.enabled !== false && !this.premadeSeen.has(p.id) && this.app.models.some((m) => m.entry.id === p.modelId));
     if (!pool.length) return;
     const chance = this.day === 1 ? 0.12 : 0.22;
     const pick = rng.shuffle(pool).find(() => rng.chance(chance));
     if (!pick) return;
-    const spec = generateVisitor(rng.int(1, 2 ** 31 - 1), this.models, { premade: pick, tools: this.owned });
+    const spec = generateVisitor(rng.int(1, 2 ** 31 - 1), this.app.models, { premade: pick, tools: this.owned });
     this.queue.splice(rng.int(this.day === 1 ? 1 : 0, this.queue.length), 0, spec);
     this.premadeSeen.add(pick.id);
   }
