@@ -352,6 +352,11 @@ export class Haven {
     if (this.companion) { this.ui.objective(`${this.companion.knownName} is walking with you. Take ${sexed('{them}', this.companion.resident.spec.sex)} to the <b>tailor's stall</b> in the Market Square (east side).`); return; }
     const oc = openCases(this.game).length;
     const cases = oc ? `<br><span class="bad">${oc} open case${oc > 1 ? 's' : ''}</span> <span class="muted">(notice board in the Canteen · notebook: <kbd>${keyName(KB.idcard)}</kbd>)</span>` : '';
+    if (this.place.apt) {
+      const nm = this.place.title.replace(/'s apartment$/, '');
+      this.ui.objective((n ? `${nm} is home. Press <kbd>E</kbd> near ${nm} to talk or do something together; the hotbar works here.` : `${nm} isn't home. Look around, search furniture with <kbd>E</kbd>, and use your tools (hotbar).`) + cases);
+      return;
+    }
     this.ui.objective((n ? `${n} of your residents ${n > 1 ? 'are' : 'is'} here. Walk up and press <kbd>E</kbd> to talk.` : 'Nobody you know is here right now. Try somewhere else (moving on takes time).') + cases);
   }
 
