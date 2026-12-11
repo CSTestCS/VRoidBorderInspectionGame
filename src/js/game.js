@@ -53,6 +53,7 @@ export class Game {
     this.lv = { ...START_LEVELS }; // installed (overnight upgrades wait for the next day)
     this.premadeSeen = new Set();
     this.walkers = new Set(); // characters walking somewhere on their own
+    this.leaving = new Set(); // characters done with but still on their way out (kept animated)
     this.idCompare = {};
     this.dayLog = [];
     this.residents = []; // everyone let into the Haven (for days off)
@@ -1788,6 +1789,7 @@ export class Game {
     door.set(1); audio.bigDoor();
     await this.walkPath(ch, [new THREE.Vector3(dpos.x, 0, dpos.z + 1.2)], WALK);
     door.set(0);
+    this.leaving.delete(ch);
     ch.dispose();
   }
 
@@ -2018,6 +2020,8 @@ export class Game {
     const I = this.interro;
     if (!I) return;
     const run = I.run;
+    // they stay animated (face, lips, gestures) through their reaction and the walk out
+    if (run.ch) this.leaving.add(run.ch);
     this.interro = null;
     const results = this.evaluate(run, 'interro-' + choice);
     this.recordResults(run.spec, results);
@@ -2190,6 +2194,8 @@ export class Game {
     if (choice === 'admit' && severe && !run.early) { run.admire = true; this.favor(run, 100); moment = Math.random() < again ? this.verdictMoment(run, 'admit', { ctx: 'cured', strength: run.recoveredJoy ? 0.5 : 1 }) : null; if (!moment) this.react('admire', 'happy', 1, run); }
     else if (choice === 'admit') { this.favor(run, 20); moment = Math.random() < again ? this.verdictMoment(run, 'admit', { ctx: 'cured', strength: 0.6 }) : null; if (!moment) this.react('admit', 'happy', 0.9, run); }
     if (choice === 'admit') this.admitResident(run, 'cured');
+    // no longer the current visitor, but still on the floor: keep them animated until they walk out
+    if (ch && choice !== 'interro') this.leaving.add(ch);
     else if (choice === 'deny') { this.favor(run, -60); moment = this.verdictMoment(run, 'deny'); if (!moment) this.react('deny', 'sad', 1, run); }
     this.noteAttitude(run);
     if (choice === 'interro') { this.favor(run, -25); this.noteAttitude(run); moment = this.verdictMoment(run, 'interro'); if (moment) await moment(); else this.react('interro', 'angry', 0.7, run); await this.sendToInterrogation(run); return; }
@@ -2546,6 +2552,7 @@ export class Game {
     if (this.interro?.run.ch) set.add(this.interro.run.ch);
     for (const t of this.tanks) if (t?.ch) set.add(t.ch);
     for (const w of this.walkers) set.add(w);
+    for (const w of this.leaving) set.add(w);
     const chars = [...set];
     // ward patients outside the view are neither drawn nor animated (skinned meshes skip the
     // renderer's own culling); everyone else is always live
