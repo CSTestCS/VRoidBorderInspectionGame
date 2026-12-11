@@ -236,6 +236,23 @@ const L = {
     gruff: ["...Fine. You got me.", "...Took you long enough."],
   },
   arrested: { shy: ["*sob*... I understand.", "...I'm sorry. For all of it."], bold: ["...Figures.", "...Yeah. I guess I knew this was coming."], gruff: ["...Fine.", "...Do what you have to."] },
+  // caught smuggling and about to be turned in: begging for one more chance.
+  // The sincere ones can't look at you, give everything up and make no excuses; the manipulators
+  // hold your eye, flatter, bargain, and let the mask slip when they think they've won.
+  pleaGenuine: {
+    shy: ["Please... I know what I did. I only sold it because I couldn't feed myself. I'll hand over every last bit. Please.", "I'm sorry... I'll stop. I'll throw the rest away tonight. Please don't send me back out there...", "I— I don't have an excuse. I was scared and hungry. I'll stop. I swear on my mother."],
+    bold: ["...Look. I'm not going to pretend I'm a good person. But I'm done. I'll bring you what's left, all of it. One chance. That's all I'm asking.", "I messed up. I know. I'll stop, today. I don't have anywhere else to go.", "...No excuses. I did it. But I can stop, and I will. Please."],
+    gruff: ["...I'll stop. I mean it. Just... don't do this.", "...I needed the money. I don't anymore. ...Please.", "...I'll bring you the rest. All of it. ...Please."],
+  },
+  pleaFake: {
+    shy: ["Officer, please, you're the only one here who's ever been kind to me... you wouldn't let them take me, would you?", "I'll stop, I promise, I promise! You believe me, don't you? You can see I'm not a bad person...", "Please... you're so much nicer than the other guards. You understand me. Don't you?"],
+    bold: ["Come on, officer. You and me, we understand each other. Let this slide and I'll make it worth your while.", "You're smarter than the rest of them. You know I'm not the real problem here. Give me a chance, you won't regret it.", "Let me go and I'll tell you who else is selling. Bigger fish than me. Deal?"],
+    gruff: ["...You don't want to do this. Let me go. I'll stop. Promise.", "...Fine. I'll stop. Happy? Now let me walk.", "...You need people like me in here. Think about it. Let me go."],
+  },
+  pleaSparedGenuine: { shy: ["Th-thank you... I won't waste it. I won't.", "...Thank you. I'll bring you everything tonight."], bold: ["...Thank you. Really. I won't make you regret this.", "...I owe you. I won't forget it."], gruff: ["...Thank you. ...I mean it.", "...I won't waste it."] },
+  pleaSparedFake: { shy: ["Oh, thank you! I knew you'd understand~", "You're the best, officer. Really. You won't regret it~"], bold: ["Ha! I knew you were one of the good ones.", "Smart choice, officer. Very smart."], gruff: ["...Good. Smart.", "...Knew you'd see sense."] },
+  pleaRefusedGenuine: { shy: ["...I understand. I'm sorry.", "...Okay. ...It's what I deserve."], bold: ["...Yeah. Fair enough. I'd have done the same.", "...Okay. I'm sorry. For all of it."], gruff: ["...Fair.", "...I understand."] },
+  pleaRefusedFake: { shy: ["What? But I— you— ...You'll regret this.", "...So that's how it is. Fine."], bold: ["Unbelievable. After everything? You'll regret this, officer.", "Wow. Fine. Enjoy your little bounty."], gruff: ["...You'll regret this.", "...Remember my face."] },
   accusedHurt: { shy: ["How could you think that of me...?", "*sniff* I... I thought you liked me...", "Me? I'd never... why would you..."] },
   // a keepsake found in a pocket and handed back
   keepsake: {
@@ -1037,6 +1054,68 @@ export class Moments {
       an.play(I.tone === 'shy' ? 'headInHands' : I.tone === 'bold' ? 'throwHandsUp' : 'slump');
       await this.line(st, lineFor(L.confessBreak, I.tone), { emotion: I.tone === 'shy' ? 'scared' : 'sad' });
       if (I.tone === 'shy') an.play('sob');
+    });
+  }
+  // begging not to be turned in: how it looks gives away whether they mean it
+  plea(ch, genuine) {
+    return this.play(ch, 'plea', async (st) => {
+      const I = this.info(ch), an = ch.animator;
+      if (genuine) {
+        // can't meet your eye; real tears, shaking, head down
+        this.mood(ch, { sad: 0.9 });
+        an.lookWeight = 0.12;
+        an.play(I.tone === 'gruff' ? 'lookDown' : 'headInHands');
+        if (I.tone !== 'gruff') ch.cry(0.7, 9);
+        await sleep(900);
+        an.play('tremble');
+        await this.line(st, lineFor(L.pleaGenuine, I.tone), { emotion: I.tone === 'gruff' ? 'sad' : 'scared', after: 0.4 });
+        an.play(I.tone === 'shy' ? 'sob' : 'lookDown');
+      } else {
+        // steady eye contact, a performance of sorrow, hands reaching for you, flattery
+        this.mood(ch, { sad: 0.45 });
+        an.lookWeight = 1;
+        ch.lookAt(this.g.engine.camera); an.lookTarget = this.g.engine.camera;
+        if (I.tone === 'gruff') an.armStyle = 'crossed'; else an.play('plead');
+        if (I.tone === 'shy') an.play('wipeEyes'); // dabbing at dry eyes
+        const yell = this.line(st, lineFor(L.pleaFake, I.tone), { emotion: 'sad', after: 0.3 });
+        await sleep(1400);
+        if (I.tone === 'bold') an.play('reachOut'); else an.armStyle = 'clasped';
+        // the flicker of a smirk while they wait to see if it's working
+        await yell;
+        ch.face.flash('happy', 0.55, 0.5);
+        an.play('glance');
+      }
+      await sleep(400);
+    });
+  }
+  pleaAnswer(ch, genuine, spared) {
+    return this.play(ch, 'pleaAnswer', async (st) => {
+      const I = this.info(ch), an = ch.animator;
+      if (spared && genuine) {
+        this.mood(ch, { sad: 0.4, happy: 0.3 });
+        an.play(I.tone === 'gruff' ? 'nod' : 'wipeEyes');
+        await this.line(st, lineFor(L.pleaSparedGenuine, I.tone), { emotion: 'sad' });
+        an.play('bow');
+      } else if (spared) {
+        // the mask drops: a grin, a wink, and a little too much swagger
+        ch.face.flash('happy', 0.9, 2.5);
+        this.mood(ch, { happy: 0.4 });
+        if (I.tone !== 'gruff') { ch.face.wink = 1; setTimeout(() => { ch.face.wink = 0; }, 500); }
+        if (I.tone === 'gruff') an.play('nod'); else an.armStyle = 'hipHand';
+        await this.line(st, lineFor(L.pleaSparedFake, I.tone), { emotion: 'happy' });
+      } else if (genuine) {
+        this.mood(ch, { sad: 0.9 });
+        an.play(I.tone === 'shy' ? 'sob' : 'slump');
+        await this.line(st, lineFor(L.pleaRefusedGenuine, I.tone), { emotion: 'sad' });
+        an.play('lookDown');
+      } else {
+        // the tears are gone in an instant
+        this.mood(ch, { angry: 0.7 });
+        ch.face.flash('angry', 1, 3);
+        an.play(I.tone === 'shy' ? 'fistsClench' : 'pointAt');
+        await this.line(st, lineFor(L.pleaRefusedFake, I.tone), { emotion: 'angry' });
+        an.armStyle = 'crossed';
+      }
     });
   }
   hurt(ch) {

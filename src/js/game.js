@@ -1,5 +1,6 @@
 // Core game controller: days, visitors, stations, decisions and scoring.
 import * as THREE from 'three';
+import { splitActions, performActions, stripActions } from './emotes.js';
 import { World, SPOTS, PATHS } from './world.js';
 import { TRACKS, START_LEVELS, LEGACY_LEVELS } from './upgrades.js';
 import { Player } from './player.js';
@@ -57,7 +58,7 @@ export class Game {
     this.idCompare = {};
     this.dayLog = [];
     this.residents = []; // everyone let into the Haven (for days off)
-    this.cases = []; this.havenNews = []; this.havenDay = null; this.newsSeen = 0; // Haven consequences (see haven/cases.js)
+    this.cases = []; this.havenNews = []; this.notebook = []; this.havenDay = null; this.newsSeen = 0; // Haven consequences (see haven/cases.js)
     this.fitApprovals = {}; // 'srcModel:item>dstModel' -> 'good' | 'bad' (cross-model fits judged at the tailor)
     this.clothingPool = {}; // {modelId: [{itemId, fabric, color}]} styles bought at the Haven tailor; new visitors may wear them
     this.tutorial = null;
@@ -388,7 +389,11 @@ export class Game {
   say(ch, text, who, template = null, opts = {}) {
     if (!text) return 0;
     const female = ch?.spec ? ch.spec.sex !== 'male' : true;
-    text = sexed(text, female ? 'female' : 'male'); // "*hides {their} face*" in the speaker's own pronouns
+    text = sexed(text, female ? 'female' : 'male');
+    // described actions ("*shivers*") are acted out, not read aloud; sounds ("*sniff*") stay
+    const acted = splitActions(text);
+    text = acted.text;
+    if (!text) { performActions(ch, acted.actions, this); return acted.actions.length ? 1.2 : 0; }
     if (ch && !ch.voice && ch.spec) {
       const P = personalityOf(ch.spec), v = makeVoiceProfile(ch.spec.seed, ch.spec.sex, ch.spec.age);
       ch.voice = { ...v, rate: v.rate * (P.rate || 1), pitch: v.pitch * (P.pitch || 1), ...(ch.spec.premade?.voice || {}) };
@@ -423,6 +428,7 @@ export class Game {
     key._busyUntil = now + delay + dur;
     const start = () => {
       if (ch && ch.root && !ch.root.parent) return; // they left in the meantime
+      performActions(ch, acted.actions, this);
       ch?.face?.talk(dur + 0.5, v.syllables);
       const an = ch?.animator;
       if (an && text.length > 28 && !an.walking && an.pose !== 'armsUp' && Math.random() < an.personality.gesture) an.play(Math.random() < 0.6 ? 'explain' : 'explainL');
@@ -575,7 +581,8 @@ export class Game {
     setTimeout(() => { if (run.ch) { ch.face.flash('sad', 1, 6); ch.face.eyesClosed = 0.35; } }, 1200);
     setTimeout(() => { if (run.ch) ch.face.eyesClosed = 0; }, 5000);
     an.play('lookDown');
-    setTimeout(() => { if (run.ch && !run.armsUp) an.play('coverFace'); }, 1600);
+    // both hands over the face, head down, for a long mortified moment
+    setTimeout(() => { if (run.ch && !run.armsUp) an.play('hideFace', 1, 7 + Math.random() * 3); }, 1400);
     if (!run.armsUp) an.armStyle = 'modest';
     an.lookWeight = 0.05;
     clearTimeout(run.shyTimer);
@@ -616,9 +623,67 @@ export class Game {
 
   // Wet, pale underwear goes see-through after the wash, and a woman without a bra is bare once her
   // top is off: both are far worse than ordinary underwear being seen, and come when looked at.
+  // a woman with no bra whose top is off
+  bareChested(run) {
+    const spec = run?.spec;
+    if (!run?.ch || !spec || spec.sex === 'male' || spec.underwear?.bra) return false;
+    return !this.removableItems().some((o) => !o.removed && ['top', 'outer', 'onepiece'].includes(o.category));
+  }
+  // and how awkward that stays for as long as it lasts: arms locked over her chest, eyes on the
+  // floor, red in the face, flinching when the officer comes close or stares, begging to cover up
+  bareAwkward(run, dt) {
+    const ch = run.ch, an = ch.animator;
+    const on = this.bareChested(run) && ['decon', 'hose', 'inspect'].includes(run.phase) && !run.inBath;
+    if (!on) {
+      if (run.bareAwk) { run.bareAwk = null; if (!run.armsUp) an.styleLock = false; an.lookWeight = Math.max(an.lookWeight, 0.4); }
+      return;
+    }
+    const A = run.bareAwk || (run.bareAwk = { t: 0, fid: 2 + Math.random() * 2, stare: 0, said: 0, close: false });
+    A.t += dt;
+    if (!run.armsUp) { an.armStyle = 'hug'; an.styleLock = true; }
+    if (!this.moments.busy(ch)) an.lookWeight = Math.min(an.lookWeight, 0.12);
+    // she never stops blushing
+    this.blush(run, 0.7, 0.5);
+    const d = this.player.pos.distanceTo(ch.root.position);
+    // the officer stepping in close makes her shrink back
+    const close = d < 1.15;
+    if (close && !A.close && !run.armsUp) { an.play('shrinkBack'); ch.face.flash('surprised', 0.7, 1.5); this.scare(run, 0.03); }
+    A.close = close;
+    // looking straight at her chest, over and over
+    const cam = this.engine.camera, o = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
+    const at = ch.boneWorld('chest'); at.y += 0.04 * (ch.look.scale || 1);
+    const v = at.sub(o), dist = v.length();
+    const staring = dist < 3.2 && v.normalize().dot(dir) > Math.cos(0.16) && !this.ui.modalOpen && !this.player.carrying;
+    A.stare = staring ? A.stare + dt : Math.max(0, A.stare - dt);
+    const quiet = ch.face.time >= ch.face.talkUntil && !this.moments.busy(ch);
+    if (A.stare > 2.2 && quiet && A.t - A.said > 7 && run.exposed?.bare === true) {
+      A.said = A.t; A.stare = 0;
+      const tone = this.toneOf(run);
+      const lines = { shy: ["P-please stop looking...", "Could I... could I please have something to cover up with?", "Please... I know you have to, but... please...", "I want to disappear..."], bold: ["Officer. My face is up here.", "Okay, you've had a good long look. Can I get a towel or something?", "This is... really not fun for me, you know.", "Seriously. Stop."], gruff: ["...Eyes up.", "...Done staring?", "...Give me something to cover up with.", "...Enough."] }[tone];
+      this.say(ch, lines[Math.floor(Math.random() * lines.length)], undefined, null, { emotion: tone === 'gruff' ? 'angry' : 'sad' });
+      if (!run.armsUp) an.play(tone === 'shy' ? 'hideFace' : 'lookDown', 1, tone === 'shy' ? 3.5 : 0);
+      else { an.play('flinchHead'); ch.face.eyesClosed = 0.8; setTimeout(() => { if (run.ch === ch) ch.face.eyesClosed = 0.4; }, 2500); }
+      this.blush(run, 1, 0.75);
+      this.favor(run, -2); this.scare(run, 0.04);
+      ch.face.flash(tone === 'gruff' ? 'angry' : 'sad', 0.9, 3);
+    }
+    // small nervous fidgets: a quick glance at the officer and away, turning half away, trembling
+    A.fid -= dt;
+    if (A.fid <= 0 && quiet && !an.walking) {
+      A.fid = 2.5 + Math.random() * 3.5;
+      const r = Math.random();
+      if (r < 0.3) { an.play('glance'); setTimeout(() => { if (run.ch === ch) an.play('lookDown'); }, 700); }
+      else if (r < 0.5) an.play('lookDown');
+      else if (r < 0.65 && !run.armsUp) an.play('shrinkBack');
+      else if (r < 0.8) an.play('tremble');
+      else ch.face.flash('sad', 0.6, 2);
+    }
+  }
+
   watchExposure(run, dt) {
     const ch = run.ch, spec = run.spec;
     if (!ch || spec.sex === 'male' || !['decon', 'hose', 'inspect'].includes(run.phase) || run.inBath || run.washing) return;
+    this.bareAwkward(run, dt);
     const ex = run.exposed || (run.exposed = {});
     const worn = this.removableItems().filter((o) => !o.removed);
     const topOn = worn.some((o) => ['top', 'outer', 'onepiece'].includes(o.category));
@@ -659,12 +724,13 @@ export class Game {
     // no bra at all is the worst of it
     const bare = part === 'bare';
     const k = (tone === 'shy' ? 1.2 : tone === 'bold' ? 0.75 : 0.95) * (P.shy || 1);
-    this.blush(run, 1, Math.min(0.75, (bare ? 0.6 : 0.42) * k));
-    this.scare(run, (bare ? 0.14 : 0.08) * k);
-    this.favor(run, -Math.round((bare ? 8 : 5) * k));
+    this.blush(run, 1, Math.min(0.85, (bare ? 0.75 : 0.42) * k));
+    this.scare(run, (bare ? 0.2 : 0.08) * k);
+    this.favor(run, -Math.round((bare ? 12 : 5) * k));
     ch.face.flash(tone === 'gruff' ? 'angry' : bare || tone === 'shy' ? 'sad' : 'surprised', 1, bare ? 5 : 3.5);
     if (!run.armsUp) an.armStyle = part === 'sheerBottom' ? 'modest' : 'hug';
-    an.play(tone === 'shy' || bare ? (Math.random() < 0.5 ? 'coverFace' : 'lookDown') : 'lookDown');
+    if (bare) { an.play('shrinkBack'); setTimeout(() => { if (run.ch === ch && !run.armsUp) an.play('hideFace', 1, tone === 'gruff' ? 2.5 : 4 + Math.random() * 2); }, 700); }
+    else an.play(tone === 'shy' ? (Math.random() < 0.5 ? 'coverFace' : 'lookDown') : 'lookDown');
     an.lookWeight = 0.08;
     clearTimeout(run.exTimer);
     run.exTimer = setTimeout(() => { if (run.ch) an.lookWeight = 0.4; }, bare ? 16000 : 10000);
@@ -673,7 +739,7 @@ export class Game {
     const line = pick((bare ? BARE_LINES : SHEER_LINES)[tone] || SHEER_LINES.shy);
     this.say(ch, part === 'sheerBra' ? singularGarment(line) : line, undefined, null, { interrupt: true });
     // a very shy woman may not hold it together
-    if (bare && tone === 'shy' && Math.random() < 0.35) setTimeout(() => { if (run.ch === ch) { ch.cry(0.55, 7); ch.animator.play('wipeEyes'); } }, 3000);
+    if (bare && tone !== 'gruff' && Math.random() < (tone === 'shy' ? 0.55 : 0.2)) setTimeout(() => { if (run.ch === ch) { ch.cry(0.55, 7); ch.animator.play('wipeEyes'); } }, 3000);
   }
 
   // Small unscripted beats while the visitor waits in decontamination: a growling stomach, a
@@ -987,7 +1053,7 @@ export class Game {
     if (!run || !['booth'].includes(run.phase)) { this.ui.toast('No one at the window.'); return; }
     const s = run.spec;
     const log = el('div', { class: 'dialog-log' });
-    const add = (who, text, cls = '') => { log.append(el('div', { class: cls }, el('b', {}, who + ': '), text)); log.scrollTop = 1e6; };
+    const add = (who, text, cls = '') => { log.append(el('div', { class: cls }, el('b', {}, who + ': '), stripActions(text))); log.scrollTop = 1e6; };
     const liarWeapon = s.problems.includes('weapon') || s.problems.includes('substance');
     const infected = ['discoloredSclera', 'discoloredSkin', 'biteMarks', 'radiation', 'fixedPupils'].some((p) => s.problems.includes(p));
     const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -1584,6 +1650,27 @@ export class Game {
         this.emit('command', cmd);
         return;
       }
+      // no bra, no top: raising her arms means uncovering herself. She begs off, then does it,
+      // face turned away and eyes screwed shut, scarlet
+      if (run.armsUp && this.bareChested(run)) {
+        const ch = run.ch, an = ch.animator, tone = this.toneOf(run);
+        this.ui.subtitle('You', 'Raise your arms.', 1.5);
+        ch.face.flash('sad', 1, 3); an.play('shrinkBack');
+        this.blush(run, 1, 0.75);
+        this.say(ch, { shy: ["W-wait... do I have to? I'm not... I don't have anything on under...", "P-please... can't I keep my arms like this? Please?", "I... okay... okay. Please don't look..."], bold: ["Seriously? You know I've got nothing on up here, right? ...Fine.", "Ugh. Fine. Eyes on my face, officer. ...Please.", "...You're really going to make me do this. Okay. Okay."], gruff: ["...Is that necessary.", "...Fine. Make it quick.", "...Don't. Stare."] }[tone][Math.floor(Math.random() * 3)], undefined, null, { interrupt: true });
+        this.favor(run, -3); this.scare(run, 0.08);
+        setTimeout(() => {
+          if (!run.armsUp || run.ch !== ch) return;
+          an.styleLock = false;
+          an.setPose('armsUp'); this.rebake(1500);
+          ch.face.eyesClosed = 0.85; an.lookWeight = 0;
+          an.play('flinchHead');
+          setTimeout(() => { if (run.ch === ch) { ch.face.eyesClosed = 0.45; } }, 2600);
+          setTimeout(() => { if (run.ch === ch && !run.armsUp) ch.face.eyesClosed = 0; }, 8000);
+        }, 1900 + Math.random() * 900);
+        this.emit('command', cmd);
+        return;
+      }
       run.ch.animator.setPose(run.armsUp ? 'armsUp' : (this.removableItems().every((o) => o.removed) ? 'shy' : 'idle'));
       if (run.armsUp) this.react('armsUp'); else this.react('armsDown');
       this.ui.subtitle('You', run.armsUp ? 'Raise your arms.' : 'Lower your arms.', 1.5);
@@ -1981,7 +2068,7 @@ export class Game {
     const content = el('div', {}, el('p', { class: 'muted' }, `Subject: ${s.card.first} ${s.card.last} (ID stamp: ${run.idStamp})`), log, verdict,
       el('div', { class: 'row' }, dkb('interrogation', 'close', el('button', { onclick: () => m.close() }, 'Close (Esc) — decide later'))));
     const m = bindDialog(this.ui.modal(content, { title: 'Interrogation Record', side: true }));
-    const add = (who, text, cls) => { log.append(el('div', { class: cls }, el('b', {}, who + ': '), text)); log.scrollTop = 1e6; };
+    const add = (who, text, cls) => { log.append(el('div', { class: cls }, el('b', {}, who + ': '), stripActions(text))); log.scrollTop = 1e6; };
     if (I.stage === 'arriving') { add('Record', 'The subject is still being escorted to the cell.'); return; }
     if (I.stage === 'waiting') {
       I.stage = 'questioning';
@@ -2285,7 +2372,7 @@ export class Game {
   async save(day = this.day, { midDay = false } = {}) {
     if (this.app.tutorial || this.noSave) return;
     const tank = (t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, washer: t.run?.washer || [], burnedLoad: t.run?.burnedLoad || null, favor: t.run?.favor ?? 0, tankWorry: !!t.run?.tankWorry, checkedToday: midDay ? !!t.checkedToday : false } : null);
-    const data = { version: 3, day, credits: this.credits, residents: this.residents, clothingPool: this.clothingPool, fitApprovals: this.fitApprovals, cases: this.cases, havenNews: this.havenNews, havenDay: this.havenDay, newsSeen: this.newsSeen, tanks: this.tanks.map(tank), premadeSeen: [...this.premadeSeen], upgrades: { ...this.owned } };
+    const data = { version: 3, day, credits: this.credits, residents: this.residents, clothingPool: this.clothingPool, fitApprovals: this.fitApprovals, cases: this.cases, havenNews: this.havenNews, notebook: this.notebook, havenDay: this.havenDay, newsSeen: this.newsSeen, tanks: this.tanks.map(tank), premadeSeen: [...this.premadeSeen], upgrades: { ...this.owned } };
     if (midDay) {
       const ir = this.interro?.run;
       // a visitor still being processed is put back at the front of the line;
@@ -2317,7 +2404,7 @@ export class Game {
     this.residents = data.residents || [];
     this.clothingPool = data.clothingPool || {};
     this.fitApprovals = data.fitApprovals || {};
-    this.cases = data.cases || []; this.havenNews = data.havenNews || []; this.havenDay = data.havenDay ?? null; this.newsSeen = data.newsSeen || 0;
+    this.cases = data.cases || []; this.havenNews = data.havenNews || []; this.notebook = data.notebook || []; this.havenDay = data.havenDay ?? null; this.newsSeen = data.newsSeen || 0;
     this.owned = { ...START_LEVELS, ...(data.upgrades || LEGACY_LEVELS) };
     this.tanks = (data.tanks || []).map((t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, checkedToday: !!t.checkedToday, run: { spec: t.spec, washer: t.washer, found: [], fate: Object.fromEntries((t.burnedLoad || []).map((id) => [id, 'burn'])), burnedLoad: t.burnedLoad || null, lostLoad: !!t.burnedLoad?.length, idStamp: t.idStamp, favor: t.favor ?? 0, tankWorry: !!t.tankWorry } } : null));
     const md = data.midDay;

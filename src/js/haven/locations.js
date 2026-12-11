@@ -109,7 +109,13 @@ function buildSquare(P) {
   });
   x = -17;
   let homeDoor = null;
-  for (const w of [7, 6, 6.5, 5, 7.5]) { const b = building(x + w / 2, 17, w, 6, rng.float(7, 11), Math.PI, x > 0 && !homeDoor ? { doorAt: 0 } : {}); if (b.door && !homeDoor) homeDoor = b.door; x += w; }
+  let complexDoor = null;
+  for (const w of [7, 6, 6.5, 5, 7.5]) {
+    const first = x === -17;
+    const b = building(x + w / 2, 17, w, 6, first ? 12 : rng.float(7, 11), Math.PI, (x > 0 && !homeDoor) || first ? { doorAt: 0 } : {});
+    if (first) complexDoor = b.door; else if (b.door && !homeDoor) homeDoor = b.door;
+    x += w;
+  }
   { const b = building(-19.5, -9.5, 9, 5, 9, Math.PI / 2, { doorAt: 1 }); doors.push({ door: b.door, face: Math.PI / 2, to: 'library', label: 'Go into the Library', sign: 'LIBRARY', color: '#2a3a2a', fg: '#e8dcc0' }); }
   { const b = building(-19.5, 9.5, 9, 5, 10, Math.PI / 2, { doorAt: 0 }); doors.push({ door: b.door, face: Math.PI / 2, to: 'bathhouse', label: 'Go into the Bathhouse', sign: 'BATHHOUSE' }); }
   { const b = building(19.5, -7, 14, 5, 9.5, -Math.PI / 2, { doorAt: 2 }); doors.push({ door: b.door, face: -Math.PI / 2, to: 'workshop', label: 'Go into the Workshop', sign: 'WORKSHOP', color: '#3a3e44', fg: '#f0c060' }); }
@@ -143,6 +149,14 @@ function buildSquare(P) {
     const plate = P.box(0.7, 0.25, 0.04, P.std({ map: signTex(['HOME'], { w: 256, h: 96, font: 'bold 54px Georgia, serif' }) }), hp.x, 2.05, hp.z - 0.1, { ry: Math.PI, cast: false });
     P.exit(homeDoor, 'Go home (end your day off)', 'home');
     P.exit(plate, 'Go home (end your day off)', 'home');
+  }
+  // the residents' apartment block: its door opens a directory of who lives where
+  if (complexDoor) {
+    const cp = new THREE.Vector3(); complexDoor.getWorldPosition(cp);
+    const plate = P.box(1.6, 0.36, 0.04, P.std({ map: signTex(['APARTMENTS'], { w: 384, h: 100, font: 'bold 46px Georgia, serif', bg: '#2d3a4a', fg: '#f0e6cc' }) }), cp.x, 2.75, cp.z - 0.12, { ry: Math.PI, cast: false });
+    P.exit(complexDoor, 'Apartments <span class="muted">(visit a resident)</span>', 'complex');
+    P.exit(plate, 'Apartments <span class="muted">(visit a resident)</span>', 'complex');
+    P.arrive.complex = { pos: new THREE.Vector3(cp.x, 0, cp.z - 1.3), yaw: 0 };
   }
   // the Haven wall, looming over the rooftops to the north
   const wallMat = P.mat('wall', 'concrete', [12, 3], { color: 0x8d8a84 });

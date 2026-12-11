@@ -1,6 +1,7 @@
 // Pronunciation overrides ("say it like") and sentence emphasis.
 // Words: { word -> respelling the voice reads instead }. Emphasis: { line template -> word index }.
 // Lines that contain variable parts use {placeholders} (e.g. "{first} {last}.").
+import { VOICED_EMOTES } from './emotes.js';
 import { storeGet, storeSet } from './platform.js';
 import * as D from './data.js';
 import { OBJECTS } from './objects.js';
@@ -37,6 +38,8 @@ export function speechCatalog() {
   for (const k of [...NAME_LISTS, 'NAME_HESITATE']) D[k].forEach(addWords);
   MONTHS.forEach(addWords);
   'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand oh centimetres'.split(' ').forEach((w) => words.add(w));
+  // voiced emotes (*sniff*, *giggle*...) so their sound can be set like any word
+  for (const e of VOICED_EMOTES) addWords(e);
   words.delete('');
   catalog = { lines: [...lines].sort((a, b) => a.localeCompare(b)), words: [...words].sort() };
   return catalog;

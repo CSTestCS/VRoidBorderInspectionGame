@@ -204,6 +204,8 @@ const GESTURES = {
   recoil: { dur: 1.4, fk: (t, s, d) => { const k = env(t, d, 0.08, 0.7); return { spine: [-0.12 * k, 0, 0], chest: [-0.1 * k, 0, 0], head: [-0.15 * k, 0.1 * s * k, 0], leftShoulder: [0, 0, 0.18 * k], rightShoulder: [0, 0, -0.18 * k] }; },
     ik: (t, s, d) => { const w = env(t, d, 0.08, 0.7); return { left: { bone: 'head', off: [0.1, -0.05, 0.18], w }, right: { bone: 'head', off: [-0.1, -0.05, 0.18], w } }; } },
   coverFace: { dur: 1.2, ik: (t, s, d) => { const w = env(t, d, 0.1, 0.5); return { left: { bone: 'head', off: [0.05, 0.02, 0.12], w }, right: { bone: 'head', off: [-0.05, 0.02, 0.12], w } }; }, fk: (t, s, d) => ({ head: [0.15 * env(t, d, 0.1, 0.5), 0.25 * s * env(t, d, 0.1, 0.5), 0] }) },
+  // hiding the whole face in both hands, head bowed, shoulders up: held as long as asked (play(..., dur))
+  hideFace: { dur: 6, ik: (t, s, d) => { const w = env(t, d, 0.45, 0.8); const sh = Math.sin(t * 7) * 0.004; return { left: { bone: 'head', off: [0.045, 0.035 + sh, 0.105], w, pole: [0.5, -0.85, 0.1], curl: 0.2 }, right: { bone: 'head', off: [-0.045, 0.035 - sh, 0.105], w, pole: [0.5, -0.85, 0.1], curl: 0.2 } }; }, fk: (t, s, d) => { const k = env(t, d, 0.45, 0.8); return { head: [0.32 * k, 0.06 * s * k, 0], neck: [0.12 * k, 0, 0], spine: [0.1 * k, 0, 0], leftShoulder: [0, 0, 0.1 * k], rightShoulder: [0, 0, -0.1 * k] }; } },
   flinch: { dur: 1.3, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'head', off: [-0.02 * s, 0.06, 0.16], w: env(t, d, 0.1, 0.6) } }), fk: (t, s, d) => { const k = env(t, d, 0.1, 0.6); return { head: [-0.08 * k, -0.35 * s * k, 0], neck: [0, -0.15 * s * k, 0] }; } },
   flinchHead: { dur: 1.2, fk: (t, s, d) => { const k = env(t, d, 0.1, 0.6); return { head: [-0.1 * k, -0.4 * s * k, 0.05 * s * k], neck: [0, -0.18 * s * k, 0], spine: [-0.03 * k, -0.05 * s * k, 0] }; } },
   reachOut: { dur: 1.6, fk: (t, s, d) => { const k = env(t, d, 0.2, 0.5); return { rightUpperArm: [0, 0.8 * k, -0.6 * k], rightLowerArm: [0, 0.2 * k, 0], spine: [0.08 * k, 0, 0] }; } },
@@ -335,11 +337,11 @@ export class Animator {
     this.armStyle = this.personality.styles[0];
   }
 
-  play(name, side = rnd() < 0.5 ? 1 : -1) {
+  play(name, side = rnd() < 0.5 ? 1 : -1, dur = 0) {
     const g = GESTURES[name];
     if (!g) return;
     this.gestures = this.gestures.filter((x) => x.name !== name);
-    this.gestures.push({ name, g, t: 0, side, dur: g.dur * (0.85 + rnd() * 0.3) });
+    this.gestures.push({ name, g, t: 0, side, dur: dur || g.dur * (0.85 + rnd() * 0.3) });
     this.onGesture?.(name);
   }
 

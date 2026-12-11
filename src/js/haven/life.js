@@ -100,13 +100,17 @@ export class HavenLife {
       const d = P.distanceTo(ch.root.position);
       if (d > 4.2 || d < 1.2) continue;
       ch._greeted = true;
+      // most people just let you pass; those who greet you do so once a day at most
+      const day = h.dayKey ?? 0;
+      if (r.greetedDay === day || Math.random() > ((r.affection || 0) >= 8 ? 0.35 : 0.18)) continue;
+      r.greetedDay = day;
       const warm = (r.affection || 0) >= 3 && (r.favor ?? 0) > -20;
-      if (!warm && Math.random() < 0.5) { ch.animator.play('nod'); this.greetT = 2; break; }
+      if (!warm && Math.random() < 0.5) { ch.animator.play('nod'); this.greetT = 20 + Math.random() * 25; break; }
       ch.lookAt(this.g.engine.camera);
       ch.animator.play(warm ? 'wave' : 'nod');
       if (warm) ch.face.flash('happy', 0.7, 2);
       this.g.say(ch, sexed(pick(GREET[warm ? 'warm' : 'ok'][toneOf(r)]), r.spec.sex));
-      this.greetT = 4;
+      this.greetT = 30 + Math.random() * 40;
       break;
     }
     // two residents passing the time together, close enough to overhear

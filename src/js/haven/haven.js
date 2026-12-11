@@ -2,17 +2,20 @@
 // The day runs Morning -> Afternoon -> Evening -> Night; moving to another place takes you into
 // the next part of the day. Going home ends the day off and starts the next shift.
 import { HavenLife } from './life.js';
+import { AptMode } from './aptMode.js';
+import { WORE_GIFT } from './apartment.js';
 import * as THREE from 'three';
 import { RNG, el, clamp, sleep, sexed } from '../util.js';
-import { keys as KB, K } from '../keys.js';
+import { keys as KB, K, keyName } from '../keys.js';
+import { stripActions } from '../emotes.js';
 import { audio } from '../audio.js';
-import { buildVisitorCharacter, dailyUnderwear } from '../visitor.js';
+import { buildVisitorCharacter, dailyUnderwear, underwearFeel } from '../visitor.js';
 import { applyGraft, graftId } from '../vrm/grafts.js';
 import { Sky, TIMES, TIME_LABEL, WEATHERS, WEATHER_LABEL, WET_WEATHER } from './sky.js';
 import { placeAtRest } from '../beds.js';
 import { LOCATIONS, buildLocation } from './locations.js';
 import { scheduleResidents } from './residents.js';
-import { advanceHaven, openCases, nextClue, rumourLine, nothingLine, deflectLine, ACCUSE, SPARE_ASK, BOUNTIES, CASE_TITLE, CASE_HEAD, SICK } from './cases.js';
+import { sincerityOf, advanceHaven, openCases, nextClue, rumourLine, nothingLine, deflectLine, ACCUSE, SPARE_ASK, BOUNTIES, caseTitle, caseHead, caseCrime, caseThing, SICK } from './cases.js';
 import { QUESTIONS, askAbout, knownHTML } from './personal.js';
 import { tierOf, heartsHTML, pickTopics, shuffleAnswers, react, CONFESS, CONFESS_YES, CONFESS_NO, SWEET_GREET, COMPLIMENT } from './hangout.js';
 import { tasteOf, judge, fabricsFor, priceOf, COLORS, FABRIC_NAME, THANKS, GRUDGING } from './tailor.js';
@@ -196,16 +199,21 @@ export class Haven {
     this.active = false;
     this.player.enabled = false;
     this.ui.prompt('');
-    this.app.loading(`${LOCATIONS[id].name} · ${TIME_LABEL[this.time]}`, 0.1);
+    const aptR = id.startsWith('apt:') ? this.game.residents.find((r) => 'apt:' + r.id === id) : null;
+    const title = aptR ? `${aptR.spec.card.first}'s apartment` : LOCATIONS[id].name;
+    this.app.loading(`${title} · ${TIME_LABEL[this.time]}`, 0.1);
     this.game.moments.reset();
     this.clearPlace();
-    const P = buildLocation(id, this.scene);
+    const P = aptR ? this.buildApt(aptR, from) : buildLocation(id, this.scene);
+    if (!aptR) this.aptInfo = null;
+    this.aptTools(!!aptR);
     this.place = P;
     this.player.world = P;
     P.scene = this.scene;
     this.sky.set(this.time, this.weather, { indoor: P.indoor, renderer: this.engine.renderer, scene: this.scene });
     P.setLamps(P.indoor ? 1 : this.sky.lampLevel);
     P.setWindows(this.sky.windowColor, this.time === 'night', P.indoor);
+    this.aptLight();
     const wet = !P.indoor && WET_WEATHER.includes(this.weather);
     // snow settles on the ground
     if (!P.indoor && this.weather === 'snow') {
@@ -214,16 +222,17 @@ export class Haven {
     }
     for (const pd of P.puddles) pd.material.opacity = wet ? 0.75 : 0;
     this.engine.setScene(this.scene);
-    const at = (from && P.arrive?.[from]) || P.spawn;
+    const at = (from && (P.arrive?.[from] || (from.startsWith('apt:') && P.arrive?.complex))) || P.spawn;
     this.player.teleport(at.pos, at.yaw, -0.05);
     // residents
     const sched = scheduleResidents(this.game.residents, this.dayKey, this.time, this.weather);
-    const here = (this.forceAll ? this.game.residents.filter((r) => !r.gone && !(r.away > this.dayKey)).slice(0, 6) : sched[id]).filter((r) => r !== comp).slice(0, comp ? 5 : 6); // forceAll: testing
+    const here = aptR ? [] : (this.forceAll ? this.game.residents.filter((r) => !r.gone && !(r.away > this.dayKey)).slice(0, 6) : sched[id] || []).filter((r) => r !== comp).slice(0, comp ? 5 : 6); // forceAll: testing
+    if (aptR) { await this.fillApt(P, seq); if (seq !== this._enterSeq) return; }
     const spots = P.spots.slice();
     const srng = new RNG((this.dayKey * 31 + this.ti * 7 + id.length) >>> 0);
     let n = 0;
     for (const r of here) {
-      this.app.loading(`${LOCATIONS[id].name} · ${TIME_LABEL[this.time]}`, 0.2 + (0.75 * n++) / Math.max(1, here.length));
+      this.app.loading(`${title} · ${TIME_LABEL[this.time]}`, 0.2 + (0.75 * n++) / Math.max(1, here.length));
       // in the rain, outdoors, people take shelter if they can
       let pool = spots.filter((sp) => (sp.pose === 'lie') === !!(r.away && r.away > this.dayKey)); // patients in beds, visitors on their feet
       if (!pool.length) pool = spots;
@@ -250,9 +259,10 @@ export class Haven {
     this.updateHUD();
     this.active = true;
     if (!this.ui.modalOpen) this.player.enabled = true;
+    if (aptR) this.aptWelcome();
   }
 
-  async placeResident(r, spot, soaked, seq = this._enterSeq, cold = false) {
+  async placeResident(r, spot, soaked, seq = this._enterSeq, cold = false, { atHome = false } = {}) {
     // clothes bought at the tailor: remade in another fabric or colour
     const cu = r.custom || {};
     const spec = Object.keys(cu).length ? { ...r.spec, look: { ...r.spec.look,
@@ -262,6 +272,12 @@ export class Haven {
     // once you've got to know them, they're no longer stuck in what they wore at the gate: a different set each day
     const metDay = r.firstMetDay ?? (r.met ? r.lastMet : null);
     if (metDay != null && this.dayKey > metDay) spec2 = { ...spec2, ...dailyUnderwear(r.spec, this.dayKey) };
+    // what the officer left in their dresser, worn on the next day off
+    const du = r.designedUw;
+    if (du && this.dayKey > du.setDay && (du.wornDay == null || du.wornDay === this.dayKey)) {
+      du.wornDay = this.dayKey;
+      spec2 = { ...spec2, underwear: du.underwear, uwFeel: underwearFeel(du.underwear, r.spec.sex, r.spec.personality, r.spec.seed ^ this.dayKey) };
+    }
     r.todayFeel = spec2.uwFeel;
     // washed at the checkpoint: no blood or dirt on the skin. Clothes they kept are still torn, and a
     // bloodstain fades in the wash but stays; anything new or remade at the tailor is whole and clean.
@@ -272,6 +288,8 @@ export class Haven {
     r.wearing = dailyOutfit(r, ch, this.dayKey);
     const bathing = this.place?.bath && !spot.bed;
     for (const it of ch.items.values()) if (!['underwear', 'fixed'].includes(it.category)) ch.setItemVisible(it.id, !bathing && r.wearing.includes(it.id));
+    // at home: underwear, maybe a top and socks
+    const homeVis = atHome ? this.homeOutfit(r, ch) : null;
     for (const e of ch.bodyExtras || []) e.obj.visible = false;
     ch.knownName = `${r.spec.card.first} ${r.spec.card.last}`;
     ch.resident = r;
@@ -300,8 +318,9 @@ export class Haven {
     else if (WET_WEATHER.includes(this.weather)) ch.setHairWet(0.2);
     if (cold) ch.animator.shiver = 0.35;
     // underwear on show: they know it, and it shows in how they stand
-    ch.exposed = ch.lying ? null : exposureOf(r, ch, bathing);
-    ch.shame = ch.exposed ? shameOf(r, ch.exposed) : 0;
+    ch.exposed = ch.lying ? null : exposureOf(homeVis ? { ...r, wearing: homeVis } : r, ch, bathing);
+    ch.shame = ch.exposed ? shameOf(r, ch.exposed) * (homeVis ? 0.55 : 1) : 0; // their own home: less to mind
+    if (ch.exposed && homeVis) ch.exposed.home = true;
     ch.baseBlush = bathing ? (['shy', 'nervous', 'polite'].includes(r.spec.personality) ? 0.35 : 0.12) : 0;
     if (ch.exposed) {
       ch.baseBlush = Math.max(ch.baseBlush, ch.shame * 0.45);
@@ -328,11 +347,11 @@ export class Haven {
     const left = DAY_END - this.minutes;
     const lt = left <= 0 ? 'Past midnight: time to head home' : left < 60 ? `${Math.ceil(left)} min until midnight` : `${Math.floor(left / 60)} h ${Math.floor(left % 60)} min until midnight`;
     this._hudMin = Math.floor(this.minutes);
-    this.ui.dayInfo(`<b>DAY OFF</b> · after day ${this.dayKey}<br>${clockText(this.minutes)} · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}<br>${LOCATIONS[this.place.id].name}<br><span class="muted">${lt}</span>`);
+    this.ui.dayInfo(`<b>DAY OFF</b> · after day ${this.dayKey}<br>${clockText(this.minutes)} · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}<br>${this.place.title || LOCATIONS[this.place.id].name}<br><span class="muted">${lt}</span>`);
     const n = this.chars.length;
     if (this.companion) { this.ui.objective(`${this.companion.knownName} is walking with you. Take ${sexed('{them}', this.companion.resident.spec.sex)} to the <b>tailor's stall</b> in the Market Square (east side).`); return; }
     const oc = openCases(this.game).length;
-    const cases = oc ? `<br><span class="bad">${oc} open case${oc > 1 ? 's' : ''}</span> <span class="muted">(notice board in the Canteen)</span>` : '';
+    const cases = oc ? `<br><span class="bad">${oc} open case${oc > 1 ? 's' : ''}</span> <span class="muted">(notice board in the Canteen · notebook: <kbd>${keyName(KB.idcard)}</kbd>)</span>` : '';
     this.ui.objective((n ? `${n} of your residents ${n > 1 ? 'are' : 'is'} here. Walk up and press <kbd>E</kbd> to talk.` : 'Nobody you know is here right now. Try somewhere else (moving on takes time).') + cases);
   }
 
@@ -341,6 +360,40 @@ export class Haven {
     if (!this.active || this.game.paused) return;
     if (this.ui.modals.length) { if (e.code === 'Escape') { e.preventDefault(); this.ui.closeTop(); } else this.ui.modals[this.ui.modals.length - 1].keys?.(e); return; }
     if (e.code === KB.interact) this.interact();
+    else if (e.code === KB.idcard && !this.busy) this.openNotebook();
+    else if (this.place?.apt) this.aptKey(e);
+  }
+  // the officer's notebook: every case, what's been learned, and what still needs doing
+  openNotebook() {
+    const g = this.game, box = el('div', { class: 'notebook', style: { width: '560px', maxHeight: '480px', overflow: 'auto' } });
+    const cases = openCases(g), R = g.residents || [];
+    const who = (id) => R.find((r) => r.id === id);
+    let h = '<h4>Open cases</h4>';
+    if (!cases.length) h += '<p class="muted">Nothing open. The Haven is quiet.</p>';
+    for (const c of cases) {
+      h += `<div style="margin:6px 0 12px"><b>${caseHead(c)}</b> <span class="muted">(opened day ${c.opened})</span>`;
+      if (c.kind === 'smuggling') h += `<br>Contraband: <b>${caseThing(c)}</b>`;
+      if (c.victim && who(c.victim)) h += `<br>Victim: ${who(c.victim).spec.card.first} ${who(c.victim).spec.card.last}`;
+      h += c.clues.length ? `<br>Suspect: <i>${c.clues.join('; ')}</i>` : '<br><span class="muted">No leads yet: ask residents, look around, search apartments.</span>';
+      if (c.notes?.length) h += `<br>Found: <i>${c.notes.join('; ')}</i>`;
+      h += c.clues.length >= c.need ? '<br><span class="ok">Enough to accuse the right person.</span>' : `<br><span class="muted">Evidence ${c.clues.length}/${c.need}.</span>`;
+      if (c.wrong) h += `<br><span class="bad">Wrong accusations: ${c.wrong}</span>`;
+      h += '</div>';
+    }
+    const closed = (g.cases || []).filter((c) => c.status !== 'open').slice(-8).reverse();
+    if (closed.length) {
+      h += '<h4>Closed</h4>';
+      for (const c of closed) {
+        const s = who(c.suspect), name = s ? `${s.spec.card.first} ${s.spec.card.last}` : '?';
+        const how = { solved: `${name} arrested`, spared: s?.chance ? `${name} given one more chance${s.chance.settled ? (s.chance.genuine ? ': kept their word' : ': broke it') : ''}` : `settled quietly with ${name}`, failed: 'never solved', closed: 'closed' }[c.status];
+        h += `<div class="muted">${caseHead(c)}: ${how}</div>`;
+      }
+    }
+    const notes = (g.notebook || []).slice(-12).reverse();
+    if (notes.length) { h += '<h4>Notes</h4>'; for (const n of notes) h += `<div class="muted">Day ${n.day}: ${n.text}</div>`; }
+    box.innerHTML = h;
+    const m = this.ui.modal(box, { title: 'Notebook' });
+    m.keys = (e) => { if (e.code === KB.idcard) m.close(); };
   }
   onModalChange() {
     const open = this.ui.modalOpen;
@@ -375,7 +428,17 @@ export class Haven {
     this.raycaster.set(o, d); this.raycaster.far = 3.2;
     const hits = this.raycaster.intersectObjects(this.place.exits.map((x) => x.mesh), false);
     if (hits.length && (!best || hits[0].distance < best.distance)) {
-      const ex = this.place.exits.find((x) => x.mesh === hits[0].object);
+      const exs = this.place.exits.filter((x) => x.mesh === hits[0].object);
+      const ex = exs[0];
+      const act = (x) => () => (x.to === 'complex' ? this.openComplex() : x.to === 'dresser' || x.to.startsWith('look:') || x.to.startsWith('search:') ? this.aptAction(x) : this.travel(x.to));
+      // in an apartment: one thing can be looked at, searched, or used
+      if (this.place.apt && exs.length > 1) {
+        best = { distance: hits[0].distance, label: exs.map((x) => this.aptLabel(x)).join(' · '), action: () => {
+          const m = this.ui.modal(el('div', { class: 'col', style: { width: '320px' } }, ...exs.map((x) => el('button', { onclick: () => { m.close(); act(x)(); } }, x.label.replace(/<[^>]+>/g, '')))), { title: 'What do you do?' });
+        } };
+        return best;
+      }
+      if (this.place.apt || ex.to === 'complex') { best = { distance: hits[0].distance, label: this.place.apt ? this.aptLabel(ex) : ex.label, action: act(ex) }; return best; }
       best = ex.to === 'board' ? { distance: hits[0].distance, label: ex.label, action: () => this.openBoard() }
         : ex.to.startsWith('clue:') ? { distance: hits[0].distance, label: ex.label, action: () => this.examineClue(ex) }
         : ex.to === 'tailor'
@@ -414,6 +477,7 @@ export class Haven {
       if (this.active && !this.ui.modalOpen && !this.game.paused) this.exposureTick(ch, dt, near, cam);
     }
     this.clock += dt;
+    this.aptTick();
     // greetings, overheard chats, stretches and shivers
     try { (this.life || (this.life = new HavenLife(this))).tick(dt); } catch (e) { if (!this._lifeErr) { this._lifeErr = true; console.warn('haven life', e); } }
     if (this.active && !this.game.paused && !this.busy) this.passTime(dt * MINUTES_PER_SECOND);
@@ -445,6 +509,13 @@ export class Haven {
     };
     const exposedOther = this.chars.find((o) => o !== ch && o.exposed && !o.exposed.bath && o.resident.id !== r.id);
     ask('settle', '"How are you settling in?"', () => speak(exposedOther && !ch.exposed && Math.random() < 0.4 ? aboutLine(r, exposedOther.knownName, exposedOther.resident?.spec?.sex) : settleLine(r, ctx)));
+    // at home: things to do together
+    if (this.place.apt === r) this.aptActivityButtons(ch, opts, add, speak, () => m.close());
+    // wearing what the officer left in their dresser
+    if (r.designedUw?.wornDay === this.dayKey && !r.designedUw.told) {
+      r.designedUw.told = true;
+      setTimeout(() => { speak(pickL(WORE_GIFT[toneOf(r)])); this.blushFor(ch, 1, 5); ch.face.flash('happy', 0.5, 2.5); }, 2400);
+    }
     if (ch.exposed && !ch.exposed.bath && !this.politeDone.has(r.id)) ask('polite', '"Sorry. I\'ll keep my eyes up."', () => {
       this.politeDone.add(r.id);
       speak(isFlirty(r, ch.exposed) ? pickL(["Aw. You don't have to, you know.", "So proper! Cute."]) : politeLine(r, ch.shame));
@@ -457,7 +528,7 @@ export class Haven {
       if (/underwear|pants|accident|what I had on/i.test(line)) { this.blushFor(ch, 0.9, 5); ch.face.flash('sad', 0.4, 2); }
     });
     if (missingItems(r).length) ask('clothes', '"You\'re missing some clothes."', () => { speak(missingLine(r)); if (r.spec.sex !== 'male' || missingItems(r).length > 1) ch.setBlush(0.6); });
-    if (ch !== this.companion) {
+    if (ch !== this.companion && !this.place.apt) {
       const lacking = missingItems(r).length > 0;
       const b = el('button', { onclick: () => {
         add('You', lacking ? '"Come with me to the tailor. I\'ll buy you something to wear."' : '"Come with me to the tailor. I\'ll buy you something new."', 'muted');
@@ -482,7 +553,7 @@ export class Haven {
       const c = others[Math.floor(Math.random() * others.length)];
       const d = nextClue(c);
       whisper(rumourLine(c, d, g));
-      this.ui.toast(`Clue (${CASE_TITLE[c.kind]}): ${d}.`, 'warn', 5);
+      this.ui.toast(`Clue (${caseTitle(c)}): ${d}.`, 'warn', 5);
     });
     // illness they carried in
     if (r.flags.infected && (r.sev || 0) >= 1) ask('sick', '"You don\'t look well."', () => {
@@ -499,7 +570,7 @@ export class Haven {
     });
     // accusations: whoever you think is behind an open case
     for (const c of openCases(g).filter((c) => c.clues.length)) {
-      ask('accuse:' + c.id, `"I know about the ${CASE_TITLE[c.kind]}."`, () => this.accuse(ch, c, { add, speak, opts, refresh: () => { hearts.innerHTML = heartsHTML(r); } }));
+      ask('accuse:' + c.id, `"I know about the ${caseTitle(c)}."`, () => this.accuse(ch, c, { add, speak, opts, refresh: () => { hearts.innerHTML = heartsHTML(r); } }));
     }
     if (!this.complimented.has(r.id)) ask('compliment', '"You look nice today."', () => {
       this.complimented.add(r.id);
@@ -692,12 +763,12 @@ export class Haven {
     let h = '<h4>Open cases</h4>';
     if (!cases.length) h += '<p class="muted">None. The Haven is quiet.</p>';
     for (const c of cases) {
-      h += `<div style="margin:6px 0 10px"><b>${CASE_HEAD[c.kind]}</b> <span class="muted">(since day ${c.opened})</span><br>`;
+      h += `<div style="margin:6px 0 10px"><b>${caseHead(c)}</b> <span class="muted">(since day ${c.opened})</span><br>`;
       h += c.clues.length ? `What people have noticed: <i>${c.clues.join('; ')}</i>.` : '<span class="muted">No leads yet. Ask residents if they\'ve heard anything.</span>';
       h += c.clues.length >= c.need ? '<br><span class="ok">Enough to make an accusation stick, if you find the right person.</span></div>' : `<br><span class="muted">Evidence: ${c.clues.length} of the ${c.need} needed to make an accusation stick.</span></div>`;
     }
     const closed = (g.cases || []).filter((c) => c.status !== 'open').slice(-5);
-    if (closed.length) { h += '<h4>Closed</h4>'; for (const c of closed) h += `<div class="muted">${CASE_HEAD[c.kind]}: ${{ solved: 'solved', spared: 'settled quietly', failed: 'never solved', closed: 'closed' }[c.status]}</div>`; }
+    if (closed.length) { h += '<h4>Closed</h4>'; for (const c of closed) h += `<div class="muted">${caseHead(c)}: ${{ solved: 'solved', spared: 'settled quietly', failed: 'never solved', closed: 'closed' }[c.status]}</div>`; }
     h += `<h4>Recent news</h4>${this.newsHTML((g.havenNews || []).slice(-8).reverse()) || '<p class="muted">Nothing yet.</p>'}`;
     box.innerHTML = h;
     this.ui.modal(box, { title: 'Notice board' });
@@ -711,7 +782,7 @@ export class Haven {
       if (where !== id || when !== this.ti || seq !== this._enterSeq) continue;
       const spots = P.spots.filter((s) => s.pose === 'stand');
       const sp = rng.pick(spots);
-      const look = { smuggling: [0x8a6a3a, 'A torn parcel, something powdery inside'], impostor: [0xe8e0c8, 'A scrap of paper with a name crossed out'], violence: [0x6a2a24, 'A bloodied rag'] }[c.kind];
+      const look = { smuggling: [0x8a6a3a, `A torn parcel that held ${caseThing(c)}`], impostor: [0xe8e0c8, 'A scrap of paper with a name crossed out'], violence: [0x6a2a24, 'A bloodied rag'] }[c.kind];
       const m = P.box(0.28, 0.04, 0.2, P.std({ color: look[0], roughness: 0.8, emissive: look[0], emissiveIntensity: 0.25 }), sp.pos.x + rng.float(-0.6, 0.6), 0.02, sp.pos.z + rng.float(-0.6, 0.6), { ry: rng.float(0, 6) });
       m.userData.caseId = c.id; m.userData.what = look[1];
       P.exit(m, `Examine: ${look[1].toLowerCase()}`, 'clue:' + c.id);
@@ -725,7 +796,7 @@ export class Haven {
     this.cluesFound.add(c.id);
     const d = nextClue(c);
     audio.good();
-    this.ui.modal(el('div', { style: { width: '440px' } }, el('p', {}, `${ex.mesh.userData.what}.`), d ? el('p', {}, 'It tells you something about whoever is behind ', el('b', {}, CASE_TITLE[c.kind]), `: ${d}.`) : el('p', { class: 'muted' }, 'Nothing you didn\'t already know.')), { title: 'Evidence' });
+    this.ui.modal(el('div', { style: { width: '440px' } }, el('p', {}, `${ex.mesh.userData.what}.`), d ? el('p', {}, 'It tells you something about whoever is behind ', el('b', {}, 'the ' + caseTitle(c)), `: ${d}.`) : el('p', { class: 'muted' }, 'Nothing you didn\'t already know.')), { title: 'Evidence' });
   }
   accuse(ch, c, { add, speak, opts, refresh }) {
     const r = ch.resident, g = this.game, tone = toneOf(r);
@@ -750,24 +821,43 @@ export class Haven {
     speak(pickL(ACCUSE.confess[c.kind]));
     ch.face.flash('sad', 0.8, 4);
     g.moments.confession(ch);
+    const turnIn = () => {
+      c.status = 'solved'; r.gone = 'arrested'; r.goneDay = this.dayKey;
+      g.credits += BOUNTIES[c.kind];
+      g.havenNews.push({ day: this.dayKey, text: `${ch.knownName} was arrested for ${caseCrime(c)}. The Council paid you ${BOUNTIES[c.kind]} cr.`, kind: 'ok' });
+      this.ui.toast(`Case closed. Bounty: +${BOUNTIES[c.kind]} cr.`, 'ok', 5);
+      ch.leaveAfterTalk = true;
+      opts.replaceChildren();
+    };
+    // one more chance: the sincere stop for good, the manipulators carry on behind your back
+    const giveChance = (genuine) => {
+      c.status = 'spared'; r.spared = true; r.chance = { day: this.dayKey, genuine };
+      if (genuine || c.kind !== 'smuggling') { r.flags.contraband = []; r.flags.falseId = false; if (c.kind === 'violence') r.flags.dangerous = false; }
+      this.bond(r, genuine ? 6 : 2); refresh();
+      opts.replaceChildren();
+    };
+    const sincere = (r.sincere ??= sincerityOf(r));
     opts.replaceChildren(
-      el('button', { class: 'primary', onclick: () => {
+      el('button', { class: 'primary', onclick: async () => {
         add('You', '"I\'m turning you in to the Watch."', 'muted');
-        c.status = 'solved'; r.gone = 'arrested'; r.goneDay = this.dayKey;
-        g.credits += BOUNTIES[c.kind];
+        // a smuggler begs for one more chance (once): a real plea or a performance
+        if (c.kind === 'smuggling' && !r.chance) {
+          opts.replaceChildren();
+          for (let k = 0; k < 40 && g.moments.busy(ch); k++) await new Promise((res) => setTimeout(res, 150));
+          await g.moments.plea(ch, sincere);
+          opts.replaceChildren(
+            el('button', { class: 'primary', onclick: () => { add('You', '"No. You had your chance when you brought it in."', 'muted'); turnIn(); g.moments.pleaAnswer(ch, sincere, false).then(() => g.moments.arrested(ch)); } }, '"No. I\'m turning you in."'),
+            el('button', { onclick: () => { add('You', '"One chance. Stop today, or next time I won\'t listen."', 'muted'); giveChance(sincere); g.moments.pleaAnswer(ch, sincere, true); } }, '"One chance. Stop, today."'));
+          return;
+        }
+        turnIn();
         g.moments.arrested(ch);
-        g.havenNews.push({ day: this.dayKey, text: `${ch.knownName} was arrested for ${CASE_TITLE[c.kind]}. The Council paid you ${BOUNTIES[c.kind]} cr.`, kind: 'ok' });
-        this.ui.toast(`Case closed. Bounty: +${BOUNTIES[c.kind]} cr.`, 'ok', 5);
-        ch.leaveAfterTalk = true;
-        opts.replaceChildren();
       } }, '"I\'m turning you in to the Watch."'),
       el('button', { onclick: () => {
         add('You', `"${sexed(SPARE_ASK[c.kind], r.spec.sex)}."`.replace(/^"(.)/, (x, a) => '"' + a), 'muted');
-        c.status = 'spared'; r.spared = true; r.flags.contraband = []; r.flags.falseId = false;
-        if (c.kind === 'violence') r.flags.dangerous = false;
-        this.bond(r, 6); refresh();
-        g.moments.joy(ch, 'spared', { strength: 0.85 });
-        opts.replaceChildren();
+        const genuine = c.kind !== 'smuggling' || sincere;
+        giveChance(genuine);
+        if (genuine) g.moments.joy(ch, 'spared', { strength: 0.85 }); else g.moments.pleaAnswer(ch, false, true);
       } }, sexed(SPARE_ASK[c.kind], r.spec.sex)));
   }
 
@@ -810,7 +900,7 @@ export class Haven {
     const log = el('div', { class: 'dialog-log', style: { maxHeight: '260px' } });
     const hearts = el('div'); hearts.innerHTML = heartsHTML(r);
     const opts = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } });
-    const add = (who, text, cls = '') => { log.append(el('div', { class: cls }, el('b', {}, who + ': '), text)); log.scrollTop = 1e6; };
+    const add = (who, text, cls = '') => { log.append(el('div', { class: cls }, el('b', {}, who + ': '), stripActions(text))); log.scrollTop = 1e6; };
     const speak = (text) => { text = sexed(text, ch.resident?.spec?.sex || ch.spec?.sex); add(ch.knownName, text); g.say(ch, text); };
     const content = el('div', { style: { width: '400px' } }, hearts, log, opts);
     let done = null;
@@ -1187,6 +1277,7 @@ export class Haven {
       this.sky.set(this.time, this.weather, { indoor: P.indoor, renderer: this.engine.renderer, scene: this.scene });
       P.setLamps(P.indoor ? 1 : this.sky.lampLevel);
       P.setWindows(this.sky.windowColor, this.time === 'night', P.indoor);
+      this.aptLight();
       this.ui.toast(`${clockText(this.minutes)} · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
     }
     if (Math.floor(this.minutes) !== this._hudMin && this.place) this.updateHUD();
@@ -1201,6 +1292,7 @@ export class Haven {
     if (this.disposed) return;
     this.disposed = true;
     this.active = false;
+    try { this.aptTools(false); } catch {}
     this.unhook?.();
     window.removeEventListener('keydown', this._key);
     this.engine.renderer.domElement.removeEventListener('click', this._click);
@@ -1219,3 +1311,4 @@ export class Haven {
     this.engine.setScene(s.scene);
   }
 }
+Object.assign(Haven.prototype, AptMode);
