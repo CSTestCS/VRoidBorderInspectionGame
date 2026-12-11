@@ -12,6 +12,8 @@ import { profileOf } from './personal.js';
 import { tierOf, heartsHTML } from './hangout.js';
 import { toneOf, bandOf } from './talk.js';
 import { getManifest, wornBy, isEnabled } from '../vrm/underwear.js';
+import { drawCardFront } from '../idcard.js';
+import { renderPortrait } from '../portrait.js';
 
 const pickL = (a) => a[Math.floor(Math.random() * a.length)];
 const nameOf = (r) => `${r.spec.card.first} ${r.spec.card.last}`;
@@ -30,17 +32,47 @@ export const AptMode = {
     const g = this.game, R = (g.residents || []).filter((r) => !r.gone);
     if (!R.length) { this.ui.toast('Nobody you let in lives here yet.'); return; }
     const order = R.map((r, i) => ({ r, i })).sort((a, b) => (a.r.day - b.r.day) || (a.i - b.i));
-    const box = el('div', { class: 'complex-list', style: { width: '480px', maxHeight: '440px', overflow: 'auto' } });
-    let day = null, m = null;
+    // who is in right now (the same reckoning as knocking on the door)
+    const sched = scheduleResidents(g.residents, this.dayKey, this.time, this.weather);
+    const hs = homeState(g.residents, sched, this.dayKey, this.ti);
+    const box = el('div', { class: 'complex-list' });
+    let day = null, m = null, grid = null;
+    const pending = [];
     for (const { r } of order) {
-      if (r.day !== day) { day = r.day; box.append(el('h4', { style: { margin: '10px 0 4px' } }, `Arrived on day ${day}`)); }
-      const c = r.spec.card;
-      box.append(el('button', { class: 'id-row', style: { display: 'flex', width: '100%', textAlign: 'left', gap: '10px', marginBottom: '4px' }, onclick: () => { m.close(); this.travel('apt:' + r.id); } },
-        el('span', { style: { fontFamily: 'monospace', opacity: 0.8 } }, `ID ${c.idNo}`),
-        el('b', {}, `${c.first} ${c.last}`),
-        el('span', { class: 'muted', style: { marginLeft: 'auto' } }, `${c.origin}${r.met ? '' : ' · not met'}`)));
+      if (r.day !== day) {
+        day = r.day;
+        box.append(el('h4', { class: 'complex-day' }, `Arrived on day ${day}`));
+        grid = el('div', { class: 'complex-grid' });
+        box.append(grid);
+      }
+      const home = hs.home.has(r.id) && !hs.visiting.has(r.id);
+      const away = r.away && r.away > this.dayKey;
+      const status = away ? ['clinic', 'At the clinic'] : home ? ['home', hs.friendOf.has(r.id) ? 'Home · has company' : 'Home'] : ['out', 'Out'];
+      const img = el('img', { class: 'complex-card-img', alt: `ID card: ${nameOf(r)}` });
+      const paint = (portrait) => { try { img.src = drawCardFront(r.spec, portrait, null).toDataURL('image/jpeg', 0.85); } catch (e) { console.warn('card', e); } };
+      const btn = el('button', { class: 'complex-card', title: `${nameOf(r)} — ${status[1]}`, onclick: () => { m.close(); this.travel('apt:' + r.id); } },
+        img,
+        el('span', { class: 'complex-status ' + status[0] }, el('i'), status[1]),
+        r.met ? null : el('span', { class: 'complex-new' }, 'Not met'));
+      grid.append(btn);
+      // the card as issued at the gate (photo kept from the day they came in, or taken again now)
+      if (r.portrait) { const im = new Image(); im.onload = () => paint(im); im.src = r.portrait; paint(null); } else { paint(null); pending.push({ r, paint }); }
     }
-    m = this.ui.modal(el('div', {}, el('p', { class: 'muted' }, 'The block\'s directory. Pick a door to knock on.'), box), { title: 'Apartments' });
+    m = this.ui.modal(el('div', {}, el('p', { class: 'muted' }, 'The block\'s directory: every resident\'s card, by the day they came in. Pick a door to knock on.'), box), { title: 'Apartments', cls: 'complex-modal' });
+    // missing photos (residents from before photos were kept): rendered one at a time, then kept
+    (async () => {
+      for (const { r, paint } of pending) {
+        if (!m.el.isConnected) return;
+        try {
+          const ps = r.spec.card?.portrait;
+          if (!ps || !g.modelsById?.[ps.modelId]) continue;
+          const pc = await renderPortrait(this.engine, g.modelsById, ps);
+          r.portrait = pc.toDataURL('image/jpeg', 0.82);
+          if (m.el.isConnected) paint(pc);
+        } catch (e) { console.warn('portrait', e); }
+      }
+      g.autosave?.();
+    })();
   },
 
   // who is in this apartment right now (cached per visit so a hangout or activity doesn't change it)
@@ -279,36 +311,10 @@ export const AptMode = {
   },
 
   async runActivity(ch, a) {
-    const r = ch.resident, g = this.game, tone = toneOf(r);
+    const r = ch.resident;
     this.aptDone.add(r.id + ':' + a.id);
     if (a.hangout) { this.aptInfo.home = true; return this.hangout(ch, false); }
-    const say = (pool) => { const l = pickL(pool[tone] || pool.any || pool.shy || Object.values(pool)[0]); g.say(ch, sexed(l, r.spec.sex)); return l; };
-    this.busy = true;
-    // opening line, then the time passes
-    const open = a.id === 'window' ? ACT_LINES.window[this.weather] || ACT_LINES.window.clear : ACT_LINES[a.id] || ACT_LINES.generic;
-    if (a.id === 'window') g.say(ch, pickL(open)); else say(open);
-    ch.animator.play(a.id === 'dance' ? 'bounce' : a.id === 'nap' ? 'stretch' : 'nod');
-    if (['hair', 'nap', 'dance'].includes(a.id)) { ch.setBlush?.(0.8); }
-    await new Promise((res) => setTimeout(res, 2600));
-    await this.engine.fadeTo(1);
-    this.minutes = Math.min(this.minutes + a.min, 24 * 60 + 60);
-    await new Promise((res) => setTimeout(res, 700));
-    await this.engine.fadeTo(0);
-    this.engine.fade = 0;
-    // how it went
-    let bond = a.bond;
-    if (a.id === 'cards') { const won = Math.random() < 0.5; say(won ? ACT_LINES.cardsWin : ACT_LINES.cardsLose); ch.face.flash(won ? 'happy' : 'surprised', 0.8, 2.5); ch.animator.play(won ? 'cheer' : 'shrug'); }
-    else if (a.id === 'cook') { say(ACT_LINES.cookEnd); ch.face.flash('happy', 0.9, 3); ch.animator.play('clap'); }
-    else if (a.id === 'nap') { say(ACT_LINES.napEnd); ch.face.flash('happy', 0.7, 4); ch.animator.play('stretch'); }
-    else if (a.id === 'photos') { say(ACT_LINES.photos); ch.face.flash('sad', 0.5, 3); const P = profileOf(r, g.residents); r.known ||= {}; r.known.family ||= `Family: ${P.family.replace(/^([A-Z])/, (c) => c.toLowerCase())}`; }
-    else if (a.id === 'tea') { say(ACT_LINES.teaEnd); ch.face.flash('happy', 0.6, 2.5); }
-    else { say(ACT_LINES.generic); ch.face.flash('happy', 0.8, 3); ch.animator.play('giggle'); }
-    if (['hair', 'nap', 'dance'].includes(a.id)) setTimeout(() => ch.setBlush?.(ch.baseBlush || 0), 5000);
-    this.bond(r, bond);
-    this.ui.toast(`${a.label(r, profileOf(r, g.residents))}. ${'♥'.repeat(Math.max(1, bond))}`, 'ok', 4);
-    this.busy = false;
-    this.updateHUD();
-    void heartsHTML;
+    return this.playActivity(ch, a);
   },
 
   // their welcome at the door (once per visit)

@@ -434,6 +434,13 @@ export class Game {
       if (an && text.length > 28 && !an.walking && an.pose !== 'armsUp' && Math.random() < an.personality.gesture) an.play(Math.random() < 0.6 ? 'explain' : 'explainL');
       this.ui.subtitle(who || (ch?.spec ? this.speakerName(ch) : ''), text, Math.max(2.5, dur + 1.2));
     };
+    // something timed to a word of the line (opts.at = { word: /regex/, fn }): a sneeze on the "achoo"
+    if (opts.at) {
+      const hit = v.words?.find((w) => opts.at.word.test(w.word));
+      const plain = text.toLowerCase(), i = plain.search(opts.at.word);
+      const t = (hit ? hit.t : dur * Math.max(0, i) / Math.max(1, plain.length)) + (opts.at.offset || 0);
+      setTimeout(() => { if (!ch || ch.root?.parent) opts.at.fn(); }, (delay + t) * 1000);
+    }
     const entry = { v, timer: delay > 0 ? setTimeout(start, delay * 1000) : null };
     if (!delay) start();
     key._lines = (key._lines || []).filter((q) => q.end > now).concat(Object.assign(entry, { end: now + delay + dur }));
@@ -1468,7 +1475,10 @@ export class Game {
     let pool = allOff && shy ? REACT.remove.last : REACT.remove[key] || REACT.remove.accessory;
     if (run.expects && !shy) pool = first ? REACT.stripExpect : REACT.removeExpect;
     else if (first && !embarrassing) pool = REACT.stripSurprise;
-    const pick = (p) => p[Math.floor(Math.random() * p.length)];
+    // what the garment is called in a line: the visitor names their own skirt, shorts or trousers
+    const n = String(it.name || '').toLowerCase();
+    const noun = /skirt/.test(n) ? 'skirt' : /short/.test(n) ? 'shorts' : /legging|tights/.test(n) ? (/tights/.test(n) ? 'tights' : 'leggings') : /jean/.test(n) ? 'jeans' : /trouser|slack/.test(n) ? 'trousers' : /pant/.test(n) ? 'pants' : null;
+    const pick = (p) => p[Math.floor(Math.random() * p.length)].replace('My {bottom}', noun ? `My ${noun}` : 'Those').replace('{bottom}', noun || 'those');
     const ownStrip = TRAIT_LINES[run.spec.personality]?.strip;
     // underwear that just came into view (each piece once)
     const worn = this.removableItems().filter((o) => !o.removed);
@@ -2586,7 +2596,9 @@ export class Game {
 
   onKey(e) {
     if (!this.active) return;
-    const top = this.ui.modals[this.ui.modals.length - 1];
+    const top = this.ui.topModal;
+    // a quick-choice prompt answers to its own keys and otherwise lets play go on
+    if (!top && this.ui.choicePrompt?.keys?.(e) === true) return;
     if (top) {
       if (e.code === 'Escape') { e.preventDefault(); this.ui.closeTop(); }
       else top.keys?.(e);

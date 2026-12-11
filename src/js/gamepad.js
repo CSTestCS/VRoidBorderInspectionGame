@@ -152,6 +152,20 @@ export class GamepadInput {
     const g = this.app.game, ui = this.app.ui;
     if (g && (g.active || g.haven?.active) && !g.player.enabled && !ui.modalOpen && !ui.screenRoot?.children.length && !this.app.paused && !g.haven?.busy
       && (btn.some((b, k) => b && !was[k]) || lx || ly || rx || ry)) g.player.enabled = true;
+    // a quick-choice prompt: the ID-card button takes it over (and B hands control back)
+    const pr = ui.choicePrompt;
+    if (this.promptFocus && (this.promptFocus !== pr || ui.modalOpen)) { this.promptFocus = null; document.querySelectorAll('.pad-focus').forEach((x) => x.classList.remove('pad-focus')); }
+    if (pr && !this.promptFocus && this.playing && pad.idcard != null && pressed(pad.idcard)) {
+      this.releaseAll();
+      this.promptFocus = pr;
+      this.focus(this.targets(pr.box)[0]);
+      return;
+    }
+    if (this.promptFocus) {
+      if (pressed(1)) { this.promptFocus = null; this.focus(null); return; }
+      this.navigate(gp, btn, was, lx, ly, ry, dt);
+      return;
+    }
     if (!this.playing) {
       if (this.held.size || this.player?.padMove) this.releaseAll();
       this.navigate(gp, btn, was, lx, ly, ry, dt);
@@ -182,8 +196,9 @@ export class GamepadInput {
       this.closePicker(false);
     }
     const ui = this.app.ui;
-    const top = ui.modals[ui.modals.length - 1];
+    const top = ui.topModal;
     if (top) return top.box;
+    if (this.promptFocus) return this.promptFocus.box;
     const scr = ui.screenRoot?.lastElementChild;
     if (scr) return scr;
     return [...document.querySelectorAll('.screen')].reverse().find((e) => e.offsetParent !== null && getComputedStyle(e).display !== 'none') || document.body;

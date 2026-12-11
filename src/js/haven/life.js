@@ -102,6 +102,14 @@ export class HavenLife {
       ch._greeted = true;
       // most people just let you pass; those who greet you do so once a day at most
       const day = h.dayKey ?? 0;
+      // someone who has hugged (or kissed) the officer before comes over and does it again
+      const fond = r.spec?.fond;
+      if (fond?.hug && r.greetedDay !== day && !ch.seated && !ch.lying && (r.favor ?? 0) > -20 && Math.random() < 0.85) {
+        r.greetedDay = day;
+        this.g.moments.joy(ch, 'greet', { strength: 1 });
+        this.greetT = 25 + Math.random() * 20;
+        break;
+      }
       if (r.greetedDay === day || Math.random() > ((r.affection || 0) >= 8 ? 0.35 : 0.18)) continue;
       r.greetedDay = day;
       const warm = (r.affection || 0) >= 3 && (r.favor ?? 0) > -20;

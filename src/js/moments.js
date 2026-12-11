@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { audio } from './audio.js';
 import { el, sleep, clamp, sexed } from './util.js';
 import { dkb, bindDialog } from './dialogKeys.js';
+import { pad, padName } from './gamepad.js';
 import { personalityOf } from './personality.js';
 import { TONE } from './data.js';
 
@@ -149,7 +150,9 @@ const L = {
     reunion: ["There you are! I missed you!", "Officer! Come here, you!", "I was hoping I'd see you today!"],
     kin: ["Thank you! Thank you for looking! Come here!", "Alive! I can't believe it! Thank you!"],
     sweet: ["There you are. Mmh. I missed you.", "Hi. Just... let me hold you a second."],
+    greet: ["Hey, you! Come here.", "There you are! Hug first, talk later.", "Officer! Get in here.", "Hi! Mm. Hello."],
   },
+  greetShy: { any: ["H-hi... um. Hug? ...Okay. Hehe.", "Hello... I'm getting better at this.", "...Hi. Mm. Hello."] },
   joyHugShy: { any: ["Th-thank you! ...Ah! S-sorry! I don't know what came over me!", "Thank you so— oh! I'm hugging you. Sorry! Sorry!", "Thank you... ...eep! S-sorry, I—"] },
   peck: { any: ["Mwah! ...Oops. Too much? I don't care!", "That's for you. ...Don't let it go to your head.", "Mwah! Hehe. You earned that.", "...There. Now you know how grateful I am."] },
   peckShy: { any: ["...! I— I didn't— that just happened— s-sorry!", "*kiss* ...Oh no. Oh no, I did that. Sorry!"] },
@@ -449,13 +452,23 @@ export class Moments {
     if (ui.modals?.some((m) => !m.el.classList.contains('corner'))) return Promise.resolve(null);
     return new Promise((resolve) => {
       let done = false;
-      const hidden = ui.modals.filter((m) => m.el.classList.contains('corner'));
-      for (const m of hidden) m.el.style.display = 'none';
-      const finish = (k) => { if (done) return; done = true; clearTimeout(timer); m.close(); for (const h of hidden) h.el.style.display = ''; resolve(k); };
+      // a corner dialog already open (talking to someone) steps aside, and stops holding the player
+      const hidden = ui.modals.filter((m) => m.el.classList.contains('corner') && !m.passive);
+      for (const m of hidden) { m.el.style.display = 'none'; m.passive = true; }
+      const finish = (k) => {
+        if (done) return; done = true; clearTimeout(timer); m.close();
+        for (const h of hidden) { h.el.style.display = ''; h.passive = false; }
+        ui.onModalChange?.();
+        resolve(k);
+      };
       const bar = el('div', { class: 'moment-timer' });
+      // the prompt doesn't stop play: its keys answer it; a gamepad takes it over with the ID-card button
+      const gp = this.g.app?.gamepad;
+      const hint = gp?.names?.length ? el('div', { class: 'muted', style: { fontSize: '12px', marginTop: '4px' } }, `${padName(pad.idcard)}: choose with the controller`) : null;
       const content = el('div', {},
-        el('div', { class: 'col' }, ...options.map(([k, label], i) => dkb('moment', 'o' + (i + 1), el('button', { onclick: () => finish(k) }, label)))), bar);
-      const m = bindDialog(ui.modal(content, { corner: true, closable: false, cls: 'moment', onClose: () => finish(null) }));
+        el('div', { class: 'col' }, ...options.map(([k, label], i) => dkb('moment', 'o' + (i + 1), el('button', { onclick: () => finish(k) }, label)))), hint, bar);
+      const m = bindDialog(ui.modal(content, { corner: true, closable: false, passive: true, cls: 'moment', onClose: () => finish(null) }));
+      ui.onModalChange?.();
       bar.style.animationDuration = secs + 's';
       const timer = setTimeout(() => finish(null), secs * 1000);
       this.prompt = m;
@@ -842,17 +855,22 @@ export class Moments {
       const fav = Math.max(I.favor, strength * 100);
       const bold = I.tone === 'bold', shy = I.tone === 'shy';
       const reach = !inPlace && this.canReach(ch, 5);
-      const hugger = reach && ((bold && fav >= 55) || (!shy && fav >= 85 && I.pers !== 'stoic') || (shy && fav >= 90 && I.pers !== 'coward') || ctx === 'sweet' || (ctx === 'reunion' && I.pers !== 'stoic'));
-      const kisser = (FLIRTY[I.pers] ?? 0.1) + (ctx === 'sweet' ? 0.5 : 0) + (fav >= 95 ? 0.15 : 0);
+      // once someone has hugged or kissed the officer, it's how they say hello from then on
+      const fond = I.spec?.fond || {};
+      const greet = ctx === 'greet';
+      const hugger = reach && (greet || (bold && fav >= 55) || (!shy && fav >= 85 && I.pers !== 'stoic') || (shy && fav >= 90 && I.pers !== 'coward') || ctx === 'sweet' || (ctx === 'reunion' && I.pers !== 'stoic'));
+      const kisser = greet ? (fond.kiss ? 0.75 : 0) : (FLIRTY[I.pers] ?? 0.1) + (ctx === 'sweet' ? 0.5 : 0) + (fav >= 95 ? 0.15 : 0) + (fond.kiss ? 0.3 : 0);
+      const fondOf = (k) => { if (I.spec) { I.spec.fond = { ...(I.spec.fond || {}), [k]: true }; } };
       const weary = ['weary', 'coward', 'nervous', 'calm'].includes(I.pers);
       this.mood(ch, { happy: 0.9 });
       ch.face.flash('happy', 1, 4);
       an.lookWeight = 1;
       if (hugger) {
-        if (shy) {
+        if (shy && !greet && !fond.hug) {
           // a sudden, timid hug... and springing back mortified
           await this.approach(st, 0.42, 2.0);
           this.hold(st, 'hug');
+          fondOf('hug');
           this.blush(ch, 0.9, 7);
           await this.line(st, lineFor(L.joyHugShy), { emotion: 'happy', after: -0.6 });
           ch.face.flash('surprised', 1, 1.5);
@@ -865,18 +883,21 @@ export class Moments {
           an.play('giggle');
           await sleep(1200);
         } else {
-          const yell = this.line(st, lineFor(L.joyHug, I.tone, ctx), { emotion: 'happy', after: 0 });
-          await this.approach(st, 0.4, ctx === 'sweet' ? 1.4 : 2.4);
+          const yell = this.line(st, greet && shy ? lineFor(L.greetShy) : lineFor(L.joyHug, I.tone, ctx), { emotion: 'happy', after: 0 });
+          await this.approach(st, 0.4, ctx === 'sweet' || greet ? 1.4 : 2.4);
           this.hold(st, 'hug');
+          fondOf('hug');
+          if (greet && shy) this.blush(ch, 0.6, 5);
           audio.burst({ dur: 0.35, freq: 500, gain: 0.12, attack: 0.05 });
           P.shake(0.012, 0.4);
           ch.face.eyesClosed = 0.85;
           await yell;
-          await sleep(ctx === 'sweet' ? 2200 : 1400);
+          await sleep(ctx === 'sweet' ? 2200 : greet ? 1200 : 1400);
           ch.face.eyesClosed = 0;
           if (Math.random() < kisser) {
             // a quick peck on the cheek
             an.play('peck', Math.random() < 0.5 ? 1 : -1);
+            fondOf('kiss');
             await sleep(650);
             ch.face.eyesClosed = 1;
             audio.burst({ dur: 0.08, freq: 2600, gain: 0.08, attack: 0.005 });
@@ -887,7 +908,7 @@ export class Moments {
             this.blush(ch, 0.8, 8);
             this.favor(ch, 3);
             ch.face.wink = Math.random() < 0.5 ? 1 : 0;
-            await this.line(st, lineFor(L.peck), { emotion: 'happy' });
+            if (!greet) await this.line(st, lineFor(L.peck), { emotion: 'happy' }); else await sleep(500);
             ch.face.wink = 0;
           } else this.letGo(st);
           await this.walkTo(st, ch.root.position.clone().add(V(ch.root.position.x - P.pos.x, 0, ch.root.position.z - P.pos.z).normalize().multiplyScalar(0.5)), 1.0);
@@ -1212,10 +1233,14 @@ export class Moments {
       ch.face.eyesClosed = 0.6;
       ch.face.flash('surprised', 0.4, 0.8);
       await sleep(700);
-      an.play('flinchHead');
-      audio.burst({ dur: 0.22, freq: 2600, gain: 0.25 });
-      ch.face.eyesClosed = 1;
-      await this.line(st, pick_(L.sneeze), { after: 0 });
+      // the build-up is spoken; the burst, the jerk of the head and the screwed-up eyes land on the "achoo"
+      const text = pick_(L.sneeze);
+      const d = this.g.say(ch, text, undefined, null, { moment: true, at: { word: /achoo/, offset: 0.1, fn: () => {
+        an.play('flinchHead');
+        audio.burst({ dur: 0.22, freq: 2600, gain: 0.25 });
+        ch.face.eyesClosed = 1;
+      } } });
+      await sleep(d * 1000);
       ch.face.eyesClosed = 0;
       an.play('touchFace');
       const pick = await this.choose([['bless', '"Bless you."']], 4);

@@ -82,7 +82,10 @@ export class UI {
     }
   }
 
-  get modalOpen() { return this.modals.length > 0; }
+  // a passive window (a quick-choice prompt) leaves the player moving and the mouse captured
+  get modalOpen() { return this.modals.some((m) => !m.passive); }
+  get topModal() { for (let i = this.modals.length - 1; i >= 0; i--) if (!this.modals[i].passive) return this.modals[i]; return null; }
+  get choicePrompt() { for (let i = this.modals.length - 1; i >= 0; i--) if (this.modals[i].passive && this.modals[i].el.isConnected) return this.modals[i]; return null; }
   // content: Node; opts: { side, onClose, closable }
   modal(content, opts = {}) {
     const back = el('div', { class: 'modal-back' + (opts.side ? ' side' : '') + (opts.corner ? ' corner' : '') });
@@ -104,12 +107,13 @@ export class UI {
       },
     };
     handle.closable = opts.closable !== false;
+    handle.passive = !!opts.passive;
     this.modals.push(handle);
     if (opts.corner) document.body.classList.add('talking');
     this.onModalChange?.();
     return handle;
   }
-  closeTop() { const m = this.modals[this.modals.length - 1]; if (m && m.closable) { m.close(); return true; } return false; }
+  closeTop() { const m = this.topModal; if (m && m.closable) { m.close(); return true; } return false; }
   closeAll() { for (const m of [...this.modals]) m.close(); }
 
   confirm(title, text, yes = 'OK', no = 'Cancel') {

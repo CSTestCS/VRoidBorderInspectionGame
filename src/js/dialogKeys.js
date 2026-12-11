@@ -51,8 +51,8 @@ export function bindDialog(m) {
   const prev = m.keys;
   m.keys = (e) => {
     const b = [...m.el.querySelectorAll('button[data-dk]')].find((x) => { const [bx, o] = x.dataset.dk.split(':'); return dk(bx, o) === e.code && !x.disabled && x.offsetParent !== null; });
-    if (b) { e.preventDefault(); b.click(); return; }
-    prev?.(e);
+    if (b) { e.preventDefault(); b.click(); return true; }
+    return prev?.(e);
   };
   return m;
 }

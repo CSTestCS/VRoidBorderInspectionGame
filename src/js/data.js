@@ -100,7 +100,7 @@ export const REACT = {
     outer: ['Here. It is heavy.', 'Careful, it is old.', 'Okay, take it.'],
     top_f: ["Do I have to? ...Okay. Please don't stare.", "This is... really embarrassing.", "Can you at least look away for a second?", "Oh god. Okay. Okay."],
     top_m: ['Fine.', 'Here.', "It's cold in here, you know."],
-    bottom_f: ["My skirt too? Seriously...", "Please... this is humiliating.", "Don't look. Please don't look.", "I can't believe this..."],
+    bottom_f: ["My {bottom} too? Seriously...", "Please... this is humiliating.", "Don't look. Please don't look.", "I can't believe this..."],
     bottom_m: ['Really? ...Fine.', "This is awkward.", 'Okay, okay. No laughing.'],
     onepiece_f: ["That's... all I'm wearing.", "Please, make it quick. I'm begging you.", "I feel so exposed..."],
     onepiece_m: ["That's everything I've got on.", 'Really? Alright...'],

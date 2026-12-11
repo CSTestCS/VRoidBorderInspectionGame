@@ -49,6 +49,8 @@ export function makeResident(game, run, how) {
     },
     memories: mem,
     confiscatedHarmless,
+    // the photo on their card, kept for the apartment directory
+    portrait: (() => { try { return run.portrait?.toDataURL?.('image/jpeg', 0.82) || null; } catch { return null; } })(),
   };
 }
 

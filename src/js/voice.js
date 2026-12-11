@@ -41,7 +41,7 @@ function wordSegs(text, P, rate, E, rng, opts = {}) {
   const words = textToPhonemes(text, { overrides: opts.overrides, emphasis: opts.emphasis });
   const hasEmph = words.some((w) => w.emph);
   const question = /\?\s*$/.test(text), exclaim = /!\s*$/.test(text);
-  const segs = [];
+  const segs = [], wordTimes = [];
   let t = 0.03;
   words.forEach((w, wi) => {
     if (w.pause) {
@@ -49,6 +49,7 @@ function wordSegs(text, P, rate, E, rng, opts = {}) {
       segs.push({ t, d, kind: 'pause', mark: w.pause }); t += d;
       return;
     }
+    wordTimes.push({ word: String(w.word || '').toLowerCase(), t });
     const lastWord = !words.slice(wi + 1).some((x) => x.ph);
     w.ph.forEach((ph, k) => {
       if (VOWEL_PH.has(ph)) {
@@ -72,7 +73,7 @@ function wordSegs(text, P, rate, E, rng, opts = {}) {
     });
     t += 0.012 / rate;
   });
-  return { segs, T: t + 0.1, question, exclaim, firstWord: (text.match(/[A-Za-z']+/) || [''])[0] };
+  return { segs, T: t + 0.1, question, exclaim, firstWord: (text.match(/[A-Za-z']+/) || [''])[0], wordTimes };
 }
 
 // formant targets (adult male, Hz): F1, F2, F3
@@ -295,7 +296,7 @@ export function renderLine(text, P, sr, opts = {}) {
   const breath = Math.max(0, (P.breath ?? 0.1) + E.breath);
   const base = P.base ? VOICE_BASES[P.base] || null : null;
   const data = renderVoice(segs, T, P, E, sr, seed, { bright, breath, amp: E.amp * (exclaim ? 1.08 : 1), base });
-  return { data, segs, T };
+  return { data, segs, T, words: built.wordTimes || null };
 }
 
 // Schedules an utterance. opts: { profile, emotion, radio, pan, bus }
@@ -303,7 +304,7 @@ export function speak(ctx, destination, noiseBuffer, text, opts = {}) {
   // the waveform itself (see voiceKlatt.js): a few milliseconds of work for a line
   // rendered at half the output rate (speech has little above 11 kHz; the browser resamples)
   const vsr = ctx.sampleRate >= 44100 ? ctx.sampleRate / 2 : ctx.sampleRate;
-  const { data, segs, T } = renderLine(text, opts.profile || makeVoiceProfile(1), vsr, opts);
+  const { data, segs, T, words } = renderLine(text, opts.profile || makeVoiceProfile(1), vsr, opts);
   const buf = ctx.createBuffer(1, data.length, vsr);
   buf.getChannelData(0).set(data);
   const t0 = ctx.currentTime + 0.03 + Math.max(0, opts.delay || 0);
@@ -337,5 +338,6 @@ export function speak(ctx, destination, noiseBuffer, text, opts = {}) {
     const now = ctx.currentTime;
     try { out.gain.cancelScheduledValues(now); out.gain.setValueAtTime(out.gain.value, now); out.gain.linearRampToValueAtTime(0, now + 0.06); src.stop(now + 0.08); } catch {}
   };
-  return { duration: T, syllables, stop };
+  // when each word starts (spoken lines only; babble has no words), relative to the line's start
+  return { duration: T, syllables, stop, words: words ? words.map((w) => ({ ...w, t: w.t + 0.03 })) : null };
 }

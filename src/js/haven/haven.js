@@ -3,6 +3,7 @@
 // the next part of the day. Going home ends the day off and starts the next shift.
 import { HavenLife } from './life.js';
 import { AptMode } from './aptMode.js';
+import { Activities } from './activities.js';
 import { WORE_GIFT } from './apartment.js';
 import * as THREE from 'three';
 import { RNG, el, clamp, sleep, sexed } from '../util.js';
@@ -363,26 +364,32 @@ export class Haven {
   // ---------------------------------------------------------------- input
   onKey(e) {
     if (!this.active || this.game.paused) return;
-    if (this.ui.modals.length) { if (e.code === 'Escape') { e.preventDefault(); this.ui.closeTop(); } else this.ui.modals[this.ui.modals.length - 1].keys?.(e); return; }
+    const top = this.ui.topModal;
+    if (!top && this.ui.choicePrompt?.keys?.(e) === true) return;
+    if (top) { if (e.code === 'Escape') { e.preventDefault(); this.ui.closeTop(); } else top.keys?.(e); return; }
     if (e.code === KB.interact) this.interact();
     else if (e.code === KB.idcard && !this.busy) this.openNotebook();
     else if (this.place?.apt) this.aptKey(e);
   }
   // the officer's notebook: every case, what's been learned, and what still needs doing
   openNotebook() {
-    const g = this.game, box = el('div', { class: 'notebook', style: { width: '560px', maxHeight: '480px', overflow: 'auto' } });
+    const g = this.game;
     const cases = openCases(g), R = g.residents || [];
     const who = (id) => R.find((r) => r.id === id);
-    let h = '<h4>Open cases</h4>';
-    if (!cases.length) h += '<p class="muted">Nothing open. The Haven is quiet.</p>';
+    const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    // a page of a pocket notebook: ruled, a margin, written by hand
+    let h = `<div class="nb-head"><span class="nb-title">Case notes</span><span class="nb-date">Day ${this.dayKey}</span></div>`;
+    h += '<h4>Open cases</h4>';
+    if (!cases.length) h += '<p class="nb-quiet">Nothing open. The Haven is quiet.</p>';
     for (const c of cases) {
-      h += `<div style="margin:6px 0 12px"><b>${caseHead(c)}</b> <span class="muted">(opened day ${c.opened})</span>`;
-      if (c.kind === 'smuggling') h += `<br>Contraband: <b>${caseThing(c)}</b>`;
-      if (c.victim && who(c.victim)) h += `<br>Victim: ${who(c.victim).spec.card.first} ${who(c.victim).spec.card.last}`;
-      h += c.clues.length ? `<br>Suspect: <i>${c.clues.join('; ')}</i>` : '<br><span class="muted">No leads yet: ask residents, look around, search apartments.</span>';
-      if (c.notes?.length) h += `<br>Found: <i>${c.notes.join('; ')}</i>`;
-      h += c.clues.length >= c.need ? '<br><span class="ok">Enough to accuse the right person.</span>' : `<br><span class="muted">Evidence ${c.clues.length}/${c.need}.</span>`;
-      if (c.wrong) h += `<br><span class="bad">Wrong accusations: ${c.wrong}</span>`;
+      const ready = c.clues.length >= c.need;
+      h += `<div class="nb-case${ready ? ' ready' : ''}"><div class="nb-case-head"><span class="nb-box">${ready ? '!' : ''}</span>${esc(caseHead(c))} <span class="nb-aside">(day ${c.opened})</span></div>`;
+      if (c.kind === 'smuggling') h += `<div>Contraband: <u>${esc(caseThing(c))}</u></div>`;
+      if (c.victim && who(c.victim)) h += `<div>Victim: ${esc(who(c.victim).spec.card.first + ' ' + who(c.victim).spec.card.last)}</div>`;
+      h += c.clues.length ? `<div>Suspect: ${c.clues.map((x) => `<span class="nb-clue">${esc(x)}</span>`).join(', ')}</div>` : '<div class="nb-aside">No leads yet: ask around, look around, search apartments.</div>';
+      if (c.notes?.length) h += `<div>Found: ${c.notes.map(esc).join('; ')}</div>`;
+      h += ready ? '<div class="nb-ready">Enough to accuse the right person!</div>' : `<div class="nb-aside">Evidence ${'&#9632;'.repeat(c.clues.length)}${'&#9633;'.repeat(Math.max(0, c.need - c.clues.length))} ${c.clues.length}/${c.need}</div>`;
+      if (c.wrong) h += `<div class="nb-wrong">Accused the wrong person${c.wrong > 1 ? ` &times;${c.wrong}` : ''}. Careful.</div>`;
       h += '</div>';
     }
     const closed = (g.cases || []).filter((c) => c.status !== 'open').slice(-8).reverse();
@@ -391,21 +398,22 @@ export class Haven {
       for (const c of closed) {
         const s = who(c.suspect), name = s ? `${s.spec.card.first} ${s.spec.card.last}` : '?';
         const how = { solved: `${name} arrested`, spared: s?.chance ? `${name} given one more chance${s.chance.settled ? (s.chance.genuine ? ': kept their word' : ': broke it') : ''}` : `settled quietly with ${name}`, failed: 'never solved', closed: 'closed' }[c.status];
-        h += `<div class="muted">${caseHead(c)}: ${how}</div>`;
+        h += `<div class="nb-closed"><s>${esc(caseHead(c))}</s> &mdash; ${esc(how)}</div>`;
       }
     }
     const notes = (g.notebook || []).slice(-12).reverse();
-    if (notes.length) { h += '<h4>Notes</h4>'; for (const n of notes) h += `<div class="muted">Day ${n.day}: ${n.text}</div>`; }
-    box.innerHTML = h;
-    const m = this.ui.modal(box, { title: 'Notebook' });
+    if (notes.length) { h += '<h4>Notes</h4>'; for (const n of notes) h += `<div class="nb-note"><span class="nb-aside">Day ${n.day}:</span> ${esc(n.text)}</div>`; }
+    const page = el('div', { class: 'nb-page' }); page.innerHTML = h;
+    const box = el('div', { class: 'notebook' }, el('div', { class: 'nb-rings' }, ...Array.from({ length: 9 }, () => el('i'))), page);
+    const m = this.ui.modal(box, { cls: 'notebook-modal' });
     m.keys = (e) => { if (e.code === KB.idcard) m.close(); };
   }
   onModalChange() {
     const open = this.ui.modalOpen;
-    this.player.enabled = !open && !this.game.paused && this.active;
+    this.player.enabled = !open && !this.game.paused && this.active && !this.inScene;
     clearTimeout(this._relock);
     if (open) { this.player.unlock(); return; }
-    this._relock = setTimeout(() => { if (!this.ui.modalOpen && !this.game.paused && this.active) this.player.lock(); }, 120);
+    this._relock = setTimeout(() => { if (!this.ui.modalOpen && !this.game.paused && this.active && !this.inScene) this.player.lock(); }, 120);
   }
   onPointerLockChange() {
     if (!this.active) return;
@@ -644,6 +652,7 @@ export class Haven {
     const away = r.lastMet != null ? this.dayKey - r.lastMet : 0;
     const M = g.moments;
     if (r.romance === 'together' && !ch.seated && !ch.lying && Math.random() < 0.45) { ch.setBlush(0.4); M.joy(ch, 'sweet', { strength: 1 }); }
+    else if (r.spec?.fond?.hug && r.greetedDay !== this.dayKey && !ch.seated && !ch.lying && bandOf(r) !== 'cold') { r.greetedDay = this.dayKey; M.joy(ch, 'greet', { strength: 1 }); }
     else if (!first && bandOf(r) === 'warm' && (r.affection || 0) >= 22 && away >= 2 && !ch.seated && !ch.lying && Math.random() < 0.7) M.joy(ch, 'reunion', { strength: 0.9 });
     else {
       speak(r.romance === 'together' ? pickL(SWEET_GREET[toneOf(r)]) : greeting(r));
@@ -1316,4 +1325,5 @@ export class Haven {
     this.engine.setScene(s.scene);
   }
 }
-Object.assign(Haven.prototype, AptMode);
+Object.assign(Haven.prototype, AptMode, Activities);
+export { hipHeight, seatOffset, lookYaw };
