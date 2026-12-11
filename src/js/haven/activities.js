@@ -17,6 +17,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const pickL = (a) => a[Math.floor(Math.random() * a.length)];
 const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const smooth = (t) => t * t * (3 - 2 * t);
+const at = (o, x, y, z) => { o.position.set(x, y, z); return o; };
 const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...o });
 
 let steamTex = null;
@@ -228,7 +229,9 @@ export class Scene {
       }
       if (!on && !spr.length) return false;
     });
-    return { stop: () => { on = false; }, kill: () => { off(); for (const s of spr) { s.parent?.remove(s); s.material.dispose(); } } };
+    const h = { stop: () => { on = false; }, kill: () => { off(); for (const s of spr) { s.parent?.remove(s); s.material.dispose(); } spr.length = 0; } };
+    (this.steams ||= []).push(h);
+    return h;
   }
   // ---- choices and panels (side panel; keys 1-4 by default, gamepad navigates)
   panel(content, title) {
@@ -268,6 +271,7 @@ export class Scene {
     const H = this.H, pl = H.player;
     if (fade) await H.engine.fadeTo(1);
     this._track?.();
+    for (const h of this.steams || []) h.kill();
     this.ups.clear();
     const i = this.P.updaters.indexOf(this.tick);
     if (i >= 0) this.P.updaters.splice(i, 1);
@@ -351,7 +355,7 @@ function bowl() {
 }
 function board() {
   const g = new THREE.Group();
-  g.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, 0.22), mat(0xb08850)), { position: V(0, 0.01, 0) }));
+  g.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, 0.22), mat(0xb08850)), 0, 0.01, 0));
   const veg = [];
   for (let i = 0; i < 4; i++) { const v = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.05), mat([0xd9772b, 0x4f8a2e, 0xc9b26a, 0xb82a2a][i])); v.position.set(-0.1 + i * 0.065, 0.04, 0); g.add(v); veg.push(v); }
   g.userData.veg = veg;
@@ -364,13 +368,13 @@ function cardStack(n = 8, color = 0x2a3550) {
 }
 function brush() {
   const g = new THREE.Group();
-  g.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.018, 0.13), mat(0x6a3e22)), { position: V(0, 0, -0.08) }));
-  g.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.08), mat(0x2a2a2a)), { position: V(0, -0.01, 0.02) }));
+  g.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.018, 0.13), mat(0x6a3e22)), 0, 0, -0.08));
+  g.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.08), mat(0x2a2a2a)), 0, -0.01, 0.02));
   return g;
 }
 function radio() {
   const g = new THREE.Group();
-  g.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.15, 0.1), mat(0x7a2e22, { roughness: 0.5 })), { position: V(0, 0.075, 0) }));
+  g.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.15, 0.1), mat(0x7a2e22, { roughness: 0.5 })), 0, 0.075, 0));
   const grille = new THREE.Mesh(new THREE.CircleGeometry(0.05, 16), mat(0xd8c8a0)); grille.position.set(-0.05, 0.075, 0.051); g.add(grille);
   const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.02, 12), mat(0x222222)); dial.rotation.x = Math.PI / 2; dial.position.set(0.07, 0.075, 0.055); g.add(dial);
   return g;
@@ -488,11 +492,14 @@ async function actTea(sc) {
 
 // ---- looking out of the window
 async function actWindow(sc) {
-  const H = this, ch = sc.ch, r = sc.r, L = layout(sc.P), w = L.window;
+  const H = this, ch = sc.ch, r = sc.r, L = layout(sc.P), w0 = L.window;
+  // in front of the nearest window (two-window rooms have a wall between them)
+  const wx = (sc.P.windowXs || [w0.pos.x]).reduce((a, b) => (Math.abs(b - w0.pos.x) < Math.abs(a - w0.pos.x) ? b : a));
+  const w = { pos: V(wx, 0, w0.pos.z), yaw: w0.yaw };
   sc.track(() => sc.head(ch));
   await sc.walkTo(ch, w.pos.x + 0.35, w.pos.z, { face: w.yaw });
   const me = sc.P.standNear(V(w.pos.x - 0.35, 0, w.pos.z), 0.25);
-  const out = V(w.pos.x, 1.45, -L.D / 2 - 3);
+  const out = V(w.pos.x + 0.1, 1.5, -L.D / 2 - 4);
   await sc.cam(me, out, { secs: 1.4 });
   sc._track?.();
   const pool = ACT_LINES.window[H.weather] || ACT_LINES.window.clear;
@@ -919,13 +926,13 @@ async function actNap(sc) {
   await H.engine.fadeTo(1);
   const headZ = L.bedZ - 0.92, top = 0.55;
   sc.lie(ch, L.bedX - flip * 0.3, top, headZ);
-  const myHead = V(L.bedX + flip * 0.3, 0, headZ + 0.18);
+  const myHead = V(L.bedX + flip * 0.32, 0, headZ + 0.3);
   H.player.pos.set(myHead.x, 0, myHead.z);
-  H.player.eye = top + 0.2;
+  H.player.eye = top + 0.38;
   const theirFace = () => sc.head(ch).add(V(0, 0.02, 0));
   const f = theirFace();
   H.player.yaw = lookYaw(H.player.pos, f); H.player.pitch = Math.atan2(f.y - H.player.eye, Math.hypot(f.x - myHead.x, f.z - myHead.z));
-  H.player.rollTo = flip * 0.5;
+  H.player.rollTo = flip * 0.22;
   for (let k = 0; k < 8; k++) ch.update(1 / 30);
   await H.engine.fadeTo(0); H.engine.fade = 0;
   sc.track(theirFace, 1.5);

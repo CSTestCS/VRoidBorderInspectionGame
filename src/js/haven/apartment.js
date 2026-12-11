@@ -112,9 +112,10 @@ export function buildApartment(scene, r, residents, { home = true, dayKey = 0, t
 
   // ---- windows on the north wall: daylight comes in here (lit from outside even with the lamps off)
   const nWin = W > 6 ? 2 : 1;
-  P.winLights = [];
+  P.winLights = []; P.windowXs = [];
   for (let i = 0; i < nWin; i++) {
     const wx = nWin === 1 ? -flip * W * 0.12 : (i - 0.5) * W * 0.45;
+    P.windowXs.push(wx);
     P.box(1.25, 1.15, 0.05, P.windowMat(false), wx, 1.55, -D / 2 + 0.14, { cast: false });
     P.box(1.4, 0.06, 0.22, wood, wx, 0.95, -D / 2 + 0.22);
     P.box(0.05, 1.15, 0.06, wood, wx, 1.55, -D / 2 + 0.17, { cast: false });
