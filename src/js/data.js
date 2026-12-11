@@ -64,7 +64,10 @@ export const REACT = {
   hoseStart: ['Ah! ...Oh. It is warm.', 'Whoa - hey! ...okay, that is actually nice.', 'Hey!', 'Ack! Warn me next time!', 'Eek! ...huh, warm water.', 'Gah! At least it is warm.', 'Oh! That is... warmer than I expected.', 'Mm. Warm water. I forgot what that felt like.'],
   hoseDressed: ['Hey! I am still dressed!', 'My clothes! What are you doing?!', 'Seriously? I have not even undressed yet!', 'Stop it! You are soaking everything!', 'Is this part of the procedure?!', 'Ugh, now it is all wet and heavy.', 'Hey - cut that out!'],
   hoseDressedAgain: ['I just got my clothes back!', 'Oh, come on - they were finally dry!', 'Really? Again?!', 'What is wrong with you?', 'Now I have to walk around soaking wet!', 'Was that necessary?'],
-  bathStart: ['A bath? A real bath?', 'Oh. Warm water... this is nice.', 'Lie down in there? Okay...', 'I have not had a bath in years.'],
+  bathStart: ['A bath? A real bath?', 'Lie down in there? Okay...', 'I have not had a bath in years.', 'In the tub? Right now?', 'Is that... for me?'],
+  bathExpect: ['A bath. I heard about this part.', 'In I go, then.', 'Okay. Into the tub.', 'They said there would be a bath.'],
+  // once the water is rising around them
+  bathWater: ['Oh. Warm water... this is nice.', 'Ahh... it is warm.', 'Mm. That is the right temperature.', 'Oh, that is hot! ...No, it is fine. It is good.', 'Warm... I forgot what this feels like.', 'Ooh, a little cold at first. Better now.', 'This is nice. Really nice.'],
   showerStart: ['Whoa - from above!', 'Ah! ...oh, that is warm.', 'A shower! Okay, okay.', 'Eek! Warn me next time!'],
   hoseExpect: ['Warm water. I have dreamed about this.', 'Go ahead. I am ready.', 'Ahh. That is nice and warm.', 'Mm, warm. Thank you.', 'Okay, scrub away.', 'First hot water in months.'],
   // sent from the window to decontamination
@@ -266,6 +269,17 @@ export const SOIL_LINES = {
 };
 export const SOIL_AFTER = ["I'm so sorry about the mess...", "Can I— can I please get cleaned up?", "Nobody can ever know about this.", "I'm so ashamed.", "Please don't put that in your report."];
 export const SOIL_ARRIVED = ["I... had an accident on the way. I was terrified out there.", "Please don't ask about my trousers.", "Something chased me the last mile. I... I'm sorry about the state of me."];
+// wet, pale underwear turning see-through, and a woman with no bra left bare
+export const SHEER_LINES = {
+  shy: ["W-wait... is it— can you see through it?!", "Oh no, oh no, it's gone see-through...", "Please don't look! The water made it—", "I-I didn't know it did that when it's wet...", "C-can I have a towel? Please?"],
+  bold: ["Ha... okay, that's a lot more see-through than I planned on.", "Well. So much for modesty, huh?", "Don't get any ideas. It's the water.", "Wow. Really leaving nothing to the imagination, this thing.", "Eyes up here, officer. ...Please."],
+  gruff: ["Don't. Say. A word.", "Stop staring. It's wet, that's all.", "Great. Just great. Is this part of the 'procedure' too?", "Look somewhere else.", "Hurry up and finish."],
+};
+export const BARE_LINES = {
+  shy: ["I— I don't wear one... please don't stare...", "C-can I at least cover up? Please?", "I didn't think I'd have to take everything off...", "Please... please look away...", "This is so humiliating..."],
+  bold: ["Yeah, I don't wear one. Got a problem with that?", "Okay... this is more than I bargained for.", "Hey— eyes up. I'm still a person.", "Not exactly how I wanted to meet the Haven.", "Just... do your inspection fast, okay?"],
+  gruff: ["Don't you dare look.", "Get it over with.", "Turn around while I— no? Fine. Fine!", "You've seen enough.", "Not a word. Not one."],
+};
 export const SOIL_EXPOSED = ["Please... don't look at them.", "I'm so sorry... they're ruined.", "Can you just— take them away? Please?", "This is the worst day of my life."];
 export const SOIL_CLOTHES = ["Those... those need a proper wash. I'm sorry.", "Please be careful with those. I'm so sorry."];
 export const SWEAT_LINES = ["Sorry. I'm sweating buckets.", "Is it hot in here, or is it me?", "I must look awful. It's the nerves.", "Ugh, I'm drenched.", "Could I get some water?"];

@@ -15,7 +15,7 @@ import { patchMaterial, GLOBAL_UNIFORMS } from './vrm/materials.js';
 import { OBJECTS, METAL, buildObject } from './objects.js';
 import { ObjectViewer } from './objectViewer.js';
 import { openRulebook } from './rulebook.js';
-import { REACT, GREETINGS, HANDOVER, NAME_HESITATE, NO_CONTRABAND, NO_CONTRABAND_LIE, NO_BITE, NO_BITE_LIE, OVERHOSE, TRAIT_LINES, IDLE_CHATTER, TONE, SOIL_LINES, SOIL_AFTER, SOIL_ARRIVED, SOIL_EXPOSED, SOIL_CLOTHES, SWEAT_LINES, SWEAT_HEAT, TERRIFIED, UW_FEEL, UW_OWN, PACKAGE_FOUND, TICK_PULL, TICK_BURROW } from './data.js';
+import { REACT, GREETINGS, HANDOVER, NAME_HESITATE, NO_CONTRABAND, NO_CONTRABAND_LIE, NO_BITE, NO_BITE_LIE, OVERHOSE, TRAIT_LINES, IDLE_CHATTER, TONE, SOIL_LINES, SOIL_AFTER, SOIL_ARRIVED, SOIL_EXPOSED, SHEER_LINES, BARE_LINES, SOIL_CLOTHES, SWEAT_LINES, SWEAT_HEAT, TERRIFIED, UW_FEEL, UW_OWN, PACKAGE_FOUND, TICK_PULL, TICK_BURROW } from './data.js';
 import { updateExtrasVisibility, detachExtra, SPOTS as BODY_SPOTS } from './vrm/bodyExtras.js';
 import { Drips, emitDrips } from './vrm/drips.js';
 import { spokenDate } from './pron.js';
@@ -301,6 +301,79 @@ export class Game {
     ch.setLayers({ fx: 0.4 });
     ch.setRadiation(t.spec.body.rad > 0 && t.level > 0);
     this.scene.add(ch.root);
+    this.updateLaundry();
+  }
+
+  // ---- the ward laundry rack: each patient's washed clothes, waiting for their release
+  laundryLoads() {
+    const out = [];
+    this.tanks.forEach((t, i) => {
+      if (!t?.run || !(t.run.washer || []).length) return;
+      const ch = t.ch;
+      const items = t.run.washer.map((id) => {
+        const it = ch?.items.get(id);
+        const mesh = it?.meshes[0];
+        const c = mesh ? ch.slotColor(mesh.userData.slot, mesh.material) : null;
+        return { id, name: it?.name || 'Garment', color: Array.isArray(c) ? c : c?.isColor ? [c.r, c.g, c.b] : [0.55, 0.55, 0.58] };
+      });
+      out.push({ i, t, items, colors: items.map((x) => x.color) });
+    });
+    return out;
+  }
+  updateLaundry() { try { this.world.setLaundry?.(this.laundryLoads()); } catch (e) { console.warn('laundry', e); } }
+  openLaundry() {
+    const loads = this.laundryLoads();
+    if (!loads.length) { this.ui.modal(el('div', {}, el('p', {}, 'The rack is empty: no patient in the ward has washed clothes waiting.'), el('div', { class: 'row' }, el('button', { onclick: () => this.ui.closeTop() }, 'Close'))), { title: 'Ward Laundry' }); return; }
+    const list = el('div', { class: 'col' });
+    for (const L of loads) {
+      const s = L.t.spec;
+      list.append(el('div', { class: 'laundry-load', style: { border: '1px solid var(--line)', borderRadius: '4px', padding: '8px 10px', margin: '4px 0' } },
+        el('div', {}, el('b', {}, `${s.card.first} ${s.card.last}`), el('span', { class: 'muted' }, ` · ${this.bedName(L.i)}`)),
+        el('div', { class: 'muted', style: { fontSize: '13px', margin: '4px 0' } }, L.items.map((x) => x.name).join(', ')),
+        el('button', { class: 'danger', onclick: () => { m.close(); this.burnLoad(L.i); } }, 'Burn the whole load…')));
+    }
+    const m = this.ui.modal(el('div', { style: { width: '440px' } },
+      el('p', { class: 'muted' }, 'Washed clothes of the patients in the Medical Ward. Washing does not remove contamination, and one contaminated garment spreads it to everything washed with it: if something contaminated went into a load, the whole load has to go.'),
+      list,
+      el('div', { class: 'row' }, el('button', { onclick: () => m.close() }, 'Close'))), { title: 'Ward Laundry' });
+  }
+  burnLoad(i) {
+    const t = this.tanks[i];
+    if (!t?.run || !(t.run.washer || []).length) return;
+    const s = t.spec, name = `${s.card.first} ${s.card.last}`;
+    const doIt = () => {
+      m.close();
+      const run = t.run, ids = [...run.washer];
+      const bad = ids.filter((id) => CONTAMINATED.includes(s.clothing?.[id]));
+      const bloody = ids.filter((id) => s.bloody?.[id]);
+      for (const id of ids) run.fate[id] = 'burn';
+      run.burnedLoad = ids;
+      run.washer = [];
+      audio.burst({ dur: 0.9, freq: 180, gain: 0.25 });
+      const glow = this.world.incGlow?.material;
+      if (glow) { glow.emissiveIntensity = 2.5; setTimeout(() => { glow.emissiveIntensity = 0.6; }, 1600); }
+      if (bad.length) {
+        // caught the mistake before it walked into the Haven: most of the penalty is waived
+        this.recordResults(s, [{ sev: 'ok', text: `Burned ${name}'s laundry load: contamination caught before release.` }]);
+        this.credits += 10;
+        this.ui.toast(`The load is burned. Contamination caught in time (+15 credits). ${name} will have nothing to wear when released.`, 'ok', 6);
+      } else if (bloody.length) {
+        this.recordResults(s, [{ sev: 'ok', text: `Burned ${name}'s bloodied laundry load.` }]);
+        this.ui.toast(`The load is burned. ${name} will have nothing to wear when released.`, 'ok', 5);
+      } else {
+        this.recordResults(s, [{ sev: 'minor', text: `Burned ${name}'s clean laundry load.` }]);
+        this.ui.toast(`The load was clean. ${name} will have nothing to wear when released.`, 'warn', 5);
+      }
+      run.favor = Math.max(-100, (run.favor ?? 0) - (bad.length ? 4 : 12));
+      run.lostLoad = true;
+      this.updateLaundry();
+      this.autosave();
+    };
+    const m = this.ui.modal(el('div', { style: { width: '420px' } },
+      el('p', {}, `Everything washed for ${name} goes into the incinerator:`),
+      el('p', { class: 'muted' }, t.run.washer.map((id) => t.ch?.items.get(id)?.name || 'Garment').join(', ')),
+      el('p', { class: 'warn' }, `${s.sex === 'male' ? 'He' : 'She'} will have nothing to wear but underwear when released.`),
+      el('div', { class: 'row' }, el('button', { class: 'danger', onclick: doIt }, 'Burn it all'), el('button', { onclick: () => m.close() }, 'Cancel'))), { title: 'Burn Laundry Load' });
   }
 
   // --------------------------------------------------------------- HUD bits
@@ -473,6 +546,7 @@ export class Game {
       this.say(ch, pool[Math.floor(Math.random() * pool.length)]);
       ch.animator.play(Math.random() < 0.5 ? 'rubNeck' : 'touchFace');
     }
+    run.peakFear = Math.max(run.peakFear || 0, run.fear || 0);
     // terror: trembling, pleading
     if (run.fear > 0.75 && !inWater) {
       ch.animator.shiver = Math.max(ch.animator.shiver || 0, (run.fear - 0.6) * 1.2);
@@ -537,6 +611,83 @@ export class Game {
     seen[part] = true;
     const line = this.underwearSeen(run, part);
     if (line) this.say(run.ch, part === 'bra' ? singularGarment(line) : line);
+  }
+
+  // Wet, pale underwear goes see-through after the wash, and a woman without a bra is bare once her
+  // top is off: both are far worse than ordinary underwear being seen, and come when looked at.
+  watchExposure(run, dt) {
+    const ch = run.ch, spec = run.spec;
+    if (!ch || spec.sex === 'male' || !['decon', 'hose', 'inspect'].includes(run.phase) || run.inBath || run.washing) return;
+    const ex = run.exposed || (run.exposed = {});
+    const worn = this.removableItems().filter((o) => !o.removed);
+    const topOn = worn.some((o) => ['top', 'outer', 'onepiece'].includes(o.category));
+    const botOn = worn.some((o) => ['bottom', 'onepiece'].includes(o.category));
+    const uw = spec.underwear || {};
+    const wet = (ch.wetAll || 0) > 0.5;
+    // the shader turns pale underwear see-through in proportion to how light it is
+    const sheer = (u) => { if (!u) return 0; const c = u.color || [1, 1, 1]; const L = c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114; const t = Math.min(1, Math.max(0, (L - 0.38) / 0.44)); return t * t * (3 - 2 * t) * 0.78; };
+    if (!uw.bra && !topOn && !ex.bare) {
+      ex.bare = 'pending';
+      // the moment the top comes off they cover themselves
+      clearTimeout(run.shyTimer); // they keep covering up, not just for a moment
+      if (!run.armsUp) ch.animator.armStyle = 'hug';
+      this.blush(run, 0.85, 0.45);
+      ch.face.flash('surprised', 0.7, 1.4);
+    }
+    if (wet && uw.bra && !topOn && !ex.sheerBra && sheer(uw.bra) > 0.3) ex.sheerBra = 'pending';
+    if (wet && uw.bottom && !botOn && !ex.sheerBottom && sheer(uw.bottom) > 0.3) ex.sheerBottom = 'pending';
+    if (!Object.values(ex).includes('pending')) return;
+    if (this.player.carrying || this.ui.modalOpen) { run.exLook = 0; return; }
+    const cam = this.engine.camera, o = cam.getWorldPosition(new THREE.Vector3()), d = cam.getWorldDirection(new THREE.Vector3());
+    const sc = ch.look.scale || 1;
+    let part = null;
+    for (const [p, bone, dy] of [['bare', 'chest', 0.04], ['sheerBra', 'chest', 0.04], ['sheerBottom', 'hips', -0.06]]) {
+      if (ex[p] !== 'pending') continue;
+      const at = ch.boneWorld(bone); at.y += dy * sc;
+      const v = at.sub(o), dist = v.length();
+      const cone = 0.1 + 0.03 / Math.max(0.5, dist) + this.player.zoom * 0.03;
+      if (dist < 3 && v.normalize().dot(d) > Math.cos(cone)) { part = p; break; }
+    }
+    if (!part) { run.exLook = Math.max(0, (run.exLook || 0) - dt * 2); return; }
+    run.exLook = (run.exLook || 0) + dt;
+    if (run.exLook < 0.35) return;
+    run.exLook = 0;
+    ex[part] = true;
+    const tone = this.toneOf(run), P = personalityOf(spec), an = ch.animator;
+    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    // no bra at all is the worst of it
+    const bare = part === 'bare';
+    const k = (tone === 'shy' ? 1.2 : tone === 'bold' ? 0.75 : 0.95) * (P.shy || 1);
+    this.blush(run, 1, Math.min(0.75, (bare ? 0.6 : 0.42) * k));
+    this.scare(run, (bare ? 0.14 : 0.08) * k);
+    this.favor(run, -Math.round((bare ? 8 : 5) * k));
+    ch.face.flash(tone === 'gruff' ? 'angry' : bare || tone === 'shy' ? 'sad' : 'surprised', 1, bare ? 5 : 3.5);
+    if (!run.armsUp) an.armStyle = part === 'sheerBottom' ? 'modest' : 'hug';
+    an.play(tone === 'shy' || bare ? (Math.random() < 0.5 ? 'coverFace' : 'lookDown') : 'lookDown');
+    an.lookWeight = 0.08;
+    clearTimeout(run.exTimer);
+    run.exTimer = setTimeout(() => { if (run.ch) an.lookWeight = 0.4; }, bare ? 16000 : 10000);
+    if (tone === 'shy' || bare) { ch.face.eyesClosed = 0.3; setTimeout(() => { if (run.ch) ch.face.eyesClosed = 0; }, 2500); }
+    run.events?.push(bare ? 'exposedBare' : 'exposedSheer');
+    const line = pick((bare ? BARE_LINES : SHEER_LINES)[tone] || SHEER_LINES.shy);
+    this.say(ch, part === 'sheerBra' ? singularGarment(line) : line, undefined, null, { interrupt: true });
+    // a very shy woman may not hold it together
+    if (bare && tone === 'shy' && Math.random() < 0.35) setTimeout(() => { if (run.ch === ch) { ch.cry(0.55, 7); ch.animator.play('wipeEyes'); } }, 3000);
+  }
+
+  // Small unscripted beats while the visitor waits in decontamination: a growling stomach, a
+  // sneeze from the chemicals, asking after someone they lost on the road. Rare, and only in a lull.
+  ambientMoments(run, dt) {
+    const ch = run.ch, M = this.moments;
+    if (!ch || M.busy(ch) || M.any || this.ui.modalOpen || this.player.carrying || ch.face.time < ch.face.talkUntil) return;
+    if (this.player.pos.distanceTo(ch.root.position) > 4.5) return;
+    run.ambT = (run.ambT ?? 14 + Math.random() * 10) - dt;
+    if (run.ambT > 0) return;
+    run.ambT = 22 + Math.random() * 20;
+    const r = Math.random();
+    if (r < 0.14 && M.hungerCheck(run)) M.hunger(run);
+    else if (r < 0.26 && (run.hosed || (run.spec.body?.dirt || 0) > 0.3)) M.sneeze(ch);
+    else if (r < 0.36 && run.phase === 'inspect' && M.kinCheck(run)) M.askKin(run);
   }
 
   // underwear just came into view: their reaction depends on how it makes them feel and who they are
@@ -998,7 +1149,12 @@ export class Game {
         o.decision = choice;
         run.found.push({ ...o, itemId });
         if (choice === 'confiscate') { audio.metalDrop(); this.react('confiscate', 'angry', 0.5); run.ch.animator.play('reachOut'); this.favor(run, o.bad ? -4 : -15); this.scare(run, o.bad ? 0.3 : 0.05); this.ui.toast('Item placed in the contraband bin.'); }
-        else { this.react('returnItem', 'happy', 0.4); this.favor(run, 6); this.ui.toast('Item kept with the visitor\'s belongings.'); }
+        else {
+          this.favor(run, 6); this.ui.toast('Item kept with the visitor\'s belongings.');
+          // a keepsake handed back can mean more than the officer knows
+          if (Math.random() < 0.55) setTimeout(() => { if (this.run === run && !this.moments.keepsake(run.ch, o.type)) this.react('returnItem', 'happy', 0.4); }, 500);
+          else this.react('returnItem', 'happy', 0.4);
+        }
         this.emit('objectDecided', { type: o.type, choice });
         m.close();
         if (choice === 'confiscate') setTimeout(() => this.moments.rushCheck(run, 'bin', { bad: o.bad, name: def.label || 'things' }), 400);
@@ -1061,7 +1217,7 @@ export class Game {
     this.beforeWash(run);
     run.washing = true; run.phase = 'hose'; run.hosed = true;
     this.setObjective('The tub is filling. Wait for the bath to finish.');
-    this.react(run.expects ? 'hoseExpect' : 'bathStart', 'relaxed', 0.6);
+    this.react(run.expects ? 'bathExpect' : 'bathStart', run.expects ? 'relaxed' : 'surprised', 0.6);
     if (run.armsUp) this.lowerArms(run);
     // flat on their back in the tub, feet toward the tap
     const tub = { kind: 'bath', x: 3.3, z: 12.4, aisle: new THREE.Vector3(3.3, 0, 13.5), ry: Math.PI / 2 };
@@ -1080,6 +1236,8 @@ export class Game {
       const lvl = floor + (t / FILL) * (full - floor);
       W.tubWater.position.y = lvl; ch.setBathLevel(lvl);
       ch.setHairWet(Math.min(0.9, Math.max(ch.hairWet, (t / FILL) * 1.3 - 0.4)));
+      // the water reaches them: now they can tell how warm it is
+      if (!run.bathFelt && t >= 3) { run.bathFelt = true; this.react('bathWater', 'relaxed', 0.6); }
       await sleep(100);
     }
     audio.loop('bath', false);
@@ -1580,6 +1738,8 @@ export class Game {
     const timed = (fn, min = 1200) => async () => { const t0 = performance.now(); await fn(); const left = min - (performance.now() - t0); if (left > 0) await sleep(left); };
     if (choice === 'admit') {
       if (ctx === 'admit' && M.exposedPanicCheck(run)) return timed(() => M.exposedPanic(run));
+      // a frightening inspection is over: the fear drains out of them all at once
+      if (ctx === 'admit' && Math.max(run.fear || 0, run.peakFear || 0) > 0.55 && Math.random() < 0.6) return timed(() => M.relief(ch));
       const f = run.favor ?? 0;
       if (Math.random() < clamp((f + 15) / 90, 0.2, 0.95) || strength >= 0.9) return timed(() => M.joy(ch, ctx, { strength, inPlace }));
       return null;
@@ -1916,6 +2076,11 @@ export class Game {
       el('div', { class: 'row' },
         dkb('monitor', 'treat', el('button', { class: 'primary', disabled: t.checkedToday, onclick: (e) => { t.checkedToday = true; audio.bubble(); audio.good(); update(); e.currentTarget.disabled = true; this.emit('tankChecked', i); this.autosave(); } }, cot ? 'Check vitals & inject cure serum' : 'Check vitals & administer cure cycle')),
         dkb('monitor', 'release', el('button', { onclick: () => { m.close(); this.releasePatient(i); } }, 'Release patient')),
+        t.idStamp === 'FLAGGED' ? null : dkb('monitor', 'flag', el('button', { title: 'Mark the identity as suspect: on release the patient will be held for interrogation.', onclick: () => {
+          t.idStamp = 'FLAGGED'; if (t.run) t.run.idStamp = 'FLAGGED';
+          audio.stamp?.(); this.ui.toast(`${s.card.first} ${s.card.last}'s ID is flagged: ${sexed('{they}', s.sex)} will be questioned once cured.`, 'warn', 5);
+          m.close(); this.openTank(i); this.autosave();
+        } }, 'Flag ID')),
         dkb('monitor', 'close', el('button', { onclick: () => m.close() }, 'Close'))),
       el('p', { class: 'muted' }, 'Patients must be treated every day. Release them only when both readings are at 0%.'));
     const m = bindDialog(this.ui.modal(content, { title: `${nm} — Patient Monitor` }));
@@ -1939,6 +2104,7 @@ export class Game {
       this.tanks[i] = null;
       this.run = run;
       this.updateHUD();
+      this.updateLaundry();
       const bed = this.world.beds[i];
       ch.face.setBase({ relaxed: 0.3 });
       // a finished cure leaves no trace of the illness; the tank also scrubs the skin clean
@@ -1972,6 +2138,13 @@ export class Game {
       await sleep(600);
       ch.animator.play('adjust');
       for (const id of run.washer || []) { ch.setItemVisible(id, true); await sleep(350); }
+      if (run.lostLoad) {
+        // nothing left to put on: the load was burned
+        ch.face.flash('surprised', 0.8, 1.5); ch.animator.play('lookAround');
+        this.blush(run, 0.8, 0.35);
+        if (ch.spec?.sex !== 'male') ch.animator.armStyle = 'hug'; else ch.animator.armStyle = 'modest';
+        this.say(ch, ["Where are my clothes? ...Burned? All of them?", "My things... they're gone? I have nothing to wear!", "You burned everything? What am I supposed to wear now?", "...Nothing? Not even my shirt?"][Math.floor(Math.random() * 4)]);
+      }
       ch.setClothWet(0);
       run.proxies = new Proxies(ch);
       await run.proxies.bakeAsync();
@@ -1980,7 +2153,7 @@ export class Game {
     };
     const content = el('div', {},
       el('p', {}, early ? el('span', { class: 'warn' }, 'Warning: readings are not at 0%. Releasing now is against procedure.') : 'Patient is cured.'),
-      el('p', { class: 'muted' }, 'The patient will walk to the decontamination room, get dressed in their washed clothes, and wait for your decision.'),
+      el('p', { class: 'muted' }, t.run?.lostLoad ? 'The patient will walk to the decontamination room and wait for your decision. Their laundry was burned: they have nothing to wear.' : 'The patient will walk to the decontamination room, get dressed in their washed clothes, and wait for your decision.'),
       el('div', { class: 'row' }, dkb('releaseConfirm', 'release', el('button', { class: 'primary', onclick: go }, 'Release')), dkb('releaseConfirm', 'cancel', el('button', { onclick: () => m.close() }, 'Cancel'))));
     const m = bindDialog(this.ui.modal(content, { title: 'Release Patient' }));
   }
@@ -2105,7 +2278,7 @@ export class Game {
   // Saved at the end of each day and after every visitor is dealt with (midDay holds the rest of the shift).
   async save(day = this.day, { midDay = false } = {}) {
     if (this.app.tutorial || this.noSave) return;
-    const tank = (t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, washer: t.run?.washer || [], favor: t.run?.favor ?? 0, tankWorry: !!t.run?.tankWorry, checkedToday: midDay ? !!t.checkedToday : false } : null);
+    const tank = (t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, washer: t.run?.washer || [], burnedLoad: t.run?.burnedLoad || null, favor: t.run?.favor ?? 0, tankWorry: !!t.run?.tankWorry, checkedToday: midDay ? !!t.checkedToday : false } : null);
     const data = { version: 3, day, credits: this.credits, residents: this.residents, clothingPool: this.clothingPool, fitApprovals: this.fitApprovals, cases: this.cases, havenNews: this.havenNews, havenDay: this.havenDay, newsSeen: this.newsSeen, tanks: this.tanks.map(tank), premadeSeen: [...this.premadeSeen], upgrades: { ...this.owned } };
     if (midDay) {
       const ir = this.interro?.run;
@@ -2115,7 +2288,7 @@ export class Game {
       const front = r && !r.released && !logged && r.phase !== 'interrogation' ? [r.spec] : [];
       if (r?.released && !r.disposed) {
         const i = data.tanks.findIndex((x) => !x);
-        if (i >= 0) data.tanks[i] = { spec: r.spec, level: 0, daysIn: 0, idStamp: r.idStamp, washer: r.washer || [], favor: r.favor ?? 0, checkedToday: true };
+        if (i >= 0) data.tanks[i] = { spec: r.spec, level: 0, daysIn: 0, idStamp: r.idStamp, washer: r.washer || [], burnedLoad: r.burnedLoad || null, favor: r.favor ?? 0, checkedToday: true };
       }
       data.midDay = {
         queue: [...front, ...this.queue], dayTotal: this.dayTotal, rainy: this.rainy,
@@ -2140,7 +2313,7 @@ export class Game {
     this.fitApprovals = data.fitApprovals || {};
     this.cases = data.cases || []; this.havenNews = data.havenNews || []; this.havenDay = data.havenDay ?? null; this.newsSeen = data.newsSeen || 0;
     this.owned = { ...START_LEVELS, ...(data.upgrades || LEGACY_LEVELS) };
-    this.tanks = (data.tanks || []).map((t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, checkedToday: !!t.checkedToday, run: { spec: t.spec, washer: t.washer, found: [], fate: {}, idStamp: t.idStamp, favor: t.favor ?? 0, tankWorry: !!t.tankWorry } } : null));
+    this.tanks = (data.tanks || []).map((t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, checkedToday: !!t.checkedToday, run: { spec: t.spec, washer: t.washer, found: [], fate: Object.fromEntries((t.burnedLoad || []).map((id) => [id, 'burn'])), burnedLoad: t.burnedLoad || null, lostLoad: !!t.burnedLoad?.length, idStamp: t.idStamp, favor: t.favor ?? 0, tankWorry: !!t.tankWorry } } : null));
     const md = data.midDay;
     if (md && (md.queue.length || md.interro)) await this.startDay(data.day || 1, { preset: md.queue, resume: md });
     else if (md) { this.dayLog = md.dayLog || []; this.day = data.day || 1; await this.startDay(this.day, { preset: [], resume: md }); }
@@ -2252,6 +2425,7 @@ export class Game {
       if (this.run?.phase === 'inspect' && !this.run.clothesReturned) return 'Unload washer and return clothes';
       return null;
     }, () => (this.player.carrying ? this.depositCarried('wash') : this.returnClothes()));
+    reg('laundry', () => (this.player.carrying ? null : this.laundryLoads().length ? 'Ward laundry rack (patients\' washed clothes)' : 'Ward laundry rack (empty)'), () => this.openLaundry(), 2.4);
     reg('incinerator', () => (this.player.carrying ? `Burn ${this.player.carrying.name}` : null), () => this.depositCarried('burn'));
     reg('hose', () => (this.lv.wash < 1 ? null : this.player.hasHose ? 'Put the hose back' : 'Take the hose'), () => this.toggleHose(), 2.4);
     reg('tub', () => (this.lv.wash !== 0 ? null : this.readyToWash() ? 'Run the bath (the visitor lies in the tub)' : 'Bathtub — strip and sort everything first'), () => this.runBath(), 2.6);
@@ -2444,7 +2618,13 @@ export class Game {
         mb.material.color.setHex(c); mb.material.emissive.setHex(c); mb.material.emissiveIntensity = mode === 'idle' ? 0.08 : 0.6;
       }
     }
-    if (run?.ch) { this.updateBody(run, dt); this.updateExtras(run); this.watchUnderwear(run, dt); if (['decon', 'hose', 'inspect'].includes(run.phase) && !run.inBath && !run.washing) this.moments.fearCheck(run); }
+    // picking and spraying follow the pose: re-bake once the limbs have moved (folded arms,
+    // covering up, a fidget, an emotional moment) rather than keeping an old snapshot
+    if (run?.proxies && run.ch && !run.proxies.baking && ['decon', 'hose', 'inspect', 'released'].includes(run.phase)) {
+      run.pxT = (run.pxT || 0) + dt;
+      if (run.pxT > 0.8) { run.pxT = 0; if (run.proxies.drift() > 0.05) run.proxies.bakeAsync(); }
+    }
+    if (run?.ch) { this.updateBody(run, dt); this.updateExtras(run); this.watchUnderwear(run, dt); this.watchExposure(run, dt); if (['decon', 'hose', 'inspect'].includes(run.phase) && !run.inBath && !run.washing) { this.moments.fearCheck(run); this.ambientMoments(run, dt); } }
     if (this.interro?.run?.ch && this.interro.run !== run) this.updateBody(this.interro.run, dt);
     for (const ch of chars) if (ch.root.visible && this.player.pos.distanceTo(ch.root.position) < 12) emitDrips(ch, this.drips, dt);
     this.drips.update(dt);

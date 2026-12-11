@@ -455,6 +455,17 @@ export class World {
     this.colliders.push([-5.9, -5.1, 11.6, 12.4]);
     this.interact.washer = this.box(0.9, 1.1, 0.85, new THREE.MeshBasicMaterial({ visible: false }), -5.5, 0.55, 12, { cast: false });
     this.sign('WASHER', -5.08, 1.15, 12, Math.PI / 2, 0.5, 0.12);
+    // laundry rack: the washed clothes of patients in the medical ward wait here for their release
+    const rack = new THREE.Group(); rack.position.set(-5.68, 0, 13.7); this.group.add(rack);
+    for (const dz of [-0.6, 0.6]) {
+      this.box(0.04, 1.62, 0.04, M.metal, 0, 0.81, dz, { parent: rack });
+      this.box(0.42, 0.03, 0.05, M.metal, 0, 0.02, dz, { parent: rack });
+    }
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1.24, 10), M.metal); rail.rotation.x = Math.PI / 2; rail.position.set(0, 1.6, 0); rack.add(rail);
+    this.laundry = new THREE.Group(); rack.add(this.laundry);
+    this.colliders.push([-5.95, -5.42, 13.05, 14.35]);
+    this.interact.laundry = this.box(0.5, 1.7, 1.3, new THREE.MeshBasicMaterial({ visible: false }), -5.68, 0.85, 13.7, { cast: false });
+    this.sign('WARD LAUNDRY', -5.2, 1.95, 13.7, Math.PI / 2, 0.8, 0.14);
     // incinerator
     const inc = new THREE.Group(); inc.position.set(-5.4, 0, 15.6); this.group.add(inc);
     this.box(1.0, 1.7, 1.2, M.darkMetal, 0, 0.85, 0, { parent: inc });
@@ -651,6 +662,26 @@ export class World {
     keep.add(this.wardGroup);
     this.mergedCount = mergeStatic(this.group, keep);
     freezeStatic(this.group, keep);
+  }
+
+  // the rack's hanging garments: one hanger per washed item, grouped by patient
+  setLaundry(loads) {
+    const g = this.laundry;
+    if (!g) return;
+    for (const c of [...g.children]) { c.geometry?.dispose(); c.material?.dispose(); g.remove(c); }
+    const all = loads.flatMap((l, li) => l.colors.map((c) => ({ c, li })));
+    const n = all.length;
+    if (!n) return;
+    const step = Math.min(0.12, 1.1 / n);
+    all.forEach(({ c, li }, k) => {
+      const z = -0.55 + step * (k + 0.5) + li * 0.01;
+      const hook = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.005, 4, 10, Math.PI), new THREE.MeshStandardMaterial({ color: 0x999999, metalness: 0.8, roughness: 0.3 }));
+      hook.position.set(0, 1.6, z); hook.rotation.y = Math.PI / 2; g.add(hook);
+      const len = 0.45 + ((k * 37) % 5) * 0.06;
+      const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.36, len, 0.02), new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace), roughness: 0.9 }));
+      cloth.position.set(0, 1.57 - len / 2, z); cloth.rotation.y = Math.PI / 2 + ((k * 13) % 7 - 3) * 0.02; cloth.castShadow = true;
+      g.add(cloth);
+    });
   }
 
   // Medical ward layout: 10 columns of beds on each side of a central aisle. Each cure tank

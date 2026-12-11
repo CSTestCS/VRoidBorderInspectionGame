@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 
 const _v = new THREE.Vector3();
+const SIG_BONES = ['head', 'chest', 'hips', 'leftUpperArm', 'rightUpperArm', 'leftLowerArm', 'rightLowerArm', 'leftHand', 'rightHand', 'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg', 'leftFoot', 'rightFoot'];
 
 function bakePositions(mesh) {
   const pos = mesh.geometry.attributes.position;
@@ -39,8 +40,31 @@ export class Proxies {
 
   dispose() { for (const p of this.list) { p.geometry.disposeBoundsTree?.(); p.geometry.dispose(); } this.list = []; }
 
+  // where the limbs are, relative to the body: the bake is stale once these move
+  poseSig() {
+    const ch = this.ch, out = [];
+    ch.root.updateMatrixWorld(true);
+    const inv = ch.root.matrixWorld.clone().invert();
+    for (const b of SIG_BONES) { const n = ch.vrm.humanoid.getRawBoneNode(b); if (n) out.push(n.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv)); }
+    return out;
+  }
+  // how far (metres) any tracked joint has moved since the last bake
+  drift() {
+    if (!this.sig) return Infinity;
+    const now = this.poseSig();
+    let d = 0;
+    for (let i = 0; i < now.length; i++) d = Math.max(d, now[i].distanceTo(this.sig[i] || now[i]));
+    return d;
+  }
+
   // Rebuild without blocking: build the new set over several frames, then swap.
   async bakeAsync() {
+    if (this.baking) { this.again = true; return this.baking; }
+    this.baking = this._bakeAsync();
+    try { await this.baking; } finally { this.baking = null; }
+    if (this.again) { this.again = false; return this.bakeAsync(); }
+  }
+  async _bakeAsync() {
     const old = this.list;
     this.list = [];
     try { await this._build(true); } catch (e) { console.warn(e); }
@@ -60,6 +84,7 @@ export class Proxies {
     const list = [];
     const ch = this.ch;
     ch.root.updateMatrixWorld(true);
+    this.sig = this.poseSig();
     for (const surf of [ch.surfBody, ch.surfFace]) {
       if (!surf) continue;
       const pos = bakePositions(surf.mesh);

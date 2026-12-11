@@ -36,6 +36,11 @@ function baseSkin() {
 export const TEX_POOL = new Map();
 const SLOT_RE = /_(FaceBrow|FaceEyeline|FaceEyelash|EyeIris|EyeHighlight|HairBack|Hair|Face)_\d/i;
 const SLOT_ROLES = ['faceSkin', 'hair', 'eyeIris', 'eyeHighlight', 'faceDetail'];
+// Whole-part material and colour settings from the workshop ("Body, hair & eyes"):
+// cfg.roleLook[group] = { fabric, color }. Hair, eyes and face details follow their texture,
+// so a visitor who borrows another model's hair also gets that model's hair material.
+export const ROLE_GROUP = { hair: 'hair', bodySkin: 'skin', faceSkin: 'skin', eyeIris: 'eyes', eyeWhite: 'sclera', faceDetail: 'face' };
+const ROLE_COLOR = new Set(['hair', 'skin', 'eyes']);
 export function texSlotOf(name, role) {
   if (!SLOT_ROLES.includes(role)) return null;
   const m = SLOT_RE.exec(name || '');
@@ -50,7 +55,8 @@ export function prepareModel(loaded, cfg) {
     const tex = p.src.map || p.src.uniforms?.map?.value;
     if (!slot || !tex?.image) continue;
     if (!TEX_POOL.has(slot)) TEX_POOL.set(slot, new Map());
-    TEX_POOL.get(slot).set(loaded.model.id, { tex, age: cfg?.age, sex: cfg?.sex });
+    // a texture carries the material / colour its own model sets for that part (see roleLook)
+    TEX_POOL.get(slot).set(loaded.model.id, { tex, age: cfg?.age, sex: cfg?.sex, look: cfg?.roleLook || null });
   }
 }
 
@@ -151,10 +157,14 @@ export class Character {
       const tslot = look.texFrom && mat.map ? texSlotOf(part.name, role) : null;
       const donor = tslot && look.texFrom[tslot] !== model.id ? TEX_POOL.get(tslot)?.get(look.texFrom[tslot]) : null;
       if (donor) mat.map = donor.tex;
+      const grp = ROLE_GROUP[role];
+      // all hair (back layer included) follows whoever lent the front strands
+      const hairFrom = grp === 'hair' && look.texFrom?.hair && look.texFrom.hair !== model.id ? TEX_POOL.get('hair')?.get(look.texFrom.hair) : null;
+      const rl = grp ? ((grp === 'hair' ? (hairFrom ? hairFrom.look : cfg.roleLook) : grp !== 'skin' && donor ? donor.look : cfg.roleLook) || {})[grp] : null;
       part.src.dispose();
       mesh.material = mat;
       this.ownedMaterials.push(mat);
-      this.materialsByKey[part.key] = { mat, mesh, role, part };
+      this.materialsByKey[part.key] = { mat, mesh, role, part, fixedColor: rl && ROLE_COLOR.has(grp) && Array.isArray(rl.color) ? rl.color : null, roleFabric: rl?.fabric && rl.fabric !== 'default' ? rl.fabric : null };
       mesh.visible = mc.visible !== false;
 
       if (role === 'bodySkin' || role === 'faceSkin') {
@@ -188,6 +198,16 @@ export class Character {
       else if (role === 'cloth' || role === 'other') this._splitCloth(part, mat, mc, boneNamesFor(mesh));
     }
 
+    // a whole-part material (skin, hair, eyes...): the game's own shader layers stay on top of it
+    for (const info of Object.values(this.materialsByKey)) {
+      if (!info.roleFabric || !info.mat.isMeshPhysicalMaterial) continue;
+      const m = info.mat, keep = { transparent: m.transparent, depthWrite: m.depthWrite, alphaTest: m.alphaTest, side: m.side };
+      applyFabric(m, info.roleFabric);
+      // soft hair tips and lashes keep their own blending unless the new material is itself see-through
+      if (!isSeeThrough(info.roleFabric)) Object.assign(m, keep);
+      else m.side = keep.side;
+      m.needsUpdate = true;
+    }
     this.applyColors(look);
     this.chestDepth = this._measureChestDepth();
     try { applyExpressionConfig(this.vrm, cfg.expressions); } catch (e) { console.warn('expression config', e); }
@@ -291,9 +311,15 @@ export class Character {
     for (const m of this.skinMats) { setSRGB(m.color, skin); m.userData.hv.hvMakeup.value.setRGB(skin[0] * 1.03, skin[1] * 1.02, skin[2] * 0.98, THREE.SRGBColorSpace); }
     const hair = look.hair || [0.3, 0.2, 0.12];
     for (const m of this.hairMats) setSRGB(m.color, hair);
-    for (const m of this.browMats) setSRGB(m.color, hair.map((v) => v * 0.75));
+    const hairFixed = Object.values(this.materialsByKey).find((i) => i.role === 'hair' && i.fixedColor)?.fixedColor;
+    for (const m of this.browMats) setSRGB(m.color, (hairFixed || hair).map((v) => v * 0.75));
     for (const m of this.irisMats) setSRGB(m.color, look.eye || [0.4, 0.25, 0.15]);
     for (const m of this.scleraMats) setSRGB(m.color, look.sclera || [1, 0.98, 0.96]);
+    for (const info of Object.values(this.materialsByKey)) {
+      if (!info.fixedColor) continue;
+      setSRGB(info.mat.color, info.fixedColor);
+      if (info.mat.userData.hv?.hvMakeup) { const c = info.fixedColor; info.mat.userData.hv.hvMakeup.value.setRGB(c[0] * 1.03, c[1] * 1.02, c[2] * 0.98, THREE.SRGBColorSpace); }
+    }
     for (const [key, info] of Object.entries(this.materialsByKey)) {
       const mc = this.cfg.materials[key];
       if (!mc || info.role === 'cloth' || info.role === 'other') continue;

@@ -1,10 +1,10 @@
 // Model Workshop: import VRM files and configure how the game uses them.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { el, RNG, hex } from './util.js';
+import { el, RNG, hex, fromHex } from './util.js';
 import { listAllModels, importModels, deleteModel, storeSet, saveTextFile, pickTextFile } from './platform.js';
 import { loadVRM, forgetBuffer } from './vrm/loader.js';
-import { Character } from './vrm/character.js';
+import { Character, TEX_POOL } from './vrm/character.js';
 import { CATEGORIES, MATERIAL_ROLES, COLOR_SLOTS, resolveConfig, syncClothPieces } from './vrm/modelConfig.js';
 import { chooseUnderwear, composeUnderwear } from './vrm/underwear.js';
 import { SKIN_TONES, HAIR_NATURAL, EYE_COLORS, clothColor } from './palettes.js';
@@ -171,7 +171,7 @@ export class Workshop {
     const c = this.cfg;
     return {
       format: 'haven-checkpoint-model-config', version: 2, exportedAt: new Date().toISOString(),
-      model: { sex: c.sex, age: c.age, enabled: c.enabled !== false },
+      model: { sex: c.sex, age: c.age, enabled: c.enabled !== false, roleLook: c.roleLook ? JSON.parse(JSON.stringify(c.roleLook)) : undefined },
       // every expression as it currently stands (customised or the model's own default binding)
       expressions: this.ch ? Object.fromEntries(expressionNames(this.ch.vrm).map((n) => [n, Object.fromEntries(Object.entries(readBinds(this.ch.vrm, n)).filter(([, w]) => w > 0))])) : JSON.parse(JSON.stringify(c.expressions || {})),
     };
@@ -199,6 +199,7 @@ export class Workshop {
     if (['female', 'male'].includes(model.sex)) c.sex = model.sex;
     if (['young', 'adult', 'old'].includes(model.age)) c.age = model.age;
     if (typeof model.enabled === 'boolean') c.enabled = model.enabled;
+    if (model.roleLook && typeof model.roleLook === 'object') c.roleLook = JSON.parse(JSON.stringify(model.roleLook));
     // expression bindings only apply to blend shapes this model has
     const have = new Set(this.ch ? morphNames(this.ch.vrm) : []);
     let skipped = 0;
@@ -274,6 +275,23 @@ export class Workshop {
     P.append(field('Body type', sel([['female', 'Female (bras + all underwear, 20% prints)'], ['male', 'Male (briefs/boxers, no bra)']], cfg.sex, (v) => { cfg.sex = v; this.markDirty(); this.rebuild(); })));
     P.append(field('Age group', sel([['young', 'Young (18-32)'], ['adult', 'Adult (30-52)'], ['old', 'Old (58+)']], cfg.age, (v) => { cfg.age = v; this.markDirty(); })));
     P.append(field('Use for visitors', el('input', { type: 'checkbox', checked: cfg.enabled !== false, onchange: (e) => { cfg.enabled = e.target.checked; this.markDirty(); } })));
+    // whole parts at once: every hair material, both skin materials, the eyes...
+    P.append(el('h3', {}, 'Body, hair & eyes'));
+    P.append(el('p', { class: 'muted', style: { fontSize: '12px' } }, 'One material (and optionally one fixed colour) for every material of that part. The game\'s own effects stay: blushing, sweat, wetness, dirt and underwear on skin, pupil size on irises, discoloured scleras. Hair, eye and face-detail settings travel with the texture: a visitor generated with this model\'s hair also gets its hair material.'));
+    const RL = cfg.roleLook || (cfg.roleLook = {});
+    const GROUPS = [['hair', 'Hair', true], ['skin', 'Skin (body & face)', true], ['eyes', 'Irises', true], ['sclera', 'Eye whites (sclera)', false], ['face', 'Face details (brows, lashes, lines)', false]];
+    for (const [g, label, colorable] of GROUPS) {
+      const L = RL[g] || {};
+      const set = async (k, v) => { const cur = RL[g] || (RL[g] = {}); if (v == null) delete cur[k]; else cur[k] = v; if (!Object.keys(cur).length) delete RL[g]; this.markDirty(); await this.rebuild(); this.renderPanel(); };
+      const fabSel = sel([['default', 'Default'], ...FABRICS], L.fabric || 'default', (v) => set('fabric', v === 'default' ? null : v));
+      const parts = [fabSel];
+      if (colorable) {
+        const fixed = Array.isArray(L.color);
+        const picker = el('input', { type: 'color', value: hex(fixed ? L.color : g === 'hair' ? [0.3, 0.2, 0.12] : g === 'skin' ? [0.95, 0.8, 0.7] : [0.4, 0.3, 0.2]), disabled: !fixed, onchange: (e) => set('color', fromHex(e.target.value)) });
+        parts.push(sel([['visitor', g === 'skin' ? 'Visitor\'s skin tone' : g === 'hair' ? 'Visitor\'s hair colour' : 'Visitor\'s eye colour'], ['fixed', 'Fixed colour']], fixed ? 'fixed' : 'visitor', (v) => set('color', v === 'fixed' ? fromHex(picker.value) : null)), picker);
+      }
+      P.append(el('div', { class: 'ws-field' }, el('label', {}, label), el('span', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' } }, ...parts)));
+    }
     P.append(el('h3', {}, 'Textures / materials'));
     for (const m of this.analysis.materials) {
       const mc = cfg.materials[m.key];
@@ -371,6 +389,8 @@ export class Workshop {
   async save() {
     this.app.configs[this.current.id] = JSON.parse(JSON.stringify(this.cfg));
     await storeSet('modelConfigs', this.app.configs);
+    // textures this model lends to other visitors carry its part materials along
+    for (const donors of TEX_POOL.values()) { const d = donors.get(this.current.id); if (d) d.look = this.cfg.roleLook || null; }
     this.dirty = false;
     this.saveBtn.disabled = true;
     this.ui.toast('Configuration saved.', 'good');

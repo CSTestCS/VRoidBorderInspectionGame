@@ -9,7 +9,7 @@ export const DIALOGS = [
   { id: 'visitor', name: 'Talking to the visitor', opts: [['arms', 'Raise / lower arms'], ['turn', 'Turn around'], ['clothes', 'Give back clothes'], ['decide', 'Decide where they go'], ['back', 'Back']] },
   { id: 'terminal', name: 'Disposition terminal', opts: [['admit', 'Admit'], ['tank', 'Send for treatment'], ['interro', 'Hold for interrogation'], ['deny', 'Deny entry'], ['cancel', 'Cancel']] },
   { id: 'release', name: 'Released patient terminal', opts: [['admit', 'Admit'], ['interro', 'Hold for interrogation'], ['deny', 'Deny entry'], ['cancel', 'Cancel']] },
-  { id: 'monitor', name: 'Patient monitor', opts: [['treat', 'Check vitals & treat'], ['release', 'Release patient'], ['close', 'Close']] },
+  { id: 'monitor', name: 'Patient monitor', opts: [['treat', 'Check vitals & treat'], ['release', 'Release patient'], ['close', 'Close'], ['flag', 'Flag ID']] },
   { id: 'releaseConfirm', name: 'Release confirmation', opts: [['release', 'Release'], ['cancel', 'Cancel']] },
   { id: 'interrogation', name: 'Interrogation record', opts: [['admit', 'Admit'], ['deny', 'Deny entry'], ['close', 'Close']] },
   { id: 'inspect', name: 'Clothing inspection', opts: [['search', 'Search pockets / inside'], ['remove', 'Remove and carry'], ['back', 'Back']] },

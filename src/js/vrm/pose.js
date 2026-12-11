@@ -660,6 +660,9 @@ export class Face {
   constructor(vrm) {
     this.vrm = vrm;
     this.em = vrm.expressionManager;
+    // an emotion set to "block" the mouth silences lip-sync completely while its weight is above
+    // zero (and eased weights only approach zero): let it soften the mouth shapes instead
+    for (const e of this.em?.expressions || []) if (e.overrideMouth === 'block') e.overrideMouth = 'blend';
     this.weights = {};
     this.target = {};
     this.base = { neutral: 0 };
@@ -727,7 +730,9 @@ export class Face {
     }
     for (const v of VISEMES) tgt[v] = v === this.viseme ? mouth : 0;
     for (const [k, v] of Object.entries(tgt)) {
-      this.weights[k] = damp(this.weights[k] || 0, v, VISEMES.includes(k) ? 22 : 6, dt);
+      let w = damp(this.weights[k] || 0, v, VISEMES.includes(k) ? 22 : 6, dt);
+      if (w < 0.002 && v === 0) w = 0; // settle exactly at rest, so a faded emotion stops overriding anything
+      this.weights[k] = w;
       this.em.setValue(k, this.weights[k]);
     }
     this.em.setValue('blink', Math.min(1, blink));

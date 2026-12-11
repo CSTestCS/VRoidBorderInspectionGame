@@ -291,10 +291,12 @@ export class Player {
     const moved = Math.hypot(this.pos.x - before.x, this.pos.z - before.z);
     this.stepDist += moved;
     if (this.stepDist > 0.75) { this.stepDist = 0; audio.step(); }
-    if (!moving) { this.crouchOn = false; this.zoomOn = false; }
-    const crouching = this.crouchToggle ? this.crouchOn : k[KB.crouch];
+    // a menu (searching a pocket, inspecting a garment) keeps the officer crouched where they were
+    if (!moving) this.zoomOn = false;
+    const crouching = this.crouchToggle ? this.crouchOn : (moving ? !!k[KB.crouch] : !!this._crouchHeld);
+    this._crouchHeld = crouching;
     const zooming = this.zoomToggle ? this.zoomOn : (this.mouse.right || k[KB.zoom]);
-    this.crouch = damp(this.crouch, moving && crouching ? 1 : 0, 10, dt);
+    this.crouch = damp(this.crouch, crouching ? 1 : 0, 10, dt);
     this.zoom = damp(this.zoom, moving && zooming ? 1 : 0, 10, dt);
     const base = this.baseFov ?? 70;
     const fov = base - this.zoom * base * 0.63;
@@ -456,5 +458,5 @@ export class Player {
     this.drops.instanceMatrix.needsUpdate = true;
   }
 
-  teleport(pos, yaw = this.yaw, pitch = 0) { this.pos.copy(pos); this.yaw = yaw; this.pitch = pitch; this.vel.set(0, 0, 0); }
+  teleport(pos, yaw = this.yaw, pitch = 0) { this.crouchOn = false; this._crouchHeld = false; this.pos.copy(pos); this.yaw = yaw; this.pitch = pitch; this.vel.set(0, 0, 0); }
 }

@@ -1,6 +1,7 @@
 // A day off inside the Haven: walk its places, find the residents you let in, talk to them.
 // The day runs Morning -> Afternoon -> Evening -> Night; moving to another place takes you into
 // the next part of the day. Going home ends the day off and starts the next shift.
+import { HavenLife } from './life.js';
 import * as THREE from 'three';
 import { RNG, el, clamp, sleep, sexed } from '../util.js';
 import { keys as KB, K } from '../keys.js';
@@ -274,6 +275,7 @@ export class Haven {
     for (const e of ch.bodyExtras || []) e.obj.visible = false;
     ch.knownName = `${r.spec.card.first} ${r.spec.card.last}`;
     ch.resident = r;
+    ch.havenSpot = spot;
     ch.face.attitude = clamp(((r.favor ?? 0) + (r.affection || 0) * 2) / 100, -1, 1);
     const band = bandOf(r);
     ch.face.setBase(band === 'warm' ? { happy: 0.25 } : band === 'cold' ? { angry: 0.15, sad: 0.15 } : {});
@@ -412,6 +414,8 @@ export class Haven {
       if (this.active && !this.ui.modalOpen && !this.game.paused) this.exposureTick(ch, dt, near, cam);
     }
     this.clock += dt;
+    // greetings, overheard chats, stretches and shivers
+    try { (this.life || (this.life = new HavenLife(this))).tick(dt); } catch (e) { if (!this._lifeErr) { this._lifeErr = true; console.warn('haven life', e); } }
     if (this.active && !this.game.paused && !this.busy) this.passTime(dt * MINUTES_PER_SECOND);
     if (this.ui.modalOpen && this.hover) { this.hover = null; this.ui.prompt(''); }
     if (this.active && !this.game.paused && !this.ui.modalOpen) {

@@ -12,6 +12,7 @@ import { personalityOf } from './personality.js';
 import { TONE } from './data.js';
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pick_ = pick;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
 
@@ -146,6 +147,7 @@ const L = {
     spared: ["Thank you... thank you so much... *sniff*", "I won't let you down. I swear it."],
     gift: ["You're the BEST! Come here!", "I love it! I love it! Thank you!"],
     reunion: ["There you are! I missed you!", "Officer! Come here, you!", "I was hoping I'd see you today!"],
+    kin: ["Thank you! Thank you for looking! Come here!", "Alive! I can't believe it! Thank you!"],
     sweet: ["There you are. Mmh. I missed you.", "Hi. Just... let me hold you a second."],
   },
   joyHugShy: { any: ["Th-thank you! ...Ah! S-sorry! I don't know what came over me!", "Thank you so— oh! I'm hugging you. Sorry! Sorry!", "Thank you... ...eep! S-sorry, I—"] },
@@ -157,6 +159,7 @@ const L = {
     recovered: ["Look! Look at me! I'm fine!", "I'm up! I'm better! Woo!", "No more lying there! Ha!"],
     cleared: ["Free! I'm free! Woohoo!", "Ha! I told you! I TOLD you!"],
     gift: ["Look at me! Look at me! I love it!", "It's perfect! Ahh!"],
+    kin: ["Alive! Alive! Alive!", "We're going to be together again!"],
     reunion: ["You're here! Yay!", "Officer! Hi hi hi!"],
     spared: ["Really?! Oh, thank you!"],
   },
@@ -167,6 +170,7 @@ const L = {
     cleared: ["Thank you for believing me...", "I... thank you. Truly."],
     gift: ["F-for me? ...Thank you. I'll treasure it.", "It's... lovely. Thank you..."],
     spared: ["...I don't deserve this. Thank you.", "Thank you... I'll do better. I promise."],
+    kin: ["Th-thank you for looking... thank you so much...", "We'll be together again... thank you..."],
     reunion: ["Oh! H-hello... I'm glad to see you...", "Hi... I was hoping you'd come by."],
   },
   relief: {
@@ -175,6 +179,7 @@ const L = {
     recovered: ["...I'm standing. I'm actually standing...", "*shaky laugh* ...I was so sure I'd never get up again."],
     cleared: ["...Oh, thank god. Thank god...", "*exhales* ...I thought that was the end."],
     spared: ["...I thought my life was over. Thank you."],
+    kin: ["...Alive. All this time... alive..."],
     gift: ["...Clothes. Real clothes. Thank you."],
   },
   nodThanks: {
@@ -183,6 +188,7 @@ const L = {
     cleared: ["...Right. ...Thanks for hearing me out.", "Hmph. ...Took you long enough. Thanks."],
     gift: ["...It's good. Thanks.", "Hm. ...You've got an eye. Thanks."],
     spared: ["...I owe you one.", "...I won't forget this."],
+    kin: ["...Thanks for checking. Really.", "...I owe you for that."],
     reunion: ["...You again. ...Good.", "Hey. ...Good to see you."],
   },
   // sent to the ward or the cell
@@ -231,6 +237,44 @@ const L = {
   },
   arrested: { shy: ["*sob*... I understand.", "...I'm sorry. For all of it."], bold: ["...Figures.", "...Yeah. I guess I knew this was coming."], gruff: ["...Fine.", "...Do what you have to."] },
   accusedHurt: { shy: ["How could you think that of me...?", "*sniff* I... I thought you liked me...", "Me? I'd never... why would you..."] },
+  // a keepsake found in a pocket and handed back
+  keepsake: {
+    shy: ["Oh... oh, thank you. I thought you'd take it...", "*sniff* It's... it's all I have left. Thank you.", "Thank you... I'd have been lost without it."],
+    bold: ["Ha... you had me worried there. Thanks, really.", "I'd have fought you for this one. Glad I don't have to.", "Thank you. That means more than you know."],
+    gruff: ["...Thanks.", "...Hm. Good. That stays with me.", "...I owe you for that."],
+  },
+  keepsakeStory: {
+    photo: ["That's my family. The day before everything went wrong.", "My little sister took this. She's... she's the one holding the camera."],
+    toy: ["My son made me promise to keep it safe until he finds me.", "It was my daughter's. She'd want me to have it."],
+    letter: ["My sister wrote it. It says she's waiting for me in here somewhere.", "I read it every night. I know it by heart."],
+    ring: ["My wedding ring. It doesn't fit anymore. Nothing does.", "We swore we'd meet again. I'm still waiting."],
+    dogtags: ["My brother's. He didn't come back from the north road.", "He gave them to me so I'd remember to keep going."],
+    beads: ["My grandmother's. She prayed with them every night.", "They got me through the worst nights out there."],
+    watch: ["My father's. It stopped the day he died. I never wound it again.", "It doesn't work. I just like holding it."],
+    harmonica: ["I played it to keep the dark away. Silly, I know.", "My friend taught me. He's gone now."],
+    compass: ["My father's. It's the only reason I found this place.", "It points home. Whatever's left of it."],
+  },
+  hungry: {
+    shy: ["S-sorry! That was my stomach... I haven't eaten in two days.", "Oh no... sorry. I'm just... really hungry.", "*blush* ...Excuse me. It's been a while since I ate."],
+    bold: ["Ha! Sorry. My stomach has opinions.", "Okay, that was loud. Is there food in there? Please say yes.", "Pardon me. Haven't had a proper meal in a week."],
+    gruff: ["...Ignore that.", "...I'm hungry. Sue me.", "...Is there food after this?"],
+  },
+  fedPromise: { shy: ["Really? ...Thank you. I could cry.", "Hot food... oh, thank you."], bold: ["Now THAT'S the best news I've heard all year.", "Hot food? Officer, I could kiss you."], gruff: ["...Good.", "...Hm. That's something."] },
+  sneeze: ["Ah... ah... ACHOO! ...Sorry.", "Ah— ah— achoo! Excuse me.", "*sniff* ...ACHOO! Sorry, the chemicals..."],
+  blessed: { shy: ["Th-thank you...", "Sorry... thank you."], bold: ["Ha, thanks!", "Thanks. The fumes in here, honestly."], gruff: ["...Thanks.", "Hm."] },
+  askKin: {
+    shy: ["Um... officer? Could I ask you something? My {rel} came this way. {Name}. Did... did {they} make it inside?", "Please... have you seen my {rel}? {Name}. {They} left before me..."],
+    bold: ["Officer, quick question. My {rel}, {Name} — {they} should have come through here. Did {they}?", "I'm looking for my {rel}. {Name}. You'd remember {them}, trust me."],
+    gruff: ["...My {rel}. {Name}. Came through here?", "...You keep records. {Name}. My {rel}. Was {they} here?"],
+  },
+  kinFound: { shy: ["{They}'s inside? {They}'s ALIVE? Oh— oh—", "*sob* {They} made it... {they} actually made it..."], bold: ["YES! I knew it! I KNEW {they} would make it!", "{They}'s in there? Oh, thank everything!"], gruff: ["...{They}'s alive. ...Good. That's... good.", "...Hah. Stubborn as ever. Thank you."] },
+  kinMissing: { shy: ["Oh... I see. Maybe {they} just hasn't arrived yet...", "...Okay. Thank you for looking."], bold: ["No? ...{They}'ll turn up. {They}'s tough.", "Then {they}'s still out there. Fine. {They}'ll make it."], gruff: ["...Figures.", "...Right."] },
+  kinRefused: { shy: ["Oh... I understand. Sorry for asking.", "...Okay."], bold: ["Seriously? You can't even tell me that?", "Rules. Of course."], gruff: ["...Typical.", "...Fine."] },
+  reliefAdmit: {
+    shy: ["I-I can go in? Really? *shaky laugh* I thought my legs were going to give out...", "Oh thank goodness... I was so sure you'd send me back..."],
+    bold: ["Phew! Okay. Okay! Ha, I was sweating bullets there.", "Wow. I'm in. I'm actually in. Give me a second."],
+    gruff: ["...Hah. ...Right. Good.", "...Thought for a second there you'd turn me away."],
+  },
   clinic: { shy: ["*sniff* ...Thank you. I was so scared to go alone.", "...You'd really take me? ...Thank you..."], bold: ["...Thanks. Honestly, I've been terrified.", "Okay... okay. Thank you. Really."], gruff: ["...Alright. ...Thanks.", "...Hm. I should have gone days ago."] },
 };
 const lineFor = (pool, tone, ctx) => {
@@ -1024,6 +1068,152 @@ export class Moments {
       this.mood(ch, { sad: 0.4, happy: 0.35 });
       an.play(I.tone === 'gruff' ? 'nod' : 'wipeEyes');
       await this.line(st, lineFor(L.clinic, I.tone), { emotion: 'sad' });
+    });
+  }
+
+  // 12. Handing back a keepsake: they hold it to their heart, and may tell you whose it was
+  keepsake(ch, type) {
+    const STORIES = L.keepsakeStory;
+    if (!STORIES[type] || this.busy(ch) || !this.cooled(ch, 'keepsake', 600)) return null;
+    return this.play(ch, 'keepsake', async (st) => {
+      const I = this.info(ch), an = ch.animator;
+      this.faceOfficer(ch);
+      this.mood(ch, { sad: 0.35, happy: 0.35 });
+      an.play('clutchChest', 1);
+      if (I.tone !== 'gruff') ch.cry(0.45, 4);
+      await this.line(st, lineFor(L.keepsake, I.tone), { emotion: 'sad' });
+      this.favor(ch, 4);
+      const pick = await this.choose([['kind', '"Keep it safe."'], ['ask', '"Who was it?"']], 7);
+      if (pick === 'kind') { this.you('Keep it safe.'); await sleep(900); an.play('nod'); ch.face.flash('happy', 0.6, 2); this.favor(ch, 3); }
+      else if (pick === 'ask') {
+        this.you('Who was it?'); await sleep(900);
+        const story = pick_(STORIES[type]);
+        await this.line(st, story, { emotion: 'sad' });
+        this.favor(ch, 5);
+        if (I.tone === 'shy' || Math.random() < 0.3) { an.play('wipeEyes'); await sleep(1600); }
+      }
+      this.restoreFace(st);
+    });
+  }
+
+  // 13. A stomach growling in the quiet of the decon room
+  hungerCheck(run) {
+    if (run.hungerDone || this.busy(run.ch) || this.g.ui.modalOpen || run.inBath || run.washing) return false;
+    const I = this.info(run.ch);
+    return Math.random() < (I.P.coward ? 0.6 : 0.35) * (run.spec.card?.days > 3 ? 1.3 : 1);
+  }
+  hunger(run) {
+    const ch = run.ch;
+    run.hungerDone = true;
+    return this.play(ch, 'hunger', async (st) => {
+      const I = this.info(ch), an = ch.animator;
+      audio.burst({ dur: 1.1, freq: 95, type: 'lowpass', q: 6, gain: 0.35 });
+      await sleep(500);
+      ch.face.flash('surprised', 0.7, 1.2);
+      this.blush(ch, I.tone === 'shy' ? 0.8 : 0.4, 5);
+      an.play(I.tone === 'shy' ? 'coverFace' : 'rubNeck');
+      await this.line(st, lineFor(L.hungry, I.tone), { emotion: I.tone === 'gruff' ? 'neutral' : 'happy' });
+      const pick = await this.choose([['food', '"There\'s hot food in the Haven. Soon."'], ['tease', '"Sounds like a monster in there."']], 7);
+      if (pick === 'food') { this.you("There's hot food in the Haven. Soon."); await sleep(1000); this.mood(ch, { happy: 0.5 }); this.favor(ch, 6); await this.line(st, lineFor(L.fedPromise, I.tone), { emotion: 'happy' }); }
+      else if (pick === 'tease') {
+        this.you('Sounds like a monster in there.'); await sleep(1000);
+        if (I.tone === 'bold') { an.play('giggle'); this.favor(ch, 3); }
+        else if (I.tone === 'shy') { this.blush(ch, 1, 5); an.play('lookDown'); this.favor(ch, -1); }
+        else { an.play('eyeRoll'); }
+      }
+      this.restoreFace(st);
+    });
+  }
+
+  // 14. The decon fumes get to them
+  sneeze(ch) {
+    if (this.busy(ch) || !this.cooled(ch, 'sneeze', 240)) return null;
+    return this.play(ch, 'sneeze', async (st) => {
+      const I = this.info(ch), an = ch.animator;
+      ch.face.eyesClosed = 0.6;
+      ch.face.flash('surprised', 0.4, 0.8);
+      await sleep(700);
+      an.play('flinchHead');
+      audio.burst({ dur: 0.22, freq: 2600, gain: 0.25 });
+      ch.face.eyesClosed = 1;
+      await this.line(st, pick_(L.sneeze), { after: 0 });
+      ch.face.eyesClosed = 0;
+      an.play('touchFace');
+      const pick = await this.choose([['bless', '"Bless you."']], 4);
+      if (pick === 'bless') { this.you('Bless you.', 1.2); await sleep(800); ch.face.flash('happy', 0.5, 1.5); this.favor(ch, 2); await this.line(st, lineFor(L.blessed, I.tone)); }
+    });
+  }
+
+  // 15. Asking after someone they lost track of on the road
+  kinCheck(run) {
+    if (run.kinAsked || this.busy(run.ch) || this.g.ui.modalOpen) return false;
+    const I = this.info(run.ch);
+    return Math.random() < (FRAGILE[I.pers] ?? 0.2) * 0.35 + 0.05;
+  }
+  askKin(run) {
+    const ch = run.ch;
+    run.kinAsked = true;
+    const rels = [['sister', 'female'], ['brother', 'male'], ['mother', 'female'], ['father', 'male'], ['daughter', 'female'], ['son', 'male'], ['best friend', null], ['partner', null], ['cousin', null]];
+    const [rel, sx0] = pick_(rels);
+    const sx = sx0 || (Math.random() < 0.5 ? 'female' : 'male');
+    const NAMES = sx === 'female' ? ['Mara', 'Ilse', 'Nadia', 'Rosa', 'June', 'Tamsin', 'Vera', 'Lena', 'Odette', 'Sana'] : ['Teo', 'Marek', 'Jonah', 'Elias', 'Rafe', 'Ansel', 'Kip', 'Dario', 'Bram', 'Owen'];
+    const name = pick_(NAMES);
+    const fill = (t) => sexed(t, sx).replace(/\{rel\}/g, rel).replace(/\{Name\}/g, name);
+    const beat = this.play(ch, 'askKin', async (st) => {
+      const I = this.info(ch), an = ch.animator;
+      this.faceOfficer(ch);
+      this.mood(ch, { sad: 0.45 });
+      an.play(I.tone === 'shy' ? 'plead' : 'explain');
+      await this.line(st, fill(lineFor(L.askKin, I.tone)), { emotion: 'sad' });
+      const pick = await this.choose([['check', '"I\'ll check the admission records."'], ['cant', '"I can\'t share that, sorry."']], 9);
+      if (pick === 'check') {
+        this.you("I'll check the admission records."); 
+        audio.click?.();
+        await sleep(2200);
+        // a resident by that name? the Haven's records are long: sometimes they're there
+        if (Math.random() < 0.4) {
+          this.you(`${name}... yes. Admitted a few weeks ago.`, 2.4);
+          await sleep(1600);
+          ch.face.flash('surprised', 1, 1.2);
+          this.favor(ch, 15);
+          run.kinFound = name;
+          await this.line(st, fill(lineFor(L.kinFound, I.tone)), { emotion: 'happy', interrupt: true });
+          if (I.tone !== 'gruff') ch.cry(0.6, 5);
+          return; // the joy follows once this beat is over
+        }
+        this.you(`No ${name} in the records. I'm sorry.`, 2.4);
+        await sleep(1700);
+        this.favor(ch, 5);
+        this.mood(ch, { sad: 0.7 });
+        an.play('lookDown');
+        await this.line(st, fill(lineFor(L.kinMissing, I.tone)), { emotion: 'sad' });
+      } else if (pick === 'cant') {
+        this.you("I can't share that, sorry."); await sleep(900);
+        this.favor(ch, I.tone === 'bold' ? -6 : -3);
+        an.play(I.tone === 'bold' ? 'throwHandsUp' : 'lookDown');
+        await this.line(st, fill(lineFor(L.kinRefused, I.tone)), { emotion: I.tone === 'bold' ? 'angry' : 'sad' });
+      } else {
+        an.play('sigh'); await sleep(1200);
+      }
+      this.restoreFace(st);
+    });
+    return beat.then((r) => (run.kinFound && ch.root.parent ? this.joy(ch, 'kin', { strength: 0.75 }) : r));
+  }
+
+  // 16. Admitted after a frightening inspection: the fear drains out all at once
+  relief(ch) {
+    return this.play(ch, 'relief', async (st) => {
+      const I = this.info(ch), an = ch.animator;
+      this.faceOfficer(ch);
+      ch.face.flash('surprised', 0.6, 1);
+      an.play('slump');
+      await sleep(700);
+      an.play('sigh');
+      this.mood(ch, { happy: 0.55, relaxed: 0.4 });
+      if (I.tone === 'shy') ch.cry(0.4, 3.5);
+      await this.line(st, lineFor(L.reliefAdmit, I.tone), { emotion: 'happy' });
+      an.play(I.tone === 'bold' ? 'giggle' : 'nod');
+      await sleep(700);
     });
   }
 }
