@@ -82,6 +82,7 @@ export class HavenLife {
     this.h = haven;
     this.chatT = 10 + Math.random() * 10;
     this.fidgetT = 4;
+    this.quirkT = 12 + Math.random() * 12;
     this.greetT = 0;
     this.chatting = false;
   }
@@ -128,6 +129,20 @@ export class HavenLife {
       this.chatT = 22 + Math.random() * 22;
       const pair = this.findPair(P);
       if (pair) this.chat(pair[0], pair[1]);
+    }
+    // a quirk of their personality, near enough for the officer to see (a couple a day each, at most)
+    this.quirkT -= dt;
+    if (this.quirkT <= 0) {
+      this.quirkT = 25 + Math.random() * 25;
+      const day = h.dayKey ?? 0;
+      const near = h.chars.filter((c) => this.free(c) && !c.animator.walking && P.distanceTo(c.root.position) < 4.5 && (c.resident.quirkDay?.d !== day || c.resident.quirkDay.n < 2));
+      const ch = near.length ? pick(near) : null;
+      if (ch && this.g.moments.quirkCheck(ch, 'haven')) {
+        const r = ch.resident;
+        r.quirkDay = r.quirkDay?.d === day ? { d: day, n: r.quirkDay.n + 1 } : { d: day, n: 1 };
+        this.g.moments.quirk(ch, 'haven');
+        return;
+      }
     }
     // someone shifts, stretches, shivers
     this.fidgetT -= dt;

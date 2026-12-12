@@ -29,7 +29,7 @@ export const PERSONALITIES = {
   flirt: { label: 'Flirt — charming, teasing, enjoys the attention', favor: 20, nervous: 0.05, styles: ['hipHand', 'relaxed', 'behind'], gesture: 0.7, expects: 0.5, shy: 0.45, chatter: 0.55, rate: 0.98, pitch: 1.02, idle: { smoothHair: 3, glance: 3, blowKiss: 0.6, giggle: 1 }, pace: 1 },
   competitive: { label: 'Competitive — turns everything into a contest, hates to lose', favor: 0, nervous: 0.1, styles: ['hipHand', 'crossed', 'behind'], gesture: 0.75, expects: 0.55, shy: 0.7, chatter: 0.4, rate: 1.06, pitch: 1, idle: { stretch: 2, fistPump: 1.5, eyeRoll: 1, footTap: 1 }, pace: 1.12 },
   // prickly on the outside, soft underneath: denies caring while very obviously caring
-  tsundere: { label: 'Tsundere — prickly and dismissive, secretly soft', favor: -8, nervous: 0.3, styles: ['crossed', 'hipHand', 'crossed'], gesture: 0.6, expects: 0.45, shy: 1.3, chatter: 0.3, rate: 1.04, pitch: 1.03, idle: { turnAway: 1.5, eyeRoll: 2, glance: 3, smoothHair: 1 }, pace: 1.05 },
+  tsundere: { label: 'Tsundere — prickly and dismissive, secretly soft', favor: -8, nervous: 0.3, styles: ['crossed', 'hipHand', 'crossed'], gesture: 0.6, expects: 0.45, shy: 1.3, chatter: 0.3, rate: 1.04, pitch: 1.03, idle: { lookDown: 1.5, eyeRoll: 2, glance: 3, smoothHair: 1 }, pace: 1.05 },
 };
 // how common each is among ordinary visitors
 export const PERSONALITY_WEIGHTS = [

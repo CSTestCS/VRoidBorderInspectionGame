@@ -11,6 +11,7 @@ import { dkb, bindDialog } from './dialogKeys.js';
 import { pad, padName } from './gamepad.js';
 import { personalityOf } from './personality.js';
 import { TONE } from './data.js';
+import { quirksFor, playQuirk } from './quirks.js';
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const pick_ = pick;
@@ -1302,6 +1303,17 @@ export class Moments {
       this.restoreFace(st);
     });
     return beat.then((r) => (run.kinFound && ch.root.parent ? this.joy(ch, 'kin', { strength: 0.75 }) : r));
+  }
+
+  // 17. Personality quirks (quirks.js): the things only a hothead, a drunk, a flirt... would do
+  quirkCheck(ch, where) {
+    if (!ch || this.busy(ch) || !quirksFor(this, ch, where).length) return false;
+    return this.cooled(ch, 'quirk', where === 'gate' ? 35 : 70);
+  }
+  quirk(ch, where) { return playQuirk(this, ch, where, sleep); }
+  sfx(kind) {
+    const S = { thud: { dur: 0.25, freq: 120, type: 'lowpass', gain: 0.5 }, scuff: { dur: 0.18, freq: 900, gain: 0.2 }, clank: { dur: 0.35, freq: 1800, type: 'bandpass', q: 8, gain: 0.35 } };
+    if (S[kind]) audio.burst(S[kind]);
   }
 
   // 16. Admitted after a frightening inspection: the fear drains out all at once

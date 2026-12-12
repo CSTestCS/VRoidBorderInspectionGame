@@ -772,6 +772,8 @@ export class Game {
     if (r < 0.14 && M.hungerCheck(run)) M.hunger(run);
     else if (r < 0.26 && (run.hosed || (run.spec.body?.dirt || 0) > 0.3)) M.sneeze(ch);
     else if (r < 0.36 && run.phase === 'inspect' && M.kinCheck(run)) M.askKin(run);
+    // something only their sort of person would do
+    else if (r < 0.72 && M.quirkCheck(ch, 'gate')) M.quirk(ch, 'gate');
   }
 
   // underwear just came into view: their reaction depends on how it makes them feel and who they are

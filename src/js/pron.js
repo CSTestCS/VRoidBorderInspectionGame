@@ -10,6 +10,7 @@ import { speechWords } from './speech/haven.js';
 import { idiolectWords } from './speech/idiolect.js';
 import { gateWords } from './speech/gate.js';
 import { jailWords } from './speech/jail.js';
+import { quirkLines } from './quirks.js';
 
 export const pron = { words: {}, emphasis: {} };
 
@@ -41,6 +42,7 @@ export function speechCatalog() {
   lines.forEach(addWords);
   for (const k of [...NAME_LISTS, 'NAME_HESITATE']) D[k].forEach(addWords);
   MONTHS.forEach(addWords);
+  quirkLines().forEach(addWords);
   'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand oh centimetres'.split(' ').forEach((w) => words.add(w));
   // words the line builders and speaking habits can produce (speech/)
   for (const w of speechWords()) words.add(w);

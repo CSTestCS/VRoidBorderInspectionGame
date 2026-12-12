@@ -64,6 +64,9 @@ export const TRACKS = {
   },
 };
 
+// every price is halved from the listed figure (rounded to 5 cr)
+for (const t of Object.values(TRACKS)) for (const l of t.levels) if (l.price) l.price = Math.max(5, Math.round(l.price / 10) * 5);
+
 export const START_LEVELS = { light: 0, geiger: 0, id: 0, wash: 0, search: 0, cure: 0, room: 0 };
 // saves from before upgrades existed had this kit
 export const LEGACY_LEVELS = { light: 3, geiger: 2, id: 1, wash: 1, search: 1, cure: 4, room: 1 };
