@@ -21,10 +21,20 @@ export const PERSONALITIES = {
   // cowards are terrified of the officer: much sweatier, and prone to losing control, worst of all up close
   coward: { label: 'Coward — terrified of you; sweats and loses control easily', favor: 0, nervous: 1, styles: ['hug', 'modest', 'hug'], gesture: 0.3, expects: 0.2, shy: 1.35, chatter: 0.35, rate: 1.2, pitch: 1.08, idle: { lookAround: 4, rubArm: 3, lookDown: 3, checkNails: 1, footTap: 1 }, pace: 1.15, coward: true },
   polite: { label: 'Polite — formal, careful to cooperate', favor: 12, nervous: 0.2, styles: ['clasped', 'behind', 'clasped'], gesture: 0.35, expects: 0.55, shy: 1.1, chatter: 0.25, rate: 0.97, pitch: 1.01, idle: { smoothHair: 1, nod: 1 }, pace: 0.95 },
+  // short fuse: starts civil enough but blows up at the smallest provocation
+  hothead: { label: 'Short-tempered — fine until something sets them off, then explodes', favor: -5, nervous: 0.15, styles: ['crossed', 'hipHand', 'relaxed'], gesture: 0.8, expects: 0.4, shy: 0.75, chatter: 0.35, rate: 1.1, pitch: 0.98, idle: { footTap: 3, fistsClench: 2, sigh: 2, eyeRoll: 1 }, pace: 1.12, temper: true },
+  energetic: { label: 'Energetic — bouncy, restless, can\'t keep still', favor: 15, nervous: 0.1, styles: ['relaxed', 'hipHand', 'clasped'], gesture: 1, expects: 0.35, shy: 0.75, chatter: 0.7, rate: 1.18, pitch: 1.07, idle: { bounce: 4, stretch: 2, footTap: 2, wave: 1, lookAround: 2 }, pace: 1.25 },
+  // drinks on the road and smells of it: slurs, sways, says too much, forgets what they said
+  drunk: { label: 'Drunk — tipsy and unsteady, says whatever comes to mind', favor: 10, nervous: 0.05, styles: ['relaxed', 'hipHand', 'hug'], gesture: 0.75, expects: 0.2, shy: 0.55, chatter: 0.65, rate: 0.88, pitch: 0.99, idle: { sway: 5, giggle: 2, sigh: 1, rubNeck: 1 }, pace: 0.82, drunk: true },
+  flirt: { label: 'Flirt — charming, teasing, enjoys the attention', favor: 20, nervous: 0.05, styles: ['hipHand', 'relaxed', 'behind'], gesture: 0.7, expects: 0.5, shy: 0.45, chatter: 0.55, rate: 0.98, pitch: 1.02, idle: { smoothHair: 3, glance: 3, blowKiss: 0.6, giggle: 1 }, pace: 1 },
+  competitive: { label: 'Competitive — turns everything into a contest, hates to lose', favor: 0, nervous: 0.1, styles: ['hipHand', 'crossed', 'behind'], gesture: 0.75, expects: 0.55, shy: 0.7, chatter: 0.4, rate: 1.06, pitch: 1, idle: { stretch: 2, fistPump: 1.5, eyeRoll: 1, footTap: 1 }, pace: 1.12 },
+  // prickly on the outside, soft underneath: denies caring while very obviously caring
+  tsundere: { label: 'Tsundere — prickly and dismissive, secretly soft', favor: -8, nervous: 0.3, styles: ['crossed', 'hipHand', 'crossed'], gesture: 0.6, expects: 0.45, shy: 1.3, chatter: 0.3, rate: 1.04, pitch: 1.03, idle: { turnAway: 1.5, eyeRoll: 2, glance: 3, smoothHair: 1 }, pace: 1.05 },
 };
 // how common each is among ordinary visitors
 export const PERSONALITY_WEIGHTS = [
   ['friendly', 1.2], ['calm', 1.4], ['shy', 1], ['nervous', 1.1], ['proud', 0.7], ['grumpy', 0.8],
   ['chatty', 0.8], ['weary', 1.3], ['stoic', 0.8], ['cheerful', 0.7], ['suspicious', 0.8], ['polite', 1], ['coward', 0.6],
+  ['hothead', 0.7], ['energetic', 0.7], ['drunk', 0.45], ['flirt', 0.6], ['competitive', 0.6], ['tsundere', 0.55],
 ];
 export const personalityOf = (spec) => PERSONALITIES[spec?.personality || spec?.premade?.personality] || PERSONALITIES.calm;

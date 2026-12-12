@@ -2232,7 +2232,7 @@ export class Game {
       // cured and back on their feet: the relief can burst out right there, most of all from those
       // who were frightened for their health going in (or were very ill)
       const pers = t.spec.personality || 'calm';
-      const anxious = { coward: 1, nervous: 1, shy: 0.8, weary: 0.6, polite: 0.4, friendly: 0.35, cheerful: 0.35, chatty: 0.35 }[pers] ?? 0.15;
+      const anxious = { coward: 1, nervous: 1, shy: 0.8, weary: 0.6, polite: 0.4, friendly: 0.35, cheerful: 0.35, chatty: 0.35, energetic: 0.4, tsundere: 0.5, drunk: 0.3, flirt: 0.3 }[pers] ?? 0.15;
       const sick = t.spec.cureDays >= 3 || (t.daysIn ?? 0) >= 3 || t.spec.body.rad > 40;
       const worry = Math.min(1, (run.tankWorry ? 0.6 : 0) + anxious * 0.5 + (sick ? 0.3 : 0));
       const chance = early ? 0 : Math.min(0.95, 0.3 + worry * 0.65 + Math.max(0, run.favor ?? 0) / 400);

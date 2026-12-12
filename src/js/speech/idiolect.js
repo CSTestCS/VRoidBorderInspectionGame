@@ -11,6 +11,7 @@ const REG = {
   friendly: { c: 3, n: 2, s: 1 }, calm: { n: 3, f: 2 }, shy: { s: 4, n: 1 }, nervous: { s: 3, c: 1, n: 1 },
   proud: { f: 3, n: 1, c: 1 }, grumpy: { r: 4, n: 1 }, chatty: { c: 4, n: 1 }, weary: { r: 2, n: 2, s: 1 },
   stoic: { n: 2, f: 2, r: 1 }, cheerful: { c: 4, s: 1 }, suspicious: { r: 3, n: 1 }, coward: { s: 4 }, polite: { f: 4, n: 1 },
+  hothead: { r: 4, c: 1 }, energetic: { c: 5 }, drunk: { c: 3, r: 2 }, flirt: { c: 3, s: 1 }, competitive: { c: 2, r: 2, n: 1 }, tsundere: { r: 2, s: 2, c: 1 },
 };
 
 // words people choose between; each person settles on one of each set ("variant:registers")
@@ -32,7 +33,7 @@ const SAYINGS = {
   lots: ['a lot of:n', 'loads of:c', 'heaps of:c', 'plenty of:r', 'lots of:s', 'a great deal of:f'],
   friend: ['friend:nfs', 'pal:c', 'mate:r', 'buddy:c'],
   kindof: ['kind of:n', 'sort of:f', 'kinda:c', 'sort of:s'],
-  address: ['officer:nfs', 'inspector:f', 'boss:c', 'chief:r', 'gatekeeper:r', 'officer:n'],
+  address: ['officer:nfs', 'gorgeous:p', 'darling:p', 'sweetheart:p', 'handsome:p', 'inspector:f', 'boss:c', 'chief:r', 'gatekeeper:r', 'officer:n'],
   laugh: ['Ha!:c', 'Heh.:r', 'Ehehe.:s', 'Hah!:c', 'Ha.:n', 'Hehe.:s', 'Ho ho.:f', 'Pfft.:r'],
 };
 const SET_WORDS = {
@@ -54,6 +55,9 @@ const OPEN = {
   chatty: ['Oh!', 'So,', 'Honestly,', 'Okay, so,', 'Listen,', 'Oh, oh,', 'You know what?'], weary: ['Mm.', 'Eh.', 'Well...', 'Ah.', 'Hah.'],
   stoic: ['Hm.', 'Mm.'], cheerful: ['Ooh,', 'Oh!', 'Hey!', 'Ha!', 'Oh, oh!'], suspicious: ['Hm.', 'Look,', 'Funny.', 'Why?', 'Hmm.'],
   coward: ['P-please,', 'Oh no,', 'Um,', 'Eep.'], polite: ['Oh,', 'Well,', 'If I may,', 'Ah,', 'Well now,'],
+  hothead: ['Ugh!', 'Seriously?', 'Oh, for—', 'Look!', 'Argh.'], energetic: ['Ooh!', 'Oh oh oh!', 'Ha!', 'Okay okay!', 'Wow!'],
+  drunk: ['Heyyy,', '*hic*', 'Sooo,', 'Listen... listen,', 'Wait wait,'], flirt: ['Mm,', 'Oh?', 'Well, well,', 'Hey you,', 'Mmm.'],
+  competitive: ['Ha,', 'Easy.', 'Please.', 'Watch.', 'Obviously,'], tsundere: ['Hmph.', 'Wh-what?', 'Tch.', 'Ugh, fine.', 'Idiot.'],
 };
 const ANY_OPEN = ['Honestly,', 'Look,', 'See,', 'Right,', 'Mind you,', 'I mean,', 'Truth be told,', 'Thing is,', 'Ah,', 'Huh.', 'Okay,', 'So,'];
 const CLOSE = {
@@ -63,6 +67,9 @@ const CLOSE = {
   chatty: [', you know?', ', right?', ', honestly!', ', isn\'t it?', ', I swear.'], weary: [', I suppose.', '... anyway.', '. Whatever.', ', more or less.'],
   stoic: ['.'], cheerful: ['!', ', isn\'t it great?', '! Hehe.'], suspicious: [', if you must know.', '. Why?', '. Just saying.'],
   coward: ['... p-please.', ', sorry!', '... sorry.'], polite: [', thank you.', ', if that\'s all right.', ', I\'m sure.'],
+  hothead: ['!', ', alright?!', '. Argh.', ', for crying out loud.'], energetic: ['!', '! Woo!', '! Isn\'t that great?', '! Hehe!'],
+  drunk: ['... *hic*', ', y\'know?', '... whatever.', ', hehe.'], flirt: [', gorgeous.', ', hm?', '. Just for you.', ', darling.'],
+  competitive: [', obviously.', '. Bet you can\'t.', ', and I\'d win.', '. Top that.'], tsundere: ['. Not that I care.', '. Hmph.', '... idiot.', '. D-don\'t get the wrong idea.'],
 };
 const ANY_CLOSE = [', you know.', ', mind.', ', honestly.', ', if you ask me.', ', anyway.', ', really.'];
 const FILLERS = { c: ['like', 'you know', 'I mean'], s: ['um', 'uh', 'er'], r: ['well', 'you know'], n: ['I mean', 'well'], f: ['as it were', 'that is'] };
@@ -106,7 +113,7 @@ export function idiolectOf(spec) {
   const extra = rng.pick(['f', 'n', 'c', 'r', 's']);
   reg[extra] = (reg[extra] || 0) + 1.5;
   const words = {};
-  for (const [k, list] of Object.entries(SAYINGS)) words[k] = choose(rng, list, reg);
+  for (const [k, list] of Object.entries(SAYINGS)) words[k] = choose(rng, k === 'address' && pers !== 'flirt' ? list.filter((v) => !v.endsWith(':p')) : list, pers === 'flirt' && k === 'address' ? { p: 9 } : reg);
   const j = (x) => Math.max(0, x * (0.55 + rng.next() * 0.9)); // personal jitter
   const soft = (reg.s || 0) >= 3, casual = (reg.c || 0) >= 2.5, formal = (reg.f || 0) >= 3, rough = (reg.r || 0) >= 2.5;
   const I = {
@@ -117,18 +124,25 @@ export function idiolectOf(spec) {
     pOpen: j(pers === 'stoic' ? 0.06 : pers === 'chatty' ? 0.32 : 0.2),
     pClose: j(pers === 'stoic' ? 0.02 : pers === 'chatty' ? 0.25 : 0.15),
     pFiller: j(pers === 'chatty' ? 0.3 : soft ? 0.18 : casual ? 0.14 : 0.05),
-    pStutter: j(pers === 'coward' ? 0.35 : pers === 'shy' || pers === 'nervous' ? 0.2 : 0.01),
+    pStutter: j(pers === 'coward' ? 0.35 : pers === 'shy' || pers === 'nervous' ? 0.2 : pers === 'tsundere' ? 0.12 : 0.01),
     pTrail: j(soft || pers === 'weary' ? 0.3 : 0.06),
-    pExclaim: j(pers === 'cheerful' ? 0.45 : pers === 'chatty' || pers === 'friendly' ? 0.25 : pers === 'stoic' || pers === 'weary' ? 0 : 0.08),
+    pExclaim: j(pers === 'energetic' || pers === 'hothead' ? 0.7 : pers === 'cheerful' ? 0.45 : pers === 'chatty' || pers === 'friendly' ? 0.25 : pers === 'stoic' || pers === 'weary' ? 0 : 0.08),
     pSlang: casual ? 0.75 : rough ? 0.45 : 0.05,
     formal: formal && rng.chance(0.85),
     pSwap: 0.55 + rng.next() * 0.4, // how often their favourite words win over the written ones
     pAddress: j(0.6),
     oath: soft ? rng.pick(SOFT_OATHS) : (() => { const a = rng.pick(OATH_A); let b = rng.pick(OATH_B); if (b.startsWith(a.toLowerCase().slice(0, 3))) b = 'blazes'; return rng.chance(0.4) ? `${a}!` : `${a} and ${b}!`; })(),
     curse: soft ? 'drat' : rng.pick(['rust', 'blast', 'ash', 'cinders', 'gears', 'sod']),
-    pOath: j(rough ? 0.2 : casual ? 0.1 : 0.04),
+    pOath: j(pers === 'hothead' ? 0.55 : rough ? 0.2 : casual ? 0.1 : 0.04),
+    // quirks of the new temperaments: hiccups and slurring, a shouted word, a denial tacked on
+    pHic: pers === 'drunk' ? j(0.35) : 0,
+    pSlur: pers === 'drunk' ? j(0.4) : 0,
+    pShout: pers === 'hothead' ? j(0.35) : 0,
+    pDeny: pers === 'tsundere' ? j(0.45) : 0,
+    pBoast: pers === 'competitive' ? j(0.22) : 0,
+    pPet: pers === 'flirt' ? j(0.4) : 0,
     // how much they say: terse people say less, chatty ones go on
-    words_: pers === 'stoic' ? 0.3 : pers === 'chatty' ? 1.6 : pers === 'grumpy' || pers === 'weary' ? 0.7 : pers === 'shy' || pers === 'coward' ? 0.75 : 1,
+    words_: pers === 'stoic' ? 0.3 : pers === 'chatty' || pers === 'drunk' || pers === 'energetic' ? 1.5 : pers === 'grumpy' || pers === 'weary' ? 0.7 : pers === 'shy' || pers === 'coward' ? 0.75 : 1,
   };
   I.proverb = expandTiny(rng.pick(PROVERB), rng);
   I.proverbFrom = rng.pick(['my mother', 'my father', 'my gran', 'my grandad', 'an old trader I knew', 'my first boss', 'my aunt', 'a sergeant I once had', 'the woman who raised me', 'the man who raised me']);
@@ -214,8 +228,37 @@ export function restyle(text, I, opts = {}) {
     // something heated gets their oath
     if (/!/.test(s) && /\b(no|not|what|ow|again|can't|won't|stop|never|hate|ugh|lost|ruined|cheat\w*)\b/i.test(s) && rnd() < I.pOath) s = I.oath + ' ' + s;
   }
+  if (!opts.noTics) s = quirks(s, I, rnd);
   // a stammer on the first word
   if (rnd() < I.pStutter) s = s.replace(/^(["']?)([BCDFGHJKLMNPQRSTVWYZbcdfghjklmnpqrstvwyz])(?=[a-z])/, (m, q, c) => (`${q}${c}-${c.toLowerCase()}`)).replace(/^(["']?)I (?!-)/, '$1I-I ');
+  return s;
+}
+
+// the louder temperaments' habits
+const DENY_TAG = ['Not that I care.', 'It\'s not like I worry about you or anything.', 'D-don\'t read into it.', 'Hmph.', 'Don\'t get the wrong idea.'];
+const BOAST_TAG = ['I\'d do it better, mind.', 'Bet I could beat that.', 'I\'m better at it, obviously.', 'Not that it\'s a contest. I\'d win, though.'];
+const PET = ['gorgeous', 'darling', 'sweetheart', 'handsome', 'love', 'cutie'];
+function quirks(s, I, rnd) {
+  if (I.pSlur && rnd() < I.pSlur) {
+    // slurring: soft s goes to sh now and then, and a vowel drags
+    let n = 0;
+    s = s.replace(/\b(\w*?)s(?=[aeiou]|\b)/g, (m, a) => (n++ < 3 && rnd() < 0.35 && a.length < 6 ? a + 'sh' : m));
+    s = s.replace(/\b(so|no|oh|yeah|okay|right|hey)\b/i, (m) => m + m.slice(-1).repeat(2));
+  }
+  if (I.pHic && !/\*hic\*/.test(s) && rnd() < I.pHic) {
+    const parts = s.split(/(?<=[,.!?])\s+/);
+    const at = Math.floor(rnd() * parts.length);
+    parts.splice(at + (rnd() < 0.5 ? 0 : 1), 0, '*hic*');
+    s = parts.join(' ').replace(/^\*hic\* ([a-z])/, (m, c) => '*hic* ' + c.toUpperCase());
+  }
+  if (I.pShout && /!/.test(s) && rnd() < I.pShout) {
+    // one word, shouted
+    const ws = [...s.matchAll(/\b[a-z]{4,}\b/g)];
+    if (ws.length) { const w = ws[Math.floor(rnd() * ws.length)]; s = s.slice(0, w.index) + w[0].toUpperCase() + s.slice(w.index + w[0].length); }
+  }
+  if (I.pDeny && /[.!]$/.test(s) && !/(care|idea|idiot|Hmph)\W*$/i.test(s) && /\b(thanks|thank you|like|nice|miss|glad|good|fine|happy|care|help|worried|friend)\b/i.test(s) && rnd() < I.pDeny) s += ' ' + DENY_TAG[Math.floor(rnd() * DENY_TAG.length)];
+  if (I.pBoast && /[.!]$/.test(s) && s.length > 35 && !/\b(win|obviously|top that|bet)\b/i.test(s) && rnd() < I.pBoast) s += ' ' + BOAST_TAG[Math.floor(rnd() * BOAST_TAG.length)];
+  if (I.pPet && /[a-z][.!?]$/.test(s) && !/,\s*\w+[.!?]$/.test(s) && rnd() < I.pPet * 0.5) s = s.slice(0, -1) + ', ' + PET[Math.floor(rnd() * PET.length)] + s.slice(-1);
   return s;
 }
 
@@ -223,4 +266,4 @@ export function restyle(text, I, opts = {}) {
 export const word = (I, k, fallback = '') => (I?.words?.[k] ?? fallback);
 
 // every word a speaking habit can add (for the pronunciation editor)
-export const idiolectWords = () => tableWords(Object.values(SAYINGS).map((l) => l.map((v) => v.replace(/:[a-z]+$/, ''))), OPEN, ANY_OPEN, CLOSE, ANY_CLOSE, FILLERS, OATH_A, OATH_B, SOFT_OATHS, PROVERB.map((p) => p.replace(/[[\]|]/g, ' ')), ['gonna wanna dunno gotta kinda drat rust blast ash cinders gears sod']);
+export const idiolectWords = () => tableWords(Object.values(SAYINGS).map((l) => l.map((v) => v.replace(/:[a-z]+$/, ''))), OPEN, ANY_OPEN, CLOSE, ANY_CLOSE, FILLERS, OATH_A, OATH_B, SOFT_OATHS, PROVERB.map((p) => p.replace(/[[\]|]/g, ' ')), ['gonna wanna dunno gotta kinda drat rust blast ash cinders gears sod hic'], DENY_TAG, BOAST_TAG, PET);

@@ -306,11 +306,11 @@ const lineFor = (pool, tone, ctx) => {
 
 // how readily each personality's feelings spill over, per kind of moment
 // grief: how likely they are to break down, and (for the guarded) to visibly swallow it instead
-const GRIEF_CHANCE = { stoic: 0.04, proud: 0.07, grumpy: 0.12, suspicious: 0.1, calm: 0.3, weary: 0.6, shy: 0.75, nervous: 0.7, coward: 0.8, friendly: 0.65, cheerful: 0.5, polite: 0.45, chatty: 0.65 };
-const GRIEF_HIDE = { stoic: 0.7, proud: 0.75, grumpy: 0.6, suspicious: 0.6, calm: 0.45, polite: 0.35, cheerful: 0.35, weary: 0.15 };
-const TEMPER = { proud: 0.65, grumpy: 0.7, suspicious: 0.5, friendly: 0.08, cheerful: 0.05, chatty: 0.2, stoic: 0.25, calm: 0.1, weary: 0.15, polite: 0.05, shy: 0, nervous: 0.04, coward: 0 };
-const FRAGILE = { coward: 0.95, shy: 0.85, nervous: 0.8, polite: 0.45, weary: 0.35, friendly: 0.3, cheerful: 0.2, chatty: 0.3, calm: 0.15, suspicious: 0.2, stoic: 0.05, proud: 0.15, grumpy: 0.1 };
-const FLIRTY = { friendly: 0.4, cheerful: 0.45, chatty: 0.5, proud: 0.25, calm: 0.1, polite: 0.08, weary: 0.05, grumpy: 0.03, stoic: 0.03, suspicious: 0.03, shy: 0.1, nervous: 0.05, coward: 0.02 };
+const GRIEF_CHANCE = { stoic: 0.04, proud: 0.07, grumpy: 0.12, suspicious: 0.1, calm: 0.3, weary: 0.6, shy: 0.75, nervous: 0.7, coward: 0.8, friendly: 0.65, cheerful: 0.5, polite: 0.45, chatty: 0.65, hothead: 0.2, energetic: 0.4, drunk: 0.7, flirt: 0.35, competitive: 0.15, tsundere: 0.3 };
+const GRIEF_HIDE = { stoic: 0.7, proud: 0.75, grumpy: 0.6, suspicious: 0.6, calm: 0.45, polite: 0.35, cheerful: 0.35, weary: 0.15, competitive: 0.65, tsundere: 0.85, hothead: 0.4, flirt: 0.3 };
+const TEMPER = { proud: 0.65, grumpy: 0.7, suspicious: 0.5, friendly: 0.08, cheerful: 0.05, chatty: 0.2, stoic: 0.25, calm: 0.1, weary: 0.15, polite: 0.05, shy: 0, nervous: 0.04, coward: 0, hothead: 0.95, energetic: 0.15, drunk: 0.45, flirt: 0.06, competitive: 0.4, tsundere: 0.45 };
+const FRAGILE = { coward: 0.95, shy: 0.85, nervous: 0.8, polite: 0.45, weary: 0.35, friendly: 0.3, cheerful: 0.2, chatty: 0.3, calm: 0.15, suspicious: 0.2, stoic: 0.05, proud: 0.15, grumpy: 0.1, hothead: 0.15, energetic: 0.25, drunk: 0.5, flirt: 0.2, competitive: 0.15, tsundere: 0.35 };
+const FLIRTY = { friendly: 0.4, cheerful: 0.45, chatty: 0.5, proud: 0.25, calm: 0.1, polite: 0.08, weary: 0.05, grumpy: 0.03, stoic: 0.03, suspicious: 0.03, shy: 0.1, nervous: 0.05, coward: 0.02, hothead: 0.08, energetic: 0.4, drunk: 0.55, flirt: 0.85, competitive: 0.15, tsundere: 0.2 };
 
 export class Moments {
   constructor(game) {

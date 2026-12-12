@@ -30,6 +30,12 @@ const PALETTE = {
   grumpy: [[0x7f7f6a, 0x5e503f], [0x8a817c, 0x463f3a], [0x6b705c, 0x3f4238]],
   suspicious: [[0x4a4e69, 0x9a8c98], [0x3c3f41, 0x7a7d7d], [0x52525b, 0x8b8c89]],
   weary: [[0xb7b7a4, 0x6b705c], [0xa5a58d, 0x7d6b5d], [0xc2b8a3, 0x6f5e53]],
+  hothead: [[0x9b2226, 0x3d3d3d], [0x7f3b2b, 0x2b2b2b], [0xae2012, 0x463f3a]],
+  energetic: [[0x80ed99, 0xff9f1c], [0xffbf69, 0x2ec4b6], [0x9bf6ff, 0xff70a6]],
+  drunk: [[0x8d6e63, 0x5d4037], [0xa1887f, 0x6d4c41], [0x9c7a5b, 0x4e342e]],
+  flirt: [[0xffc2d1, 0xb5179e], [0xe0aaff, 0x7b2cbf], [0xffb3c6, 0xc9184a]],
+  competitive: [[0x1d3557, 0xe63946], [0x283618, 0xdda15e], [0x14213d, 0xfca311]],
+  tsundere: [[0xffd6e0, 0x6a4c93], [0xe9edc9, 0xff8fab], [0xcdb4db, 0x3a3a5a]],
 };
 
 // which tools give away something hidden, and how
@@ -74,7 +80,7 @@ export function buildApartment(scene, r, residents, { home = true, dayKey = 0, t
   const W = rng.float(5.2, 6.8), D = rng.float(5.2, 6.6), H = 2.75;
   const flip = rng.chance(0.5) ? 1 : -1;
   P.size = { W, D, H, flip };
-  const tidy = { nervous: 1, polite: 1, calm: 0.8, stoic: 0.9, proud: 0.9, suspicious: 0.6, shy: 0.7, cheerful: 0.5, friendly: 0.5, chatty: 0.3, coward: 0.6, grumpy: 0.25, weary: 0.1 }[pers] ?? 0.5;
+  const tidy = { nervous: 1, polite: 1, calm: 0.8, stoic: 0.9, proud: 0.9, suspicious: 0.6, shy: 0.7, cheerful: 0.5, friendly: 0.5, chatty: 0.3, coward: 0.6, grumpy: 0.25, weary: 0.1, hothead: 0.35, energetic: 0.3, drunk: 0.05, flirt: 0.55, competitive: 0.8, tsundere: 0.85 }[pers] ?? 0.5;
 
   // ---- materials
   const [wallC, accentC] = rng.pick(PALETTE[pers] || PALETTE.calm);
@@ -202,7 +208,7 @@ export function buildApartment(scene, r, residents, { home = true, dayKey = 0, t
 
   // ---- rug, plants, pictures: the personality of the place
   P.box(rng.float(1.6, 2.4), 0.012, rng.float(1.2, 1.8), cloth(rng.pick([accentC, 0x8a3a2a, 0x3a5a7a, 0x9a8a5a, 0x6a4a6a])), rng.float(-0.4, 0.4), 0.006, rng.float(-0.3, 0.6), { cast: false, ry: rng.float(-0.1, 0.1) });
-  const plants = Math.round({ cheerful: 4, calm: 4, friendly: 3, polite: 2, shy: 2, chatty: 2 }[pers] ?? rng.int(0, 1)) + (/seedling|flower|garden/.test(prof.hobby) ? 3 : 0);
+  const plants = Math.round({ cheerful: 4, calm: 4, friendly: 3, polite: 2, shy: 2, chatty: 2, tsundere: 3, energetic: 2, flirt: 2 }[pers] ?? rng.int(0, 1)) + (/seedling|flower|garden/.test(prof.hobby) ? 3 : 0);
   const leaf = P.std({ color: jit(0x4a7a3a, 0.08), roughness: 0.8 });
   for (let i = 0; i < plants; i++) {
     const px = rng.float(-W / 2 + 0.5, W / 2 - 0.5), pz = -D / 2 + 0.35;
@@ -210,7 +216,7 @@ export function buildApartment(scene, r, residents, { home = true, dayKey = 0, t
     const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(rng.float(0.13, 0.22), 0), leaf); bush.position.set(px, 0.3 + (i % 2 ? 0.95 : 0), pz); bush.castShadow = true; P.group.add(bush);
   }
   // framed pictures / posters on the walls
-  const frames = { chatty: 4, friendly: 3, cheerful: 3, shy: 2, polite: 2, proud: 2 }[pers] ?? rng.int(0, 2);
+  const frames = { chatty: 4, friendly: 3, cheerful: 3, shy: 2, polite: 2, proud: 2, flirt: 4, competitive: 3, energetic: 2 }[pers] ?? rng.int(0, 2);
   for (let i = 0; i < frames; i++) {
     const fx = rng.float(-W / 2 + 0.8, W / 2 - 0.8);
     const fc = new THREE.Color().setHSL(rng.float(0, 1), rng.float(0.2, 0.6), rng.float(0.3, 0.7));
@@ -233,6 +239,12 @@ export function buildApartment(scene, r, residents, { home = true, dayKey = 0, t
     nervous: () => { P.looks.push({ mesh: door, title: 'The door', text: 'Three extra bolts, all fitted from the inside. Someone here sleeps badly.' }); },
     coward: () => { P.looks.push({ mesh: door, title: 'The door', text: 'Extra bolts and a chair-shaped scuff on the floor: something gets wedged under the handle at night.' }); },
     stoic: () => {},
+    hothead: () => { const b = P.box(0.3, 0.3, 0.02, P.std({ color: 0xd8cfc0, roughness: 0.9 }), -flip * (W / 2 - 0.13), 1.4, 0.4, { ry: Math.PI / 2, cast: false }); P.looks.push({ mesh: b, title: 'A patched wall', text: 'A square of fresh plaster at fist height, not quite the same colour as the rest. There\'s another one lower down.' }); },
+    energetic: () => { const r = P.cyl(0.25, 0.25, 0.02, P.std({ color: 0x3a7a3a, roughness: 0.7 }), bedX + flip * 0.6, 0.01, bedZ + 1.1, { seg: 20 }); P.looks.push({ mesh: r, title: 'A skipping rope and a worn mat', text: 'An exercise mat worn through in the middle, a skipping rope coiled on top, and a list on the wall: push-ups, laps, a number crossed out and beaten every day.' }); },
+    drunk: () => { for (let i = 0; i < 5; i++) P.cyl(0.035, 0.04, 0.26, P.std({ color: rng.pick([0x2a5a2a, 0x5a3a1a, 0x8a6a2a]), roughness: 0.15, transparent: true, opacity: 0.8 }), rng.float(-W / 3, W / 3), 0.13, rng.float(-D / 3, D / 3), { seg: 8 }); const j = P.cyl(0.16, 0.18, 0.4, P.std({ color: 0x8a6a4a, roughness: 0.8 }), tX - 0.35, 0.2, tZ + 0.45, { seg: 12 }); P.looks.push({ mesh: j, title: 'A brewing crock', text: 'A covered crock that smells powerfully of fermenting fruit. Empty bottles are scattered around the room, a few rolled under the bed.' }); },
+    flirt: () => { const m = P.box(0.5, 0.7, 0.03, P.std({ color: 0xd8dde4, metalness: 0.9, roughness: 0.05 }), drX, 1.45, drZ - 0.28, { cast: false }); P.looks.push({ mesh: m, title: 'A mirror', text: 'A big mirror with lipstick notes tucked around the frame: names, times, little hearts. Some are crossed out.' }); },
+    competitive: () => { const b = P.box(0.6, 0.5, 0.02, P.std({ color: 0x2a3a2a, roughness: 0.9 }), -flip * (W / 2 - 0.13), 1.5, -0.4, { ry: Math.PI / 2, cast: false }); P.looks.push({ mesh: b, title: 'A tally board', text: 'A chalkboard of scores: cards, races, arm-wrestling, darts, every win marked with a tick. The losses have been rubbed out.' }); },
+    tsundere: () => { const b = P.box(0.2, 0.2, 0.15, cloth(rng.pick([0xf0c8d8, 0xc8d8f0])), bedX - flip * 0.25, 0.62, bedZ - 0.55); P.looks.push({ mesh: b, title: 'A plush rabbit', text: 'A plush rabbit, carefully half-hidden under the pillow, as if someone shoved it there in a hurry when you knocked.' }); },
     friendly: () => {},
     chatty: () => { const l = P.box(0.3, 0.02, 0.22, paper, tX - 0.2, 0.775, tZ + 0.1, { cast: false }); P.looks.push({ mesh: l, title: 'Letters', text: 'Half-written letters, crossed out and started again. Every one begins with "You won\'t believe what happened in here...".' }); },
   }[pers];

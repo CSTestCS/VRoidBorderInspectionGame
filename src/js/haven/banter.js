@@ -11,6 +11,7 @@ const STYLE = {
   proud: 'proud',
   calm: 'cool', stoic: 'cool', weary: 'cool',
   grumpy: 'sour', suspicious: 'sour',
+  energetic: 'warm', drunk: 'warm', flirt: 'warm', tsundere: 'shy', competitive: 'proud', hothead: 'sour',
 };
 export const styleOf = (ch) => STYLE[ch?.resident?.spec?.personality] || 'warm';
 const pick = (a) => a[Math.floor(Math.random() * a.length)];

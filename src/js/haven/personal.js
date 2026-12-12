@@ -14,6 +14,8 @@ const HOBBIES = {
   proud: ['sword drills with a broom handle', 'arm wrestling'], cheerful: ['dancing', 'telling jokes'], chatty: ['gossip, honestly', 'storytelling'],
   grumpy: ['complaining, apparently', 'sharpening knives'], suspicious: ['keeping an eye on people', 'locks. Picking them, fixing them.'], stoic: ['carving', 'keeping watch'],
   weary: ['sleeping', 'long baths'], calm: ['fishing in the pond', 'meditating'], polite: ['letter writing', 'tea, properly made'], friendly: ['cooking for everyone', 'card games'],
+  hothead: ['boxing', 'chopping firewood, it calms me down'], energetic: ['running laps of the wall', 'climbing anything', 'dancing'], drunk: ['home brewing', 'singing in the bathhouse'],
+  flirt: ['dancing', 'doing people\'s hair', 'writing love letters'], competitive: ['arm wrestling', 'cards, and winning', 'racing anyone who\'ll race'], tsundere: ['knitting, not that it\'s any of your business', 'baking. Badly. Shut up.'],
 };
 const FOODS = ['bean stew', 'fresh bread', 'roast potatoes', 'pickled anything', 'apples from the gardens', 'honey cakes', 'river fish', 'spiced soup', 'boiled eggs', 'flatbread with salt', 'mushroom broth', 'dried plums'];
 const DISLIKES = ['the canteen\'s grey porridge', 'thunder', 'crowds', 'cold water', 'people who whistle', 'the smell of the decontamination room', 'rats', 'being told what to do', 'early mornings', 'heights', 'wet socks', 'loud drunks in the square'];

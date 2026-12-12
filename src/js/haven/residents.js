@@ -73,6 +73,8 @@ const LIKES = {
   friendly: { square: 1.4, canteen: 1.3, reservoir: 1.2 }, proud: { rampart: 1.4, bathhouse: 1.3, workshop: 1.3 }, cheerful: { square: 1.4, gardens: 1.2, reservoir: 1.4 }, chatty: { canteen: 1.6, bathhouse: 1.3, library: 0.5 },
   grumpy: { canteen: 1.3, square: 0.7, workshop: 1.6 }, suspicious: { rampart: 1.6, square: 0.7, reservoir: 1.1 }, stoic: { rampart: 1.5, gardens: 1.1, workshop: 1.5 }, weary: { bathhouse: 1.6, canteen: 1.2, library: 1.3, workshop: 0.5 }, calm: { gardens: 1.4, bathhouse: 1.2, reservoir: 1.5, library: 1.2 },
   coward: { gardens: 1.4, canteen: 1.1, rampart: 0.3, square: 0.7, library: 1.4 },
+  hothead: { workshop: 1.6, rampart: 1.3, library: 0.5 }, energetic: { square: 1.5, rampart: 1.3, gardens: 1.2, library: 0.4 }, drunk: { canteen: 1.9, bathhouse: 1.4, library: 0.4, workshop: 0.5 },
+  flirt: { bathhouse: 1.7, square: 1.4, reservoir: 1.3 }, competitive: { workshop: 1.4, rampart: 1.3, square: 1.2 }, tsundere: { library: 1.4, gardens: 1.3, reservoir: 1.2 },
 };
 // where and when someone is most likely to be found on a fine day (what they'd tell you)
 export function favouriteHaunt(r) {

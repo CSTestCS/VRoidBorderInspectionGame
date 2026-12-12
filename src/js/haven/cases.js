@@ -148,7 +148,7 @@ function openCaseOnce(game, kind, r, day, extra) {
 }
 
 // will they mean it if they beg? fixed per person, leaning on personality
-const MANIPULATIVE = { proud: 0.6, chatty: 0.55, suspicious: 0.55, cheerful: 0.45, friendly: 0.4, polite: 0.4, coward: 0.4, calm: 0.35, grumpy: 0.35, stoic: 0.25, nervous: 0.25, weary: 0.2, shy: 0.2 };
+const MANIPULATIVE = { proud: 0.6, chatty: 0.55, suspicious: 0.55, cheerful: 0.45, friendly: 0.4, polite: 0.4, coward: 0.4, calm: 0.35, grumpy: 0.35, stoic: 0.25, nervous: 0.25, weary: 0.2, shy: 0.2, hothead: 0.2, energetic: 0.3, drunk: 0.45, flirt: 0.6, competitive: 0.5, tsundere: 0.25 };
 export function sincerityOf(r) {
   const rng = new RNG(((r.spec.seed || 1) * 2654435761 ^ 0x51ce) >>> 0);
   return rng.float(0, 1) >= (MANIPULATIVE[r.spec.personality] ?? 0.4);

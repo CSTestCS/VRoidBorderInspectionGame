@@ -564,7 +564,7 @@ export function underwearFeel(underwear, sex, personality, seed) {
   const feel = {};
   const own = (typical) => {
     if (!ur.chance(0.25)) return typical;
-    const lean = { shy: 'embarrassing', nervous: 'embarrassing', coward: 'embarrassing', proud: 'sexy', cheerful: 'cute', chatty: 'silly', grumpy: 'plain', stoic: 'plain', weary: 'plain', polite: 'elegant' }[personality];
+    const lean = { shy: 'embarrassing', nervous: 'embarrassing', coward: 'embarrassing', proud: 'sexy', cheerful: 'cute', chatty: 'silly', grumpy: 'plain', stoic: 'plain', weary: 'plain', polite: 'elegant', flirt: 'sexy', energetic: 'cute', drunk: 'silly', tsundere: 'embarrassing', competitive: 'plain', hothead: 'plain' }[personality];
     return lean && ur.chance(0.5) ? lean : ur.pick(IMPRESSIONS.map(([v]) => v));
   };
   for (const part of ['bottom', 'bra']) {

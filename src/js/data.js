@@ -240,6 +240,66 @@ export const TRAIT_LINES = {
     deny: ['I see. May I ask why?', 'I... understand. Thank you for your time.'],
     chatter: ['Thank you for your patience.', 'I hope I am not keeping you.'],
   },
+  hothead: {
+    greet: ['Finally. Do you know how long that line was?', 'Hi. Let\'s get this done before I lose it.', 'Officer. Don\'t make this difficult.'],
+    whereGo: ['Fine. FINE. Going.', 'You could have said that the first time!', 'Right. Yes. Through there. Got it.'],
+    strip: ['Are you serious?! ...Fine. Fine!', 'Unbelievable. Turn around then. Oh, wait, you can\'t. Great.', 'Every single checkpoint. Every single one!'],
+    hose: ['That\'s FREEZING! ...No, now it\'s fine. Ugh.', 'Watch where you point that thing!', 'Okay. Okay, that\'s actually not bad. Shut up.'],
+    dressed: ['About time.', 'Right. Sorry I shouted. Maybe.'],
+    admit: ['Ha! Finally! ...Sorry for yelling. Thanks.', 'There. Was that so hard? Thank you.'],
+    deny: ['WHAT?! After all that?!', 'You\'re kidding me. You are KIDDING me!', 'You absolute— no. No! I\'m not going back out there!'],
+    chatter: ['How much LONGER?', 'If one more thing goes wrong today, I swear...', 'Breathe. Just breathe. ...Is this taking forever on purpose?'],
+  },
+  energetic: {
+    greet: ['Hi! Hi! Wow, it\'s so big up close!', 'Hello! I ran the last mile. Couldn\'t help it!', 'Hey! Is this it? Is this the Haven? Amazing!'],
+    whereGo: ['On it!', 'That way? Okay! Going!', 'Ha, right, sorry, I almost went the wrong way!'],
+    strip: ['Oh! Okay! Quick change, I can do quick!', 'Ha, everything? Sure! Let\'s go!', 'Wow, okay, very thorough! I like it!'],
+    hose: ['Woo! That\'s cold! And great!', 'Ha! It tickles!', 'Can I do a spin? I\'m doing a spin!'],
+    dressed: ['Done! That was fast, right?', 'Ready ready ready!'],
+    admit: ['YES! Thank you thank you thank you!', 'Woo! Bye! See you inside!'],
+    deny: ['Wait, what? No, no, I can do better, let me try again!', 'Oh... oh. Really? Okay... okay...'],
+    chatter: ['Is it my turn yet?', 'I could run around this whole room ten times right now.', 'Do you ever get to go outside? Like, for fun?'],
+  },
+  drunk: {
+    greet: ['Heyyy... officer. Officer! *hic* Hello.', 'Is this the... the gate? It\'s a very nice gate.', 'Evening! Or morning. One of those.'],
+    whereGo: ['Down... there. Riiight. Got it.', 'Which one? The left one? Both of them?', 'I\'m going, I\'m going... *hic*'],
+    strip: ['Ooh, getting comfortable, are we? Hehe.', 'Everything? Ha... sure, why not. *hic*', 'Whoa, room\'s spinning a bit. Hold on.'],
+    hose: ['Wheee! Oh, that sobers you right up.', 'Brrr! That\'s... *hic* ...refreshing.', 'Is it raining? Indoors? Wow.'],
+    dressed: ['Am I... is this inside out? Who cares.', 'Thanks, pal. You\'re a good pal.'],
+    admit: ['You\'re the best officer I ever met! I love you, man!', 'Drinks on me! ...I have no money. Thanks though!'],
+    deny: ['Aw, come onnn... just one more chance?', 'Wha...? No. No no no. *hic* That\'s not fair.'],
+    chatter: ['Has anyone seen my flask? I had a flask.', 'I\'m not drunk. I\'m... relaxed.', '*hic* Sorry. *hic*'],
+  },
+  flirt: {
+    greet: ['Well, hello there, officer.', 'Nobody told me the guards here were this cute.', 'Hi. Come here often? Oh, right, you work here.'],
+    whereGo: ['Anything you say.', 'Are you going to walk me there? No? Shame.', 'Lead on. I\'ll follow you anywhere.'],
+    strip: ['Oh? Buy me dinner first.', 'If you wanted to see, you could have just asked.', 'Mm. Enjoy the view.'],
+    hose: ['Careful with that thing.', 'Mm, warm. You\'re good at this.', 'Ha! That\'s one way to get my attention.'],
+    dressed: ['Shame to cover up, isn\'t it?', 'Thanks, handsome. Or pretty. Whichever you prefer.'],
+    admit: ['You won\'t regret it. Come find me sometime.', 'Thank you, officer. I owe you one. A big one.'],
+    deny: ['Oh, come on. We were getting along so well.', 'Not even a wink? Cold.'],
+    chatter: ['So... what do you do for fun when you\'re not strip-searching strangers?', 'You\'ve got nice hands. Very steady.', 'Are you this serious all the time?'],
+  },
+  competitive: {
+    greet: ['Hi. How fast does the average person get through here? I\'ll beat it.', 'Officer. I\'m guessing I\'m the healthiest one you\'ve seen today.', 'Let\'s do this.'],
+    whereGo: ['Watch how fast I get there.', 'Easy.', 'Right. Timing myself.'],
+    strip: ['Bet I can get undressed faster than anyone today.', 'Fine. I\'ve been through worse checkpoints. Way worse.', 'Ready. First try.'],
+    hose: ['Is that all? I\'ve showered under a waterfall.', 'Cold? This isn\'t cold.', 'How long does everybody else last? Longer than this?'],
+    dressed: ['Done. Record time, right?', 'Beat that.'],
+    admit: ['Ha! Knew I\'d pass. Top marks?', 'Thank you. I bet I\'m the best one you\'ve let in.'],
+    deny: ['No. I don\'t lose. Check again.', 'This isn\'t over. I\'ll come back and pass next time.'],
+    chatter: ['How many people have you denied today? Just curious.', 'I could do your job, you know. Probably faster.', 'Did the last guy take longer than me? He did, didn\'t he.'],
+  },
+  tsundere: {
+    greet: ['What? I\'m not here because I need help or anything.', 'Hmph. Don\'t get the wrong idea, I just happened to be passing.', 'Just... get on with it.'],
+    whereGo: ['I know where to go! ...Thanks.', 'I wasn\'t lost. I was looking around.', 'Fine. Don\'t watch me walk.'],
+    strip: ['D-don\'t look! I mean... do your job, but don\'t look!', 'Ugh! It\'s not like I care if you see. I don\'t!', 'If you tell anyone about this, I\'ll... I\'ll be very annoyed!'],
+    hose: ['It\'s not like it feels nice or anything. ...It does.', 'Hey! Warn me first, idiot!', 'Hmph. Acceptable.'],
+    dressed: ['Th-thanks. Not that I needed help.', 'Don\'t expect me to thank you. ...Thank you.'],
+    admit: ['I-it\'s not like I\'m happy about it! ...Okay, I am. A bit.', 'Hmph. About time you saw sense. ...Thanks.'],
+    deny: ['F-fine! I didn\'t want to come in anyway!', 'Idiot! You\'ll... you\'ll regret this! ...Please?'],
+    chatter: ['Stop looking at me. ...You weren\'t? Well, good.', 'I\'m not nervous. You\'re nervous.', 'This place is stupid. It\'s fine. It\'s actually nice. Shut up.'],
+  },
 };
 // extra reasons people give for coming, by personality
 export const TRAIT_PURPOSES = {
@@ -256,11 +316,17 @@ export const TRAIT_PURPOSES = {
   polite: ['I hope to offer my services as a tutor, if there is need.', 'I have family inside, and I would very much like to see them.'],
   calm: ['To live somewhere stable. That is all.', 'My settlement disbanded. This seemed the sensible choice.'],
   shy: ['I... I just want somewhere safe.', 'My friend is inside. She said it is nice.'],
+  hothead: ['Because the last place threw me out, alright? It was not my fault.', 'To start over. Somewhere people don\'t wind me up.'],
+  energetic: ['I want to see everything! And help! I\'m a fast worker!', 'There\'s nothing left to do out there. I need something to do!'],
+  drunk: ['The tavern burned down. Tragic. *hic*', 'I heard you have a brewery. Do you have a brewery?'],
+  flirt: ['I heard the Haven has the best-looking guards. I had to check.', 'Looking for a fresh start. And maybe someone to share it with.'],
+  competitive: ['Everyone said I would never make it here. I did. Fastest of my caravan.', 'They say the Haven only takes the best. So, here I am.'],
+  tsundere: ['N-no reason! I was just... in the area.', 'It\'s not like I missed having a roof. I just want one.'],
 };
 
 // ---- body moisture, fear and underwear impressions ---------------------------------------
 // personality → how they handle embarrassment
-export const TONE = { shy: 'shy', nervous: 'shy', polite: 'shy', friendly: 'bold', proud: 'bold', cheerful: 'bold', chatty: 'bold', grumpy: 'gruff', suspicious: 'gruff', stoic: 'gruff', weary: 'gruff', calm: 'gruff', coward: 'shy' };
+export const TONE = { shy: 'shy', nervous: 'shy', polite: 'shy', friendly: 'bold', proud: 'bold', cheerful: 'bold', chatty: 'bold', grumpy: 'gruff', suspicious: 'gruff', stoic: 'gruff', weary: 'gruff', calm: 'gruff', coward: 'shy', hothead: 'gruff', energetic: 'bold', drunk: 'bold', flirt: 'bold', competitive: 'bold', tsundere: 'shy' };
 // wetting themselves out of sheer terror
 export const SOIL_LINES = {
   shy: ["Oh no... oh no, no, no...", "I— I'm so sorry... I couldn't... I was so scared...", "Please don't look at me. Please.", "I want to disappear..."],
