@@ -28,6 +28,8 @@ import { CATEGORY_LABEL } from './vrm/modelConfig.js';
 import { Proxies } from './proxies.js';
 import * as FX from './vrm/fx.js';
 import { makeResident } from './haven/residents.js';
+import { imprison } from './haven/jail.js';
+import { begLine } from './speech/jail.js';
 import { Haven } from './haven/haven.js';
 import { interrogationScript } from './interrogation.js';
 import { Moments } from './moments.js';
@@ -1796,9 +1798,12 @@ export class Game {
       const door = choice === 'admit' ? this.world.doors.haven : this.world.doors.waste;
       const dpos = choice === 'admit' ? SPOTS.havenDoor : SPOTS.wasteDoor;
       await (moment ? moment() : sleep(1200));
-      door.set(1); audio.bigDoor();
-      await this.walkPath(ch, [new THREE.Vector3(dpos.x, 0, dpos.z - 0.9), new THREE.Vector3(dpos.x, 0, dpos.z + 1.2)], WALK);
-      door.set(0);
+      // sent back to the wasteland: the desperate beg to be locked up inside instead
+      const refuge = choice === 'deny' && await this.begForCell(run);
+      const dr = refuge ? this.world.doors.haven : door, dp = refuge ? SPOTS.havenDoor : dpos;
+      dr.set(1); audio.bigDoor();
+      await this.walkPath(ch, [new THREE.Vector3(dp.x, 0, dp.z - 0.9), new THREE.Vector3(dp.x, 0, dp.z + 1.2)], WALK);
+      dr.set(0);
       this.finishRun(run, choice);
     } else if (choice === 'tank') {
       this.favor(run, -8);
@@ -1888,9 +1893,14 @@ export class Game {
   // Exit on foot to the Haven or the wasteland, then remove the character.
   async walkOut(run, admit) {
     const ch = run.ch;
-    const door = admit ? this.world.doors.haven : this.world.doors.waste;
-    const dpos = admit ? SPOTS.havenDoor : SPOTS.wasteDoor;
+    let door = admit ? this.world.doors.haven : this.world.doors.waste;
+    let dpos = admit ? SPOTS.havenDoor : SPOTS.wasteDoor;
     await this.walkPath(ch, [new THREE.Vector3(dpos.x, 0, dpos.z - 0.9)], WALK);
+    // at the wasteland door, the desperate may beg for a cell instead
+    if (!admit && await this.begForCell(run)) {
+      door = this.world.doors.haven; dpos = SPOTS.havenDoor;
+      await this.walkPath(ch, [new THREE.Vector3(dpos.x, 0, dpos.z - 0.9)], WALK);
+    }
     door.set(1); audio.bigDoor();
     await this.walkPath(ch, [new THREE.Vector3(dpos.x, 0, dpos.z + 1.2)], WALK);
     door.set(0);
@@ -1951,6 +1961,45 @@ export class Game {
     this.prepareNext();
     this.updateHUD();
     if (!this.interro) this.setObjective(this.queue.length ? 'Return to the booth and call the next visitor (the <b>NEXT · DECON</b> button).' : 'All visitors processed. Check the tanks in the Medical Lab, then press the desk button in the booth to end your shift.');
+  }
+
+  // a denied visitor, desperate enough, begs to be put in the Haven's holding cells rather than face
+  // the wasteland. Resolves true if the officer agrees (they're then held as a refugee).
+  async begForCell(run) {
+    if (this.app.tutorial || !run.ch) return false;
+    const s = run.spec, pers = s.personality || 'calm', P = personalityOf(s), ch = run.ch;
+    if (correctOutcome(s).tank && !s.cured) return false; // the sick aren't locked up with the healthy
+    const p = 0.06 + (run.fear || 0) * 0.3 + (P.coward ? 0.35 : 0) + ({ nervous: 0.15, shy: 0.1, weary: 0.15, drunk: 0.08, energetic: 0.05 }[pers] || 0)
+      + ((s.card?.days || 0) > 5 ? 0.08 : 0) - ({ proud: 0.05, stoic: 0.05, competitive: 0.05, suspicious: 0.04, tsundere: 0.03 }[pers] || 0);
+    if (Math.random() >= Math.min(0.75, p * (this.forceBeg ? 99 : 1))) return false;
+    ch.turnTarget = null;
+    ch.lookAt(this.engine.camera); ch.animator.lookTarget = this.engine.camera;
+    ch.face.flash('sad', 1, 4);
+    ch.animator.play(P.coward ? 'plead' : 'reachOut');
+    this.say(ch, begLine('beg', s, run.favor ?? 0));
+    await sleep(900);
+    const k = await this.moments.choose([['cell', 'Lock them in the holding cells'], ['out', '"No. Out."']], 12);
+    if (k !== 'cell') {
+      this.say(ch, begLine('begNo', s, run.favor ?? 0));
+      ch.animator.play('slump');
+      await sleep(1600);
+      return false;
+    }
+    this.say(ch, begLine('begYes', s, run.favor ?? 0));
+    ch.face.flash('happy', 0.6, 3); ch.animator.play('nod');
+    this.favor(run, 40);
+    run.refuge = true;
+    if (!this.app.tutorial) {
+      try {
+        const r = makeResident(this, run, 'refuge');
+        imprison(r, { kind: 'refuge', day: this.day });
+        this.residents = this.residents.filter((x) => x.id !== r.id);
+        this.residents.push(r);
+      } catch (e) { console.warn('refuge record', e); }
+    }
+    this.ui.toast(`${this.speakerName(ch)} will be held in the Haven's holding cells. Visit on your days off.`, 'warn', 6);
+    await sleep(1400);
+    return true;
   }
 
   // someone walks into the Haven: remember them for days off

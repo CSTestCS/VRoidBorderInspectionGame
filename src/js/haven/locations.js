@@ -109,13 +109,13 @@ function buildSquare(P) {
   });
   x = -17;
   let homeDoor = null;
-  let complexDoor = null;
-  for (const w of [7, 6, 6.5, 5, 7.5]) {
-    const first = x === -17;
-    const b = building(x + w / 2, 17, w, 6, first ? 12 : rng.float(7, 11), Math.PI, (x > 0 && !homeDoor) || first ? { doorAt: 0 } : {});
-    if (first) complexDoor = b.door; else if (b.door && !homeDoor) homeDoor = b.door;
+  let complexDoor = null, jailDoor = null;
+  [7, 6, 6.5, 5, 7.5].forEach((w, i) => {
+    const first = i === 0, last = i === 4;
+    const b = building(x + w / 2, 17, w, 6, first ? 12 : rng.float(7, 11), Math.PI, (x > 0 && !homeDoor) || first || last ? { doorAt: 0 } : {});
+    if (first) complexDoor = b.door; else if (last) jailDoor = b.door; else if (b.door && !homeDoor) homeDoor = b.door;
     x += w;
-  }
+  });
   { const b = building(-19.5, -9.5, 9, 5, 9, Math.PI / 2, { doorAt: 1 }); doors.push({ door: b.door, face: Math.PI / 2, to: 'library', label: 'Go into the Library', sign: 'LIBRARY', color: '#2a3a2a', fg: '#e8dcc0' }); }
   { const b = building(-19.5, 9.5, 9, 5, 10, Math.PI / 2, { doorAt: 0 }); doors.push({ door: b.door, face: Math.PI / 2, to: 'bathhouse', label: 'Go into the Bathhouse', sign: 'BATHHOUSE' }); }
   { const b = building(19.5, -7, 14, 5, 9.5, -Math.PI / 2, { doorAt: 2 }); doors.push({ door: b.door, face: -Math.PI / 2, to: 'workshop', label: 'Go into the Workshop', sign: 'WORKSHOP', color: '#3a3e44', fg: '#f0c060' }); }
@@ -157,6 +157,15 @@ function buildSquare(P) {
     P.exit(complexDoor, 'Apartments <span class="muted">(visit a resident)</span>', 'complex');
     P.exit(plate, 'Apartments <span class="muted">(visit a resident)</span>', 'complex');
     P.arrive.complex = { pos: new THREE.Vector3(cp.x, 0, cp.z - 1.3), yaw: 0 };
+  }
+  // the holding cells: those turned in to the Watch, and refugees who begged to be locked up
+  if (jailDoor) {
+    const jp = new THREE.Vector3(); jailDoor.getWorldPosition(jp);
+    jailDoor.material = P.std({ color: 0x3a3f44, metalness: 0.6, roughness: 0.5 });
+    const plate = P.box(1.8, 0.36, 0.04, P.std({ map: signTex(['HOLDING CELLS'], { w: 384, h: 100, font: 'bold 40px Georgia, serif', bg: '#2a2a2e', fg: '#e8e0c8' }) }), jp.x, 2.75, jp.z - 0.12, { ry: Math.PI, cast: false });
+    P.exit(jailDoor, 'Holding cells <span class="muted">(visit an inmate)</span>', 'jail');
+    P.exit(plate, 'Holding cells <span class="muted">(visit an inmate)</span>', 'jail');
+    P.arrive.jail = { pos: new THREE.Vector3(jp.x, 0, jp.z - 1.3), yaw: 0 };
   }
   // the Haven wall, looming over the rooftops to the north
   const wallMat = P.mat('wall', 'concrete', [12, 3], { color: 0x8d8a84 });

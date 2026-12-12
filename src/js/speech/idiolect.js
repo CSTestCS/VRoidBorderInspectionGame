@@ -194,7 +194,7 @@ export function restyle(text, I, opts = {}) {
   // what they call the officer
   if (I.words.address !== 'officer') s = s.replace(/(,\s+)officer(?=[.!?…])/g, (m, a) => (rnd() < I.pAddress ? a + I.words.address : m)).replace(/^Officer(?=[.!,])/, (m) => (rnd() < I.pAddress ? matchCase(m, I.words.address) : m));
   // grammar: formal people spell it out, slangy ones run it together
-  if (I.formal) for (const [a, b] of EXPAND) s = s.replace(new RegExp(`\\b${esc(a)}(?=\\s+(?!been\\b|got\\b|gotten\\b|gone\\b)[a-z])`, 'gi'), (m) => matchCase(m, b));
+  if (I.formal) for (const [a, b] of EXPAND) s = s.replace(new RegExp(`\\b${esc(a)}(?=\\s+(?!been\\b|got\\b|gotten\\b|gone\\b)[a-z])(?!\\s+[a-z]+\\?)`, 'gi'), (m) => matchCase(m, b));
   else if (rnd() < I.pSlang) for (const [re, b] of SLANG) s = s.replace(re, b);
 
   // the sentences themselves

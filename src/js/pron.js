@@ -9,6 +9,7 @@ import { MOTIVES } from './interrogation.js';
 import { speechWords } from './speech/haven.js';
 import { idiolectWords } from './speech/idiolect.js';
 import { gateWords } from './speech/gate.js';
+import { jailWords } from './speech/jail.js';
 
 export const pron = { words: {}, emphasis: {} };
 
@@ -45,6 +46,7 @@ export function speechCatalog() {
   for (const w of speechWords()) words.add(w);
   for (const w of idiolectWords()) words.add(w);
   for (const w of gateWords()) words.add(w);
+  for (const w of jailWords()) words.add(w);
   // voiced emotes (*sniff*, *giggle*...) so their sound can be set like any word
   for (const e of VOICED_EMOTES) addWords(e);
   words.delete('');

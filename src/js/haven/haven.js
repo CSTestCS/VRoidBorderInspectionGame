@@ -3,6 +3,7 @@
 // the next part of the day. Going home ends the day off and starts the next shift.
 import { HavenLife } from './life.js';
 import { AptMode } from './aptMode.js';
+import { JailMode, buildCell, imprison, inmatesOf, jailOf, progressOf } from './jail.js';
 import { Activities } from './activities.js';
 import { WORE_GIFT } from './apartment.js';
 import * as THREE from 'three';
@@ -203,11 +204,12 @@ export class Haven {
     this.player.enabled = false;
     this.ui.prompt('');
     const aptR = id.startsWith('apt:') ? this.game.residents.find((r) => 'apt:' + r.id === id) : null;
-    const title = aptR ? `${aptR.spec.card.first}'s apartment` : LOCATIONS[id].name;
+    const cellR = id.startsWith('cell:') ? this.game.residents.find((r) => 'cell:' + r.id === id) : null;
+    const title = aptR ? `${aptR.spec.card.first}'s apartment` : cellR ? `${cellR.spec.card.first}'s cell` : LOCATIONS[id].name;
     this.app.loading(`${title} · ${TIME_LABEL[this.time]}`, 0.1);
     this.game.moments.reset();
     this.clearPlace();
-    const P = aptR ? this.buildApt(aptR, from) : buildLocation(id, this.scene);
+    const P = aptR ? this.buildApt(aptR, from) : cellR ? buildCell(this.scene, cellR, this.dayKey) : buildLocation(id, this.scene);
     if (!aptR) this.aptInfo = null;
     this.aptTools(!!aptR);
     this.place = P;
@@ -225,12 +227,13 @@ export class Haven {
     }
     for (const pd of P.puddles) pd.material.opacity = wet ? 0.75 : 0;
     this.engine.setScene(this.scene);
-    const at = (from && (P.arrive?.[from] || (from.startsWith('apt:') && P.arrive?.complex))) || P.spawn;
+    const at = (from && (P.arrive?.[from] || (from.startsWith('apt:') && P.arrive?.complex) || (from.startsWith('cell:') && P.arrive?.jail))) || P.spawn;
     this.player.teleport(at.pos, at.yaw, -0.05);
     // residents
     const sched = scheduleResidents(this.game.residents, this.dayKey, this.time, this.weather);
-    const here = aptR ? [] : (this.forceAll ? this.game.residents.filter((r) => !r.gone && !(r.away > this.dayKey)).slice(0, 6) : sched[id] || []).filter((r) => r !== comp).slice(0, comp ? 5 : 6); // forceAll: testing
+    const here = aptR || cellR ? [] : (this.forceAll ? this.game.residents.filter((r) => !r.gone && !(r.away > this.dayKey)).slice(0, 6) : sched[id] || []).filter((r) => r !== comp).slice(0, comp ? 5 : 6); // forceAll: testing
     if (aptR) { await this.fillApt(P, seq); if (seq !== this._enterSeq) return; }
+    if (cellR) { try { await this.fillCell(P, seq); } catch (e) { console.warn('inmate', e); } if (seq !== this._enterSeq) return; }
     const spots = P.spots.slice();
     const srng = new RNG((this.dayKey * 31 + this.ti * 7 + id.length) >>> 0);
     let n = 0;
@@ -355,6 +358,11 @@ export class Haven {
     if (this.companion) { this.ui.objective(`${this.companion.knownName} is walking with you. Take ${sexed('{them}', this.companion.resident.spec.sex)} to the <b>tailor's stall</b> in the Market Square (east side).`); return; }
     const oc = openCases(this.game).length;
     const cases = oc ? `<br><span class="bad">${oc} open case${oc > 1 ? 's' : ''}</span> <span class="muted">(notice board in the Canteen · notebook: <kbd>${keyName(KB.idcard)}</kbd>)</span>` : '';
+    if (this.place.cell) {
+      const nm = this.place.cell.spec.card.first;
+      this.ui.objective(`${nm} is behind the bars. Press <kbd>E</kbd> near ${nm} to talk; the guard's ledger is on the desk.` + cases);
+      return;
+    }
     if (this.place.apt) {
       const nm = this.place.title.replace(/'s apartment$/, '');
       this.ui.objective((n ? `${nm} is home. Press <kbd>E</kbd> near ${nm} to talk or do something together; the hotbar works here.` : `${nm} isn't home. Look around, search furniture with <kbd>E</kbd>, and use your tools (hotbar).`) + cases);
@@ -404,6 +412,11 @@ export class Haven {
         h += `<div class="nb-closed"><s>${esc(caseHead(c))}</s> &mdash; ${esc(how)}</div>`;
       }
     }
+    const held = inmatesOf(g);
+    if (held.length) {
+      h += '<h4>Holding cells</h4>';
+      for (const r of held) { jailOf(r, g); const pr = progressOf(r); h += `<div class="nb-note">${esc(r.spec.card.first + ' ' + r.spec.card.last)}${r.jail.kind === 'refuge' ? ' <span class="nb-aside">(refuge)</span>' : ''} &mdash; ${pr.label.toLowerCase()} ${pr.reform}%</div>`; }
+    }
     const notes = (g.notebook || []).slice(-12).reverse();
     if (notes.length) { h += '<h4>Notes</h4>'; for (const n of notes) h += `<div class="nb-note"><span class="nb-aside">Day ${n.day}:</span> ${esc(n.text)}</div>`; }
     const page = el('div', { class: 'nb-page' }); page.innerHTML = h;
@@ -446,7 +459,7 @@ export class Haven {
     if (hits.length && (!best || hits[0].distance < best.distance)) {
       const exs = this.place.exits.filter((x) => x.mesh === hits[0].object);
       const ex = exs[0];
-      const act = (x) => () => (x.to === 'complex' ? this.openComplex() : x.to === 'dresser' || x.to.startsWith('look:') || x.to.startsWith('search:') ? this.aptAction(x) : this.travel(x.to));
+      const act = (x) => () => (x.to === 'complex' ? this.openComplex() : x.to === 'jail' ? this.openJail() : x.to === 'ledger' ? this.cellLedger() : this.place.cell && x.to.startsWith('look:') ? this.cellLook(+x.to.slice(5)) : x.to === 'dresser' || x.to.startsWith('look:') || x.to.startsWith('search:') ? this.aptAction(x) : this.travel(x.to));
       // in an apartment: one thing can be looked at, searched, or used
       if (this.place.apt && exs.length > 1) {
         best = { distance: hits[0].distance, label: exs.map((x) => this.aptLabel(x)).join(' · '), action: () => {
@@ -454,6 +467,7 @@ export class Haven {
         } };
         return best;
       }
+      if (this.place.cell || ex.to === 'jail') { best = { distance: hits[0].distance, label: ex.label, action: act(ex) }; return best; }
       if (this.place.apt || ex.to === 'complex') { best = { distance: hits[0].distance, label: this.place.apt ? this.aptLabel(ex) : ex.label, action: act(ex) }; return best; }
       best = ex.to === 'board' ? { distance: hits[0].distance, label: ex.label, action: () => this.openBoard() }
         : ex.to.startsWith('clue:') ? { distance: hits[0].distance, label: ex.label, action: () => this.examineClue(ex) }
@@ -514,6 +528,7 @@ export class Haven {
     return { dayKey: this.dayKey, weather: this.weather, time: this.time, place: this.place, residents: g.residents || [], news: g.havenNews || [], profile: (r) => profileOf(r, g.residents || []) };
   }
   talk(ch) {
+    if (this.place?.cell && this.place.cell === ch.resident) return this.cellTalk(ch);
     const r = ch.resident, g = this.game;
     const ctx = { day: this.dayKey, weather: this.weather, indoor: this.place.indoor, time: this.time };
     if (!ch.seated) ch.turnTarget = Math.atan2(this.player.pos.x - ch.root.position.x, this.player.pos.z - ch.root.position.z);
@@ -850,9 +865,10 @@ export class Haven {
     ch.face.flash('sad', 0.8, 4);
     g.moments.confession(ch);
     const turnIn = () => {
-      c.status = 'solved'; r.gone = 'arrested'; r.goneDay = this.dayKey;
+      c.status = 'solved';
+      imprison(r, { kind: 'arrested', day: this.dayKey, crime: c.kind, thing: c.kind === 'smuggling' ? caseThing(c) : null, victim: c.victim || null });
       g.credits += BOUNTIES[c.kind];
-      g.havenNews.push({ day: this.dayKey, text: `${ch.knownName} was arrested for ${caseCrime(c)}. The Council paid you ${BOUNTIES[c.kind]} cr.`, kind: 'ok' });
+      g.havenNews.push({ day: this.dayKey, text: `${ch.knownName} was arrested for ${caseCrime(c)} and is being held in the cells off the Market Square. The Council paid you ${BOUNTIES[c.kind]} cr.`, kind: 'ok' });
       this.ui.toast(`Case closed. Bounty: +${BOUNTIES[c.kind]} cr.`, 'ok', 5);
       ch.leaveAfterTalk = true;
       opts.replaceChildren();
@@ -1343,5 +1359,5 @@ export class Haven {
     this.engine.setScene(s.scene);
   }
 }
-Object.assign(Haven.prototype, AptMode, Activities);
+Object.assign(Haven.prototype, AptMode, JailMode, Activities);
 export { hipHeight, seatOffset, lookYaw };
