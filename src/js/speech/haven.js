@@ -307,10 +307,12 @@ export function helloBackLine(r, h = {}) { const ctx = ctxFor(r, h); return fres
 export function weatherLine(r, h) { const ctx = ctxFor(r, h); return freshest(() => make('weatherLine', ctx), hist(r)); }
 // someone else's news, passed on
 export function gossipLine(r, h) {
-  const others = (h.residents || []).filter((o) => o !== r && !o.gone && (o.threads || []).some((t) => t.s > 0));
+  // not about the speaker themselves (a feud or friendship with them is theirs to tell)
+  const told = (t) => t.s > 0 && !(t.k === 'tie' && t.o === r.id);
+  const others = (h.residents || []).filter((o) => o !== r && !o.gone && (o.threads || []).some(told));
   if (!others.length) return null;
   const o = others[Math.floor(Math.random() * others.length)];
-  const ts = o.threads.filter((t) => t.s > 0);
+  const ts = o.threads.filter(told);
   const t = ts[Math.floor(Math.random() * ts.length)];
   const f = threadFacts(t, h.residents || []);
   const ctx = ctxFor(r, h, { ...f, O: first(o), ...pron(o) });

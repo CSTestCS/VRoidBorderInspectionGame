@@ -55,7 +55,7 @@ export function tidy(s) {
     return (art[0] === 'A' ? want[0].toUpperCase() + want.slice(1) : want) + ' ' + w;
   });
   // capital letter to open each sentence
-  s = s.replace(/(^|[.!?…]\s+)([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/^(["'*]?)([a-z])/, (m, a, b) => a + b.toUpperCase());
+  s = s.replace(/(^|[.!?…]\s+)([a-z])/g, (m, a, b, off, str) => (str.slice(Math.max(0, off - 2), off + 1) === '...' || a.startsWith('…') ? m : a + b.toUpperCase())).replace(/^(["'*]?)([a-z])/, (m, a, b) => a + b.toUpperCase());
   return s;
 }
 
