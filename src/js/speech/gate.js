@@ -44,6 +44,52 @@ function facts(spec) {
 }
 const numWord = (n) => (n <= 12 ? ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'][n] + ' days' : n < 20 ? 'more than two weeks' : n < 30 ? 'nearly a month' : 'over a month');
 
+// why someone came: a reason (from their own story) told in different words each time
+const REASONS = {
+  water: ['[The water at our camp went bad|Our well ran dry|The water in {origin} turned bad|Everyone in {origin} was getting sick from the water]', '[We\'d been drinking rainwater for weeks|We were boiling puddle water to drink|The pump gave out and nobody could fix it|I need somewhere with clean water]'],
+  raiders: ['[Raiders burned my settlement|Raiders hit {origin}|They came at night and burned everything|The militia took {origin} apart]', '[There\'s nothing to go back to|They took the food, the tools, everything|I have nowhere else to go|I don\'t want to see that again]'],
+  caravan: ['[My caravan was attacked|We were jumped on the road|Our caravan got hit out past {road}]', '[I was the only one who got away|I ran and didn\'t look back|I don\'t know if anyone else made it]'],
+  loss: ['[I lost {lostWho}|I buried {lostWho} on the way|{lostWho} didn\'t make it|The road took {lostWho}]', '[It\'s just me now|They made me promise to keep going|I said I\'d get here for both of us|I don\'t want to talk about it much]'],
+  family: ['{kin} [is already inside|made it in|came through here before me|wrote to me from in here]', '[I want to be with {them} again|They said there\'s room for me|I just want to see {them}|I haven\'t seen {them} in so long]'],
+  skill: ['[I\'m a {skill}|I was a {skill} back in {origin}|I\'ve worked as a {skill} for years|I trained as a {skill}]', '[I can be useful in there|I can pull my weight|You must need a {skill}|Put me to work, I don\'t mind|I heard the Haven needs workers]'],
+  storms: ['[The storms are getting worse out there|The last storm took half our roofs|You can\'t live out there with the storms now]', '[I need walls around me|Please|Next one would\'ve taken us with it]'],
+  food: ['[There\'s no food left back home|The traders stopped coming|The fields failed again|We were down to {ate}]', '[That\'s how you know a town is dying|{origin} is dying|There\'s nothing left to eat out there]'],
+  radiation: ['[The radiation counts keep climbing back home|The counter wouldn\'t stop clicking in {origin}|The fallout reached {origin}]', '[I couldn\'t stay|Staying would\'ve killed me|I left while I still felt fine]'],
+  sickness: ['[The sickness reached our town|A fever went through {origin}|People started getting sick in {origin}]', '[I left before it got me|I got out while I still could|I\'m clean, I swear. I left early]'],
+  stalked: ['[Something is out there|Something was following the caravans|There\'s something in the dark out there]', '[I had to get away|I\'m not going back out there|It doesn\'t stop at night]'],
+  kids: ['[I want my kids to grow up somewhere with walls|My kids deserve walls around them|The children need somewhere safe]', '[That\'s all I want|I\'ll do anything for that|They\'re all that matters]'],
+  broadcast: ['[A radio broadcast said the Haven was taking people in|I heard it on the radio|They said this is the last safe city|They said the Haven is the only safe place left]', '[So here I am|I hope it\'s true|Is it true?|I had to see for myself]'],
+  alone: ['[I\'ve got nobody left out there|There\'s no one left|Everyone I knew is gone]', '[Nobody|This is all there is now|So, here I am]'],
+  cutoff: ['[The bridge near {origin} collapsed|The road out of {origin} washed away|We were cut off for months]', '[Nobody could get in or out|The supplies stopped coming|I finally found a way through]'],
+  tired: ['[I\'ve been walking for {days}|I\'m so tired|I haven\'t slept properly in weeks|I\'m tired of being afraid every night]', '[I just want to sleep somewhere safe|I can\'t go any further|I don\'t want to keep watch any more]'],
+  fresh: ['[New start|Everyone deserves a fresh start|There\'s nothing left to do out there|My settlement broke up]', '[Right?|I want to see everything|This seemed the sensible choice|I heard there\'s music inside]'],
+  roof: ['[My roof fell in|My house came down around me]', '[Happy?|There. Satisfied?|Simple as that]'],
+  worse: ['[Because everywhere else is worse|What else is there]', '[Obviously|Isn\'t it obvious?]'],
+  evasive: ['[Why do you need to know?|Same as everyone. Safety. Supposedly|What kind of question is that?]', '[Next question|Does it matter?|You first]'],
+  thrown: ['[The last place threw me out|They kicked me out of {origin}]', '[It wasn\'t my fault, alright?|Long story. Not my fault|I want to start over somewhere people don\'t wind me up]'],
+  goat: ['[Well, it\'s a long story|Oh, where do I start]', '[It starts with a goat|There was a goat involved. And a well|Everyone at the market said I should come]'],
+  brewery: ['[The tavern burned down|My bar closed. Burned. Tragic]', '[*hic*|Do you have a brewery? I heard you have a brewery]'],
+  flirt: ['[I heard the Haven has the best-looking guards|Looking for a fresh start]', '[I had to check|And maybe someone to share it with|So far, so good]'],
+  prove: ['[Everyone said I\'d never make it here|They say the Haven only takes the best]', '[I did. Fastest of my caravan|So, here I am|Beat everyone else here, too]'],
+  tsun: ['[N-no reason!|It\'s not like I missed having a roof]', '[I was just in the area|I just... want one. That\'s all|D-don\'t read into it]'],
+  safe: ['[I just want somewhere safe|A bed and four walls|Somewhere I don\'t have to keep watch|Safety, same as everyone]', '[That\'s all|I don\'t want much|Is that too much to ask?]'],
+};
+const REASON_RE = [['goat', /goat|market said/], ['brewery', /tavern|brewery/], ['flirt', /best-looking|share it with/], ['prove', /never make it|only takes the best/], ['tsun', /no reason|not like i missed/],
+  ['evasive', /why do you need|supposedly/], ['thrown', /threw me out|wind me up/], ['roof', /roof fell/], ['worse', /everywhere else is worse/], ['stalked', /something is out there|following/],
+  ['loss', /didn't make it|buried|passed|killed|fever/], ['water', /water|well ran dry/], ['caravan', /caravan was attacked/], ['raiders', /raider|militia/], ['family', /inside|made it in|be with|join/],
+  ['skill', /medic|teacher|tutor|cook|farm|generator|engineer|gardens|plants|workers|can work|skills|fast worker/], ['storms', /storm/], ['food', /food|traders/], ['radiation', /radiation/],
+  ['sickness', /sickness/], ['kids', /kids|children/], ['broadcast', /broadcast|was told|they said|last safe/], ['alone', /nobody/], ['cutoff', /bridge|cut off/],
+  ['tired', /walking|sleep|tired|afraid|keep watch|drainpipe|kill me|go any further/], ['fresh', /new start|one, right|nothing left to do|stable|disbanded|sensible|music|see everything|start over/]];
+const SKILL_RE = [[/medic/, 'medic'], [/teacher/, 'teacher'], [/tutor/, 'tutor'], [/cook/, 'cook'], [/farm|grow food/, 'farmer'], [/generator|wires|radios/, 'mechanic'], [/engineer/, 'engineer'], [/gardens|plants/, 'gardener']];
+function reasonOf(spec, f) {
+  const p = (spec.answers?.purpose || '').toLowerCase();
+  let reason = REASON_RE.find(([, re]) => re.test(p))?.[0] || 'safe';
+  if (reason === 'loss' && f.who === 'my caravan') reason = 'caravan';
+  return { reason, skill: SKILL_RE.find(([re]) => re.test(p))?.[1] || f.job, kin: f.who && f.who !== 'my caravan' ? f.who : 'my family', lostWho: f.who && f.who !== 'my caravan' ? f.who : 'my family', them: /sister|mother|wife/.test(f.who) ? 'her' : /brother|father|husband/.test(f.who) ? 'him' : 'them' };
+}
+const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const ageWord = (n) => (n < 20 ? NUM[n] : TENS[Math.floor(n / 10)] + (n % 10 ? '-' + NUM[n % 10] : ''));
 // ------------------------------------------------------------------------------------------------
 const G = {
   // ---- small parts used everywhere
@@ -434,6 +480,71 @@ const G = {
     { t: '[Is there {miss} in there?|First thing I want inside is {miss}|I\'d trade anything for {miss}].' },
     { t: '[All I brought was {carry}|I left with {carry}. That\'s it]. [Funny what you keep|Travel light, they say].' },
   ],
+
+  // ---- answers on the intercom: the same facts, never the same words
+  hes: ['Uh... ', 'It is... ', 'Um, ', 'My name? ', 'Right, it is ', 'Oh, uh, ', 'Er... ', 'Hm? Oh. '],
+  nameA: [
+    { t: '{first} {last}.', w: 2 },
+    { t: '[It\'s|My name is|My name\'s|I\'m] {first} {last}.', w: 2 },
+    { t: '{first} {last}, {addr}.' },
+    { t: '{first} {last}. [Same as on the card|It\'s all on the card|Like it says there].' },
+    { t: '[Um|Uh], {first} {last}.', if: T('shy') },
+    { t: '{first}... {first} {last}. [Sorry|Sorry, the glass|Sorry, I\'m nervous]...', if: T('shy') },
+    { t: '{first} {last}! [Nice to meet you!|Pleasure!|Remember it, I might be famous one day.|Good name, right?]', if: T('bold') },
+    { t: '{last}. {first} {last}.', if: T('bold', 'gruff') },
+    { t: '{first} {last}. [Next question.|Write it down.|It\'s on the card, isn\'t it?|Same as yesterday.]', if: T('gruff') },
+    { t: '{first} {last}. [My friends call me {first}|Most people just say {first}|{first} is fine].', if: T('bold', 'shy') },
+  ],
+  nameHes: [
+    { t: '{hes}{first} {last}.', w: 2 },
+    { t: '{first}... [{last}|uh, {last}]. Yes. {first} {last}.' },
+    { t: '[My name?|Name. Right.|Oh, my name.] [{first} {last}.|It\'s {first}... {last}.]' },
+    { t: '{first} {last}. [Why, is something wrong?|Is that... not what it says?|That\'s what it says, right?]' },
+    { t: '[It\'s|I\'m]... {first}. {first} {last}. [Sorry, long day|Sorry, I\'m tired].' },
+  ],
+  askName: [{ t: '{nameHes}', if: has('hes'), w: 6 }, { t: '{nameA}' }],
+  dobA: [
+    { t: '{date}.', w: 2 },
+    { t: '[It\'s|Born|Born on|I was born on] {date}.', w: 2 },
+    { t: '{date}. [That makes me {age}|I\'m {age}|{age} this year, if I\'ve counted right|I\'ll be {age1} soon, I think].' },
+    { t: '{date}. [Nobody\'s asked me that in years|I haven\'t had a birthday cake in years|Haven\'t celebrated it in a long time].' },
+    { t: '{date}... [I think that\'s right|Yes, that\'s right]. [Sorry|Yes].', if: T('shy') },
+    { t: '{date}. [It\'s on the card|Same as the card|Check the card].', if: T('gruff') },
+    { t: '{date}! [Bit of an old one, me.|Still young at heart, though.|Don\'t say it, I know.]', if: and(T('bold'), has('older')) },
+    { t: '{date}! [I know, I look older.|Young and fresh, that\'s me.|Practically a baby.]', if: and(T('bold'), not(has('older'))) },
+  ],
+  dobHes: [{ t: '{date}. ...Yes. {date}.' }, { t: '[Uh|Um], {date}? {date}. Yes.' }, { t: '[My birthday? Right.|Birthday.] {date}.' }],
+  askDob: [{ t: '{dobHes}', if: has('shaky') }, { t: '{dobA}', w: 2 }],
+  originA: [
+    { t: '{origin}.', w: 2 },
+    { t: '[From|I\'m from|All the way from|I came from|Up from|Out of] {origin}.', w: 2 },
+    { t: '{origin}. [It took {days}|{days} on foot|I {how}].' },
+    { t: '{origin}. [You know it?|Ever heard of it?|Not much left of it now.|It was nice, once.|Nobody stays there any more.]' },
+    { t: '[From|Came up from] {origin}, [past {road}|by way of {road}|the long way round].' },
+    { t: '{origin}. [Long way.|It\'s on the card.|Why?]', if: T('gruff') },
+    { t: '{origin}! [Ever been? Don\'t bother.|Lovely place. Was.|Best sunsets anywhere.]', if: T('bold') },
+    { t: '{origin}... [it\'s a long way from here|I walked the whole way].', if: T('shy') },
+  ],
+  originHes: [{ t: '{origin}. ...Yes, {origin}.' }, { t: '[Uh|Um], {origin}. [Mostly.|Near there, anyway.]' }, { t: 'From... {origin}. Yes.' }],
+  askOrigin: [{ t: '{originHes}', if: has('shaky') }, { t: '{originA}', w: 3 }],
+  // why they came: the reason is theirs (from the visitor's story), the telling changes every time
+  whyA: Object.entries(REASONS).map(([id, [a]]) => ({ t: a, if: eq('reason', id) })),
+  whyB: Object.entries(REASONS).map(([id, [, b]]) => ({ t: b, if: eq('reason', id) })),
+  wantIn: [
+    { t: '[Please let me in.|I hope there\'s room.|Please.|I\'ll work hard, I promise.|I won\'t be any trouble.]', if: T('shy') },
+    { t: '[So, can I come in?|Let\'s hope it\'s worth it!|I\'m ready for something better.|That\'s the plan, anyway.]', if: T('bold') },
+    { t: '[That\'s all.|That\'s it.|Good enough?|There. Happy?]', if: and(T('gruff'), not(eq('reason', 'loss', 'caravan', 'kids', 'alone'))) },
+    { t: '[That\'s all.|That\'s it.|...|Can we move on?]', if: and(T('gruff'), eq('reason', 'loss', 'caravan', 'kids', 'alone')) },
+  ],
+  nowHere: [{ t: '[And here I am.|Best thing I ever did, probably.|So far, so good.|It\'s better in here. Mostly.|No regrets. Well, a few.]' }],
+  askWhy: [
+    { t: '{whyA}. {whyB}.', w: 3 },
+    { t: '{whyA}. {whyB}. {wantIn}', if: not(has('past')), w: 1.5 },
+    { t: '{whyA}. {whyB}. {nowHere}', if: has('past') },
+    { t: '[Honestly?|Why?|The truth?|Where do I start...] {whyA}. {whyB}.' },
+    { t: '{whyA}... {whyB}.', if: T('shy') },
+    { t: '{whyA}. [{roadBit}|{whyB}.]', w: 0.7 },
+  ],
 };
 
 // ---- what each moment feels like, for the personality touches below
@@ -446,6 +557,7 @@ const MOOD = {
   confiscate: 'annoyed', returnItem: 'thanks', packageFound: 'plead', tickPull: 'pain', tickBurrow: 'pain', sweat: 'embarrassed', sweatHeat: 'annoyed', terrified: 'scared',
   soilAfter: 'embarrassed', soilClothes: 'embarrassed', soilExposed: 'embarrassed', sheer: 'embarrassed', bare: 'embarrassed', bareStare: 'embarrassed', bareArms: 'embarrassed',
   defiant: 'defiant', uw: 'embarrassed', chatter: 'chat', soil: 'embarrassed', soilArrived: 'embarrassed', greet: null,
+  askName: null, askDob: null, askOrigin: null, askWhy: null,
 };
 // how a remove line changes with the garment: tops and bottoms are the awkward ones
 const moodOf = (kind, ctx) => (kind === 'remove' && ['top', 'bottom', 'onepiece'].includes(ctx.cat) ? 'embarrassed' : MOOD[kind]);
@@ -495,6 +607,8 @@ export function gateLine(kind, run, game, extra = {}) {
     tone: toneOf(spec), pers: spec.personality, band: favor > 35 ? 'friendly' : favor < -35 ? 'hostile' : 'neutral', female: spec.sex !== 'male',
     rainy: !!game?.rainy, days: numWord(f.roadDays), wear: 'clothes', adult: spec.sex === 'male' ? 'man' : 'woman', ...f,
     hello: w.hello, addr: w.address, thanks: w.thanks, yes: w.yes, good: w.good,
+    ...reasonOf(spec, f), hes: spec.problems?.includes('invalidName'), shaky: spec.problems?.includes('invalidDetails') && Math.random() < 0.5,
+    age: ageWord(spec.identity?.age || 30), age1: ageWord((spec.identity?.age || 30) + 1), older: (spec.identity?.age || 30) >= 40,
     ...extra,
   };
   const mood = moodOf(kind, ctx), fl = FLAIR[ctx.pers]?.[mood];
@@ -508,4 +622,10 @@ export function gateLine(kind, run, game, extra = {}) {
   return freshest(make, (run.saidLog ||= []));
 }
 
-export const gateWords = () => tableWords(G, FLAIR, HOW, ROAD, SAW, ATE, CARRY, MISS, WHO_RE.map((x) => x[1]));
+export const gateWords = () => tableWords(G, REASONS, FLAIR, HOW, ROAD, SAW, ATE, CARRY, MISS, WHO_RE.map((x) => x[1]));
+
+// why they came, told again later (in the Haven): the same reason, in the past tense
+export function purposeLine(spec, history) {
+  const run = { spec, favor: 0, saidLog: history };
+  return gateLine('askWhy', run, null, { past: true });
+}

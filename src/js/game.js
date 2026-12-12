@@ -482,7 +482,7 @@ export class Game {
 
   // a line built from the visitor's own story (speech/gate.js) most of the time; the written pools otherwise
   // a built line for a moment of the inspection (speech/gate.js); now and then null, and the written pool has its turn
-  gate(kind, run, p = 0.9, extra = {}) { if (!run?.spec || Math.random() > p) return null; try { return gateLine(kind, run, this, extra) || null; } catch (e) { console.warn('gate line', e); return null; } }
+  gate(kind, run, p = 1, extra = {}) { if (!run?.spec || Math.random() > p) return null; try { return gateLine(kind, run, this, extra) || null; } catch (e) { console.warn('gate line', e); return null; } }
 
   // pools are arrays, or { neutral, friendly, hostile } chosen by the visitor's favor
   // trait: a TRAIT_LINES key; the visitor's personality has its own lines for it most of the time
@@ -798,7 +798,7 @@ export class Game {
     if (!lines) return null;
     const rank = { embarrassing: 0, silly: 1, plain: 2, sporty: 2, cute: 3, elegant: 3, sexy: 3 };
     const own = f.own !== f.typical ? ((rank[f.own] ?? 2) > (rank[f.typical] ?? 2) ? 'better' : 'worse') : null;
-    let line = this.gate('uw', run, 0.85, { feel: imp, own });
+    let line = this.gate('uw', run, 1, { feel: imp, own });
     if (!line) { line = pick(lines); if (own && Math.random() < 0.6) line = pick(UW_OWN[own]) + ' ' + line; }
     // feelings: how embarrassing it is for this person, and what it shows on their face
     const shame = { plain: 0.15, sporty: 0.15, elegant: 0.3, cute: 0.5, silly: 0.6, sexy: 0.7, embarrassing: 0.95 }[imp] ?? 0.3;
@@ -1088,13 +1088,21 @@ export class Game {
         setTimeout(() => { if (run.ch) run.ch.animator.lookWeight = 0.7; }, 1300);
       }
     };
+    // every answer is built for this visitor (speech/gate.js): the facts stay, the words change;
+    // the template marks the name, date and place so the voice says them as set in the pronunciation editor
+    const [first, ...rest] = s.answers.name.split(' '), last = rest.join(' ');
+    const date = spokenDate(s.answers.dob), origin = s.answers.origin;
+    const facts = { first, last, date, origin };
+    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const templ = (line) => line && Object.entries(facts).reduce((t, [k, v]) => (v ? t.replace(new RegExp(`(^|[^A-Za-z])${esc(v)}(?![A-Za-z])`, 'g'), `$1{${k}}`) : t), line);
+    const built = (kind, fallback) => this.gate(kind, run, 1, facts) || fallback();
     const Q = [
-      ['name', 'State your full name.', () => (s.problems.includes('invalidName') ? pick(NAME_HESITATE) : '') + s.answers.name + '.', () => (s.problems.includes('invalidName') ? '{hesitate}{first} {last}.' : '{first} {last}.')],
-      ['dob', 'What is your date of birth?', () => spokenDate(s.answers.dob) + '.', () => '{date}.'],
-      ['origin', 'Where are you travelling from?', () => `${s.answers.origin}.`, () => '{origin}.'],
-      ['purpose', 'Why do you want to enter the Haven?', () => s.answers.purpose],
-      ['contraband', 'Are you carrying any weapons or contraband?', () => (liarWeapon ? this.gate('cleanLie', run) || pick(NO_CONTRABAND_LIE) : this.gate('clean', run) || pick(NO_CONTRABAND))],
-      ['bitten', 'Have you been bitten, or exposed to radiation?', () => (infected && Math.random() < 0.7 ? this.gate('healthyLie', run) || pick(NO_BITE_LIE) : this.gate('healthy', run) || pick(NO_BITE))],
+      ['name', 'State your full name.', () => built('askName', () => (s.problems.includes('invalidName') ? pick(NAME_HESITATE) : '') + s.answers.name + '.'), templ],
+      ['dob', 'What is your date of birth?', () => built('askDob', () => date + '.'), templ],
+      ['origin', 'Where are you travelling from?', () => built('askOrigin', () => `${origin}.`), templ],
+      ['purpose', 'Why do you want to enter the Haven?', () => built('askWhy', () => s.answers.purpose)],
+      ['contraband', 'Are you carrying any weapons or contraband?', () => (liarWeapon ? built('cleanLie', () => pick(NO_CONTRABAND_LIE)) : built('clean', () => pick(NO_CONTRABAND)))],
+      ['bitten', 'Have you been bitten, or exposed to radiation?', () => (infected && Math.random() < 0.7 ? built('healthyLie', () => pick(NO_BITE_LIE)) : built('healthy', () => pick(NO_BITE)))],
     ];
     const list = el('div', { class: 'col qlist' });
     for (const [id, q, a, tpl] of Q) {
@@ -1113,7 +1121,7 @@ export class Game {
           if (id === 'bitten' && infected) nervousTell();
           if (id === 'name' && s.problems.includes('invalidName')) nervousTell();
           add('Visitor', ans);
-          this.say(run.ch, ans, null, tpl ? tpl() : null);
+          this.say(run.ch, ans, null, tpl ? tpl(ans) : null);
           if (id === 'contraband' || id === 'bitten') run.ch.animator.play('shake');
           else if (id === 'purpose') run.ch.animator.play(Math.random() < 0.5 ? 'shrug' : 'explain');
           else if (Math.random() < 0.5) run.ch.animator.play('nod');
@@ -1496,7 +1504,6 @@ export class Game {
     const n = String(it.name || '').toLowerCase();
     const noun = /skirt/.test(n) ? 'skirt' : /short/.test(n) ? 'shorts' : /legging|tights/.test(n) ? (/tights/.test(n) ? 'tights' : 'leggings') : /jean/.test(n) ? 'jeans' : /trouser|slack/.test(n) ? 'trousers' : /pant/.test(n) ? 'pants' : null;
     const pick = (p) => fresh(p).replace('My {bottom}', noun ? `My ${noun}` : 'Those').replace('{bottom}', noun || 'those');
-    const ownStrip = TRAIT_LINES[run.spec.personality]?.strip;
     // underwear that just came into view (each piece once)
     const worn = this.removableItems().filter((o) => !o.removed);
     run.uwSeen = run.uwSeen || {};
@@ -1516,9 +1523,8 @@ export class Game {
     // built for this garment and this person (speech/gate.js); the written pools now and then
     const gkind = allOff && shy ? 'removeLast' : run.expects && !shy ? (first ? 'stripExpect' : 'removeExpect') : first && !embarrassing ? 'stripSurprise' : 'remove';
     const gx = { g: noun || garmentWord(it), cat: key.replace(/_[fm]$/, '') };
-    const built = () => this.gate(gkind, run, 0.9, gx) || pick(pool);
-    if (first && ownStrip && Math.random() < 0.25) this.say(ch, pick(ownStrip), undefined, null, { interrupt: startled });
-    else if (startled && embarrassing) this.say(ch, (this.gate('stripSurprise', run) || pick(REACT.stripSurprise)) + ' ' + (this.gate('remove', run, 0.9, gx) || pick(pool)), undefined, null, { interrupt: true });
+    const built = () => this.gate(gkind, run, 1, gx) || pick(pool);
+    if (startled && embarrassing) this.say(ch, (this.gate('stripSurprise', run) || pick(REACT.stripSurprise)) + ' ' + (this.gate('remove', run, 1, gx) || pick(pool)), undefined, null, { interrupt: true });
     // don't talk over every single sock; plain items only sometimes get a comment
     else if (shy || first || Math.random() < (run.expects ? 0.35 : 0.6)) this.say(ch, built());
     if (first && !run.expects) { ch.face.flash('surprised', 0.8, 1.6); an.play('recoil'); }
@@ -2811,7 +2817,7 @@ export class Game {
       const near = this.player.pos.distanceTo(run.ch.root.position) < 6;
       if (near && run.quietT > 14 && Math.random() < dt * (P.chatter || 0.2) * 0.1) {
         run.quietT = 0;
-        const l = this.gate('chatter', run, 0.8) || this.pickLine(IDLE_CHATTER, run, 'chatter');
+        const l = this.gate('chatter', run, 1) || this.pickLine(IDLE_CHATTER, run, 'chatter');
         if (l && !/^\.+$/.test(l)) this.say(run.ch, l);
       }
     }
