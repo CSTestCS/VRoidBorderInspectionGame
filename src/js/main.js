@@ -174,7 +174,7 @@ class App {
     this.paused = true;
     this.game.paused = true;
     this.game.player.enabled = false;
-    const resume = () => { this.paused = false; this.game.paused = false; this.ui.screen(null); this.game.player.enabled = true; this.game.player.lock(); };
+    const resume = () => { this.paused = false; this.game.paused = false; this.ui.screen(null); const acting = this.game.haven?.inScene; this.game.player.enabled = !acting; if (!acting) this.game.player.lock(); };
     const screen = el('div', { class: 'screen', style: { background: 'rgba(0,0,0,.6)' } }, el('div', {},
       el('div', { class: 'logo', style: { fontSize: '40px' } }, 'PAUSED'),
       el('div', { class: 'menu' },

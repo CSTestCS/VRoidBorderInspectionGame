@@ -205,10 +205,16 @@ const GESTURES = {
   holdCup: { dur: 8, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'chest', off: [0.07 * s, -0.2, 0.26], w: env(t, d, 0.5, 0.5), pole: [0.5, -0.9, 0.1], curl: 0.75 } }) },
   stir: { dur: 4, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'chest', off: [0.08 * s + Math.cos(t * 6) * 0.05, -0.22, 0.34 + Math.sin(t * 6) * 0.05], w: env(t, d, 0.4, 0.4), pole: [0.6, -0.8, 0], curl: 0.8 } }), fk: (t, s, d) => ({ head: [0.3 * env(t, d), 0, 0], spine: [0.08 * env(t, d), 0, 0] }) },
   chop: { dur: 3, ik: (t, s, d) => { const w = env(t, d, 0.3, 0.3); return { [s > 0 ? 'right' : 'left']: { bone: 'chest', off: [0.1 * s, -0.24 + Math.max(0, Math.sin(t * 13)) * 0.09, 0.32], w, pole: [0.6, -0.8, 0], curl: 0.85 }, [s > 0 ? 'left' : 'right']: { bone: 'chest', off: [-0.08 * s, -0.27, 0.3], w, pole: [0.6, -0.8, 0], curl: 0.3 } }; }, fk: (t, s, d) => ({ head: [0.35 * env(t, d), 0, 0], spine: [0.1 * env(t, d), 0, 0] }) },
-  holdCards: { dur: 8, ik: (t, s, d) => { const w = env(t, d, 0.5, 0.5); return { left: { bone: 'chest', off: [0.06, -0.14, 0.26], w, pole: [0.5, -0.9, 0.1], curl: 0.6 }, right: { bone: 'chest', off: [-0.06, -0.14, 0.26], w, pole: [0.5, -0.9, 0.1], curl: 0.6 } }; }, fk: (t, s, d) => ({ head: [0.22 * env(t, d), 0, 0] }) },
+  holdCards: { dur: 8, ik: (t, s, d) => { const w = env(t, d, 0.5, 0.5); return { left: { bone: 'chest', off: [0.07, 0.01, 0.3], w, pole: [0.5, -0.9, 0.1], curl: 0.6 }, right: { bone: 'chest', off: [-0.07, 0.01, 0.3], w, pole: [0.5, -0.9, 0.1], curl: 0.6 } }; }, fk: (t, s, d) => ({ head: [0.16 * env(t, d), 0, 0] }) },
   playCard: { dur: 1.1, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'chest', off: [0.04 * s, -0.24 + 0.04 * Math.sin(Math.min(1, t / d) * Math.PI), 0.3 + 0.18 * Math.sin(Math.min(1, t / d) * Math.PI)], w: env(t, d, 0.25, 0.35), pole: [0.5, -0.9, 0], curl: 0.4 } }), fk: (t, s, d) => ({ spine: [0.1 * env(t, d), 0, 0] }) },
   sway: { dur: 4, fk: (t, s, d) => { const k = env(t, d, 0.5, 0.5); const b = Math.sin(t * 5.8) * k; return { hips: [0, 0.08 * b, 0.04 * b], spine: [0, -0.06 * b, -0.05 * b], chest: [0, -0.04 * b, -0.03 * b], head: [0, 0.05 * b, 0.07 * b], leftUpperArm: [0, 0, 0.2 * k + 0.12 * b], rightUpperArm: [0, 0, -0.2 * k + 0.12 * b], leftLowerArm: [0, -0.5 * k, 0], rightLowerArm: [0, 0.5 * k, 0] }; } },
   leanBack: { dur: 6, fk: (t, s, d) => { const k = env(t, d, 0.8, 0.8); return { head: [-0.25 * k, 0, 0.06 * s * k], neck: [-0.08 * k, 0, 0], leftShoulder: [0, 0, -0.06 * k], rightShoulder: [0, 0, 0.06 * k] }; } },
+  // both fists up, then down on the table (a thump the scene times at about 45% through)
+  slam: { dur: 1.5, ik: (t, s, d) => { const w = env(t, d, 0.2, 0.5); const u = t / d; const y = u < 0.3 ? -0.2 + 0.2 * (u / 0.3) : u < 0.45 ? 0 - 0.27 * ((u - 0.3) / 0.15) : -0.27; return { left: { bone: 'chest', off: [0.12, y, 0.33], w, pole: [0.6, -0.8, 0], curl: 1 }, right: { bone: 'chest', off: [-0.12, y, 0.33], w, pole: [0.6, -0.8, 0], curl: 1 } }; }, fk: (t, s, d) => { const k = env(t, d, 0.2, 0.5); return { spine: [0.12 * k, 0, 0], head: [0.15 * k, 0, 0] }; } },
+  // a fist pump, elbow down: "yes!"
+  fistPump: { dur: 1.3, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'chest', off: [0.16 * s, 0.02 - Math.abs(Math.sin(t * 9)) * 0.08, 0.2], w: env(t, d, 0.15, 0.4), pole: [0.3, -1, 0], curl: 1 } }), fk: (t, s, d) => ({ head: [-0.08 * env(t, d), 0, 0], spine: [-0.04 * env(t, d), 0, 0] }) },
+  // leaning in over the table, eyes on someone's cards
+  leanIn: { dur: 2.6, fk: (t, s, d) => { const k = env(t, d, 0.5, 0.6); return { spine: [0.18 * k, 0.05 * s * k, 0], chest: [0.08 * k, 0, 0], head: [-0.1 * k, 0.08 * s * k, 0] }; } },
   pointOut: { dur: 2.6, ik: (t, s, d) => ({ [s > 0 ? 'right' : 'left']: { bone: 'head', off: [0.12 * s, -0.05, 0.45], w: env(t, d, 0.45, 0.6), pole: [0.9, -0.3, 0], curl: 0.1 } }), fk: (t, s, d) => ({ head: [0, 0.1 * s * env(t, d), 0] }) },
   // reactions
   recoil: { dur: 1.4, fk: (t, s, d) => { const k = env(t, d, 0.08, 0.7); return { spine: [-0.12 * k, 0, 0], chest: [-0.1 * k, 0, 0], head: [-0.15 * k, 0.1 * s * k, 0], leftShoulder: [0, 0, 0.18 * k], rightShoulder: [0, 0, -0.18 * k] }; },
@@ -351,7 +357,9 @@ export class Animator {
     const g = GESTURES[name];
     if (!g) return;
     this.gestures = this.gestures.filter((x) => x.name !== name);
-    this.gestures.push({ name, g, t: 0, side, dur: dur || g.dur * (0.85 + rnd() * 0.3) });
+    // hands busy holding cards: other gestures keep only their body part (playing a card or slamming still uses the hands)
+    const keepHands = name === 'holdCards' || name === 'playCard' || name === 'slam' || !this.gestures.some((x) => x.name === 'holdCards');
+    this.gestures.push({ name, g, t: 0, side, dur: dur || g.dur * (0.85 + rnd() * 0.3), noIk: !keepHands });
     this.onGesture?.(name);
   }
 
@@ -548,7 +556,7 @@ export class Animator {
     }
     // gestures override
     for (const gs of this.gestures) {
-      if (!gs.g.ik) continue;
+      if (!gs.g.ik || gs.noIk) continue;
       for (const [side, tg] of Object.entries(gs.g.ik(gs.t, gs.side, gs.dur))) {
         const p = this._localToWorldFrom(tg.bone, tg.off, new THREE.Vector3());
         if (!p) continue;

@@ -1,302 +1,322 @@
-// Card games played at a resident's kitchen table, with the Haven's own decks.
-//  Standoff: two players flip their top cards and the higher one takes both. A tie is a standoff:
-//            three cards face down, one up, winner takes the lot.
-//  Scrounge: two players ask each other for a rank, "Scrounge!" means draw from the stock;
-//            collect all four of a rank to make a set. Most sets wins.
-//  Flare:    three or more players match the colour or symbol on the pile; Hold skips the next
-//            player, Turn back reverses play, Supply drop makes the next player draw two, a Flare
-//            names the colour and a Big flare does that and makes the next player draw four.
-//            Call "Last light!" when you're down to your last card, or be caught and draw two.
-// The Haven deck: Gears, Leaves, Drops and Flames; 2-10, Scout, Warden, Elder and Beacon (high).
-import { el, sleep } from '../util.js';
+// Card games played at a resident's kitchen table with real cards: piles on the table, fans held in
+// front of the other players, and the officer's own hand held up in front of the view. You play by
+// clicking cards (your hand, a pile); the only thing on screen is what you hold.
+//  Standoff: flip your top card against theirs; the higher takes both. A tie is a standoff: three
+//            cards face down, one up, winner takes the lot.
+//  Scrounge: ask for a rank by picking a card of it in your hand; "Scrounge!" means take one from
+//            the messy pile. Four of a rank make a set, laid out in front of you. Most sets wins.
+//  Flare:    match the colour or symbol on the pile. Hold skips the next player, Turn back reverses,
+//            Supply drop makes the next player draw two, a Flare names the colour, a Big flare does
+//            that and makes the next player draw four. Call "Last light!" (Space) on your last card.
+import * as THREE from 'three';
+import { sleep } from '../util.js';
 import { audio } from '../audio.js';
-import { dkb, bindDialog } from '../dialogKeys.js';
+import { CardTable, flatQ, havenDeck, flareDeck, shuffle, rankName, fits, colourName, FLARE } from './cards3d.js';
+import { Banter } from './banter.js';
 
-export const SUITS = [
-  { id: 'gear', name: 'Gears', color: '#56626e' },
-  { id: 'leaf', name: 'Leaves', color: '#3c7a38' },
-  { id: 'drop', name: 'Drops', color: '#2e6caa' },
-  { id: 'flame', name: 'Flames', color: '#c0432a' },
-];
-const FACE = { 11: ['S', 'Scout'], 12: ['W', 'Warden'], 13: ['E', 'Elder'], 14: ['B', 'Beacon'] };
-const WORD = { 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine', 10: 'ten' };
-export const rankLabel = (n) => FACE[n]?.[0] || String(n);
-export const rankName = (n, plural = false) => { const w = FACE[n]?.[1] || WORD[n]; return plural ? (n === 6 ? 'sixes' : w + 's') : w; };
-const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
-export function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-const haven = () => SUITS.flatMap((s) => Array.from({ length: 13 }, (_, i) => ({ suit: s.id, rank: i + 2 })));
-const flip = () => audio.burst({ dur: 0.05, freq: 2600, type: 'highpass', gain: 0.14 });
-const slap = () => audio.burst({ dur: 0.07, freq: 900, gain: 0.22 });
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
-// ---- suit marks
-let gearD = '';
-for (let i = 0; i < 32; i++) { const a = (i / 32) * Math.PI * 2, r = Math.floor((i + 1) / 2) % 2 ? 9.3 : 6.9; gearD += `${i ? 'L' : 'M'}${(10 + Math.cos(a) * r).toFixed(2)} ${(10 + Math.sin(a) * r).toFixed(2)}`; }
-const ICON = {
-  gear: `<path fill-rule="evenodd" d="${gearD}Z M12.8 10A2.8 2.8 0 1 0 7.2 10A2.8 2.8 0 1 0 12.8 10Z"/>`,
-  leaf: '<path d="M10 1.5C16.5 5.5 16.5 14 10 18.5C3.5 14 3.5 5.5 10 1.5Z"/><path d="M10 4.5V18" stroke="#fff" stroke-width="1" opacity=".6"/>',
-  drop: '<path d="M10 1.5C10 1.5 3.8 9.5 3.8 13.2A6.2 6.2 0 0 0 16.2 13.2C16.2 9.5 10 1.5 10 1.5Z"/>',
-  flame: '<path d="M10 1C12 6 17 8 15.3 14C14.4 17.2 12.3 19 10 19C7 19 4.2 17 4.2 13.2C4.2 10 7 8.4 7 5C9 7 9.4 9 10 10.5C11.3 7.6 10.6 4.2 10 1Z"/>',
-};
-export const suitIcon = (suit, size = 18) => `<svg viewBox="0 0 20 20" width="${size}" height="${size}" fill="currentColor">${ICON[suit]}</svg>`;
-export function suitCard(c, { small = false, onclick = null, dim = false } = {}) {
-  const S = SUITS.find((s) => s.id === c.suit);
-  const b = el(onclick ? 'button' : 'div', { class: 'cg-card' + (small ? ' small' : '') + (dim ? ' dim' : '') + (c.rank > 10 ? ' face' : ''), title: `${cap(rankName(c.rank))} of ${S.name}` });
-  if (onclick) b.onclick = onclick;
-  b.style.color = S.color;
-  b.innerHTML = `<span class="cg-tl">${rankLabel(c.rank)}<br>${suitIcon(c.suit, 11)}</span><span class="cg-mid">${c.rank > 10 ? `<b>${rankLabel(c.rank)}</b>` : ''}${suitIcon(c.suit, c.rank > 10 ? 18 : 28)}</span><span class="cg-br">${rankLabel(c.rank)}</span>`;
-  return b;
-}
-const back = (small = false) => el('div', { class: 'cg-card back' + (small ? ' small' : '') });
-
-// a button press as a promise (re-armed each time it's awaited)
-const press = (btn) => new Promise((res) => { btn.disabled = false; btn.onclick = () => { btn.disabled = true; res(); }; });
-
-// ---- what people say over cards (by tone: shy / bold / gruff)
-const L = {
+// game lines that aren't about how it's going (by tone: shy / bold / gruff)
+const GL = {
   standoff: { shy: ['A— a standoff...', 'Oh no, a standoff!'], bold: ['Standoff! Here we go!', 'Ooh, standoff! Winner takes all!'], gruff: ['...Standoff.', '...Here we go.'] },
-  bigWin: { shy: ['I got them all! Sorry!', 'Oh! I won that one!'], bold: ['Mine! All mine!', "Read 'em and weep."], gruff: ['...Mine.', '...Hm. Good.'] },
-  bigLose: { shy: ['Aw... there go my cards.', "That's so many cards..."], bold: ['No! I had a Warden in there!', 'Unbelievable.'], gruff: ['...Tch.', '...Fine.'] },
-  small: { shy: ['Hm...', 'Oh, okay.'], bold: ['Ha!', 'Come on, come on...'], gruff: ['...', 'Hm.'] },
   scrounge: { shy: ['Um... scrounge?', 'Sorry! Scrounge!'], bold: ['Scrounge! Ha!', 'Nope. Scrounge, officer.'], gruff: ['...Scrounge.', 'Go scrounge.'] },
   give: { shy: ['Oh... here.', "You knew, didn't you?"], bold: ['How did you know?!', 'Ugh. Take them.'], gruff: ['...Here.', '...Hmph.'] },
   got: { shy: ['Thank you!', 'Ehehe...'], bold: ['Hand them over!', 'Knew it!'], gruff: ['...Good.', '...Thanks.'] },
-  lucky: { shy: ['Oh! I drew one!', 'Lucky...!'], bold: ['Ha! Straight from the stock!', 'The deck loves me.'], gruff: ['...Hm. Lucky.'] },
+  lucky: { shy: ['Oh! I drew one!', 'Lucky...!'], bold: ['Ha! Straight from the pile!', 'The deck loves me.'], gruff: ['...Hm. Lucky.'] },
   set: { shy: ['A set! I made a set!', 'Four of them...!'], bold: ['Four of a kind. Beat that.', 'Another set for me!'], gruff: ['...Set.', '...That makes a set.'] },
-  hit: { shy: ['Oh no...', 'Why me...'], bold: ['Seriously?!', "You'll pay for that!"], gruff: ['...Really.', '...Noted.'] },
-  hitOther: { shy: ['Sorry!', 'S-sorry...'], bold: ['Ha! Take that!', 'Draw up, friend.'], gruff: ['...Draw.', '...Nothing personal.'] },
-  last: { shy: ['L-last light!'], bold: ['Last light! Start sweating!', 'Last light!'], gruff: ['...Last light.'] },
-  caughtYou: { shy: ["Um... you didn't say last light..."], bold: ['Ha! You forgot to call it! Draw two!'], gruff: ["...You didn't call it. Draw two."] },
-  caught: { shy: ['Ah! I forgot...'], bold: ['Argh! Fine, fine!'], gruff: ['...Tch.'] },
-  won: { shy: ['I— I won? Out of cards!'], bold: ["And that's the game!", "Out! I'm out!"], gruff: ['...Out.', '...Game.'] },
+  ask: { shy: ['Um... any {r}?', 'Do you have... {r}?'], bold: ['Got any {r}? Hand them over.', '{R}. Gimme.'], gruff: ['...{R}.', 'Any {r}.'] },
 };
-const line = (sc, ch, key) => sc.say(ch, pick(L[key][sc.tone(ch)] || L[key].shy));
+const gl = (sc, ch, key, r = '') => sc.say(ch, pick(GL[key][sc.tone(ch)] || GL[key].shy).replaceAll('{r}', r).replaceAll('{R}', r && cap(r)));
+const you = (sc, text, secs = 2.2) => sc.H.ui.subtitle('You', text, secs);
+
+// a card taken up in someone's hand on its way somewhere
+function viaHand(T, sc, c, ch, faceUp = false) {
+  T.sendFn(c, () => [sc.hand(ch, 1).add(V(0, 0.03, 0)), flatQ(faceUp, ch.root.rotation.y)], 13);
+  return sleep(330);
+}
+// people notice where the officer's eyes (pointer) linger
+function watchPeek(sc, T, banter, chars) {
+  let t = 0, cool = 0;
+  return sc.on((dt) => {
+    cool -= dt;
+    const fans = chars.flatMap((ch) => T.fan(ch).map((c) => c.mesh));
+    const h = fans.length && performance.now() - sc.ptr.moved < 1500 ? sc.hit(fans) : null;
+    t = h ? t + dt : Math.max(0, t - dt * 2);
+    if (h && t > 1.4 && cool <= 0) {
+      let o = h.object; while (o && !o.userData.card?.mesh) o = o.parent;
+      const owner = chars.find((ch) => T.fan(ch).some((c) => c.mesh === o));
+      if (owner) { banter.ev(owner, 'cheat', { force: true }); sc.anim(owner, 'holdCards', 1, 9999); }
+      t = 0; cool = 20;
+    }
+  });
+}
 
 // ================================================================================================
 // Standoff
-export async function playStandoff(sc) {
-  const ch = sc.ch, name = sc.name(ch);
-  const deck = shuffle(haven());
-  const me = deck.slice(0, 26), them = deck.slice(26);
+export async function playStandoff(sc, L) {
+  const ch = sc.ch;
+  const T = new CardTable(sc, L, 'haven'), B = new Banter(sc, T);
+  const deck = shuffle(havenDeck());
+  const src = T.pile(T.at(0, 0.02), { mess: 0.05 });
+  for (const c of deck) T.make(c, T.at(0, 0.02), flatQ(false));
+  src.push(...deck);
+  const mine = T.pile(T.at(0.25, 0.17), { mess: 0.08 }), theirs = T.pile(T.at(-0.25, -0.17), { mess: 0.08, spin: Math.PI });
+  // deal, one each
+  await sleep(400);
+  sc.anim(ch, 'playCard', 1, 4);
+  for (let k = 0; src.cards.length; k++) { (k % 2 ? theirs : mine).push(src.pop()); await sleep(45); }
+  await sleep(300);
+  B.ev(ch, 'start', { force: true });
+  const myHit = T.spotHit(mine.pos);
   const ROUNDS = 16;
-  const head = el('div', { class: 'cg-head' });
-  const mine = el('div', { class: 'cg-slot' }), theirs = el('div', { class: 'cg-slot' });
-  const arena = el('div', { class: 'cg-arena' }, el('div', { class: 'cg-side' }, el('div', { class: 'cg-who' }, name), theirs), el('div', { class: 'cg-vs' }, 'vs'), el('div', { class: 'cg-side' }, el('div', { class: 'cg-who' }, 'You'), mine));
-  const log = el('div', { class: 'cg-log' }, 'Flip your top card. The higher card takes both. Beacons are high.');
-  const btn = dkb('moment', 'o1', el('button', { class: 'primary' }, 'Flip'));
-  const box = el('div', { class: 'cg' }, head, arena, log, el('div', { class: 'row' }, btn));
-  const m = sc.panel(box, 'Standoff');
-  const show = (slot, cards, downs = 0) => slot.replaceChildren(...Array.from({ length: downs }, () => back(true)), ...cards.map((c) => suitCard(c)));
-  const count = (round) => { head.innerHTML = `<span>${name}: <b>${them.length}</b> cards</span><span>Round ${round}/${ROUNDS}</span><span>You: <b>${me.length}</b> cards</span>`; };
-  count(0);
-  sc.anim(ch, 'holdCards', 1, 999);
-  for (let round = 1; round <= ROUNDS && me.length && them.length; round++) {
-    btn.firstChild.textContent = 'Flip';
-    await press(btn);
-    const pile = [];
-    let a = me.shift(), b = them.shift(), downs = 0;
-    pile.push(a, b);
-    flip(); sc.anim(ch, 'playCard');
-    show(mine, [a]); show(theirs, [b]);
-    while (a.rank === b.rank) {
-      log.textContent = `${cap(rankName(a.rank))} and ${rankName(b.rank)}: standoff! Three down, one up.`;
-      line(sc, ch, 'standoff'); sc.flash(ch, 'surprised', 0.6);
-      const n = Math.min(3, me.length - 1, them.length - 1);
-      if (n < 0) break; // someone's out of cards: the rest decide it
-      pile.push(...me.splice(0, n), ...them.splice(0, n));
-      downs += n;
-      btn.firstChild.textContent = 'Break the standoff';
-      await press(btn);
-      a = me.shift(); b = them.shift();
-      if (!a || !b) break;
-      pile.push(a, b);
-      flip(); sc.anim(ch, 'playCard');
-      show(mine, [a], downs); show(theirs, [b], downs);
+  const B0 = (l) => T.at(0.07 + l * 0.085, 0.07), T0 = (l) => T.at(-0.07 - l * 0.085, -0.07);
+  for (let round = 1; round <= ROUNDS && mine.cards.length && theirs.cards.length; round++) {
+    const battle = [];
+    let lvl = 0, a, b;
+    const flipBoth = async (hint) => {
+      await T.pick([mine.topCard], [{ obj: myHit, value: 1 }], { hint });
+      a = mine.pop(); b = null;
+      if (a) { T.send(a, B0(lvl).add(V(0, 0.003, 0)), flatQ(true, (Math.random() - 0.5) * 0.15)); battle.push(a); }
+      // they flip theirs: up into the hand, down on the table
+      sc.anim(ch, 'playCard');
+      await sleep(120);
+      b = theirs.pop();
+      if (b) { await viaHand(T, sc, b, ch, true); T.send(b, T0(lvl).add(V(0, 0.003, 0)), flatQ(true, Math.PI + (Math.random() - 0.5) * 0.15)); battle.push(b); }
+      T.snap();
+      await sleep(450);
+    };
+    await flipBoth(round === 1 ? 'Click your pile to flip your top card. Higher card takes both.' : null);
+    while (a && b && a.rank === b.rank) {
+      gl(sc, ch, 'standoff'); sc.flash(ch, 'surprised', 0.8); sc.anim(ch, 'leanIn');
+      const n = Math.min(3, mine.cards.length - 1, theirs.cards.length - 1);
+      if (n < 0) break;
+      lvl++;
+      for (let k = 0; k < n; k++) {
+        const x = mine.pop(), y = theirs.pop();
+        T.send(x, B0(lvl).add(V((k - 1) * 0.012, 0.0006 * k, -0.01)), flatQ(false, (k - 1) * 0.1)); battle.push(x);
+        T.send(y, T0(lvl).add(V(-(k - 1) * 0.012, 0.0006 * k, 0.01)), flatQ(false, Math.PI + (k - 1) * 0.1)); battle.push(y);
+        await sleep(160);
+      }
+      await flipBoth('Standoff! Three down, one up: click your pile.');
     }
-    const iWin = !b || (a && a.rank > b.rank);
-    (iWin ? me : them).push(...shuffle(pile));
-    slap();
-    if (a && b) log.textContent = iWin ? `Your ${rankName(a.rank)} beats ${sc.their(ch)} ${rankName(b.rank)}. You take ${pile.length}.` : `${sc.their(ch, true)} ${rankName(b.rank)} beats your ${rankName(a.rank)}. ${name} takes ${pile.length}.`;
-    if (pile.length > 2) { line(sc, ch, iWin ? 'bigLose' : 'bigWin'); sc.anim(ch, iWin ? 'facepalm' : 'cheer'); sc.flash(ch, iWin ? 'sad' : 'happy', 0.8); }
-    else if (Math.random() < 0.25) { line(sc, ch, 'small'); sc.anim(ch, iWin ? 'shrug' : 'giggle'); }
-    count(round);
+    if (!a || !b) break;
+    const iWin = a.rank > b.rank, big = battle.length > 2;
+    await sleep(250);
+    // sweep the battle to the winner's pile (under it)
+    const to = iWin ? mine : theirs;
+    if (!iWin) sc.anim(ch, 'reachOut');
+    shuffle(battle);
+    to.bottom(...battle);
+    T.snap();
+    B.result(ch, !iWin, big);
+    if (big && iWin) audio.good();
+    if (round % 4 === 2) B.ev(ch, 'idle', { chance: 0.4 });
+    if (mine.cards.length >= 38) B.ev(ch, 'playerNear', { chance: 0.4 });
+    else if (theirs.cards.length >= 38) B.ev(ch, 'nearWin', { chance: 0.4 });
     await sleep(500);
   }
-  sc.stopAnim(ch, 'holdCards');
-  m.close();
-  return { won: me.length === them.length ? null : me.length > them.length, score: `${me.length}–${them.length}` };
+  sc.hint('');
+  const res = { won: mine.cards.length === theirs.cards.length ? null : mine.cards.length > theirs.cards.length, score: `${mine.cards.length}–${theirs.cards.length}` };
+  await sleep(600);
+  T.dispose();
+  return res;
 }
 
 // ================================================================================================
 // Scrounge
-export async function playScrounge(sc) {
-  const ch = sc.ch, name = sc.name(ch);
-  const stock = shuffle(haven());
-  const me = stock.splice(0, 7), them = stock.splice(0, 7);
+export async function playScrounge(sc, L) {
+  const ch = sc.ch;
+  const T = new CardTable(sc, L, 'haven'), B = new Banter(sc, T);
+  const all = shuffle(havenDeck());
+  for (const c of all) T.make(c, T.at(0, -0.04), flatQ(false));
+  const stock = T.pile(T.at(0, -0.04), { mess: 3, spread: 0.16 });
+  stock.push(...all);
+  await sleep(500);
+  const me = [], them = T.fan(ch);
   const sets = { me: [], them: [] };
-  const asked = new Set(); // ranks the officer has asked for (so holds)
-  const opp = el('div', { class: 'cg-opp' }), mid = el('div', { class: 'cg-mid-row' }), hand = el('div', { class: 'cg-hand' }), mySets = el('div', { class: 'cg-sets' });
-  const log = el('div', { class: 'cg-log' });
-  const say = (t) => { log.textContent = t; };
-  const btn = dkb('moment', 'o1', el('button', { class: 'primary', disabled: true }, '…'));
-  const box = el('div', { class: 'cg' }, opp, mid, log, el('div', { class: 'cg-label' }, 'Your hand'), hand, mySets, el('div', { class: 'row' }, btn));
-  const m = sc.panel(box, 'Scrounge');
-  let picking = null;
-  const render = () => {
-    opp.replaceChildren(el('div', { class: 'cg-who' }, `${name} · ${them.length} cards`), el('div', { class: 'cg-fan' }, ...them.map(() => back(true))), el('div', { class: 'cg-sets' }, ...sets.them.map((r) => el('span', { class: 'cg-set' }, rankLabel(r)))));
-    mid.replaceChildren(el('div', { class: 'cg-stock' }, stock.length ? back() : el('div', { class: 'cg-card empty' }), el('small', {}, `Stock: ${stock.length}`)));
-    me.sort((x, y) => x.rank - y.rank || x.suit.localeCompare(y.suit));
-    hand.replaceChildren(...me.map((c) => suitCard(c, { onclick: picking ? () => picking(c.rank) : null, dim: !picking })));
-    mySets.replaceChildren(...(sets.me.length ? [el('span', { class: 'muted' }, 'Your sets: ')] : []), ...sets.me.map((r) => el('span', { class: 'cg-set' }, rankLabel(r))));
+  const asked = new Set(); // ranks the officer's asked for (so holds)
+  const sortHand = () => { me.sort((x, y) => x.rank - y.rank || x.suit.localeCompare(y.suit)); T.setHand(me); T.layoutHand(); };
+  const drawTo = (who) => {
+    const c = stock.pop(); if (!c) return null;
+    if (who === 'me') { me.push(c); sortHand(); } else { them.push(c); T.layoutFan(ch); }
+    T.swish();
+    return c;
   };
-  const collect = (h, who) => {
-    const made = [];
-    for (let r = 2; r <= 14; r++) if (h.filter((c) => c.rank === r).length === 4) { for (let i = h.length - 1; i >= 0; i--) if (h[i].rank === r) h.splice(i, 1); sets[who].push(r); made.push(r); }
+  for (let k = 0; k < 7; k++) { drawTo('me'); await sleep(70); drawTo('them'); await sleep(70); }
+  sc.anim(ch, 'holdCards', 1, 9999);
+  B.ev(ch, 'start', { force: true });
+  const off = watchPeek(sc, T, B, [ch]);
+  const setSpot = (who, k) => who === 'me' ? T.at(-0.36 + k * 0.09, 0.17) : T.at(0.36 - k * 0.09, -0.29);
+  const collect = (who) => {
+    const h = who === 'me' ? me : them, made = [];
+    for (let r = 2; r <= 14; r++) {
+      const four = h.filter((c) => c.rank === r);
+      if (four.length < 4) continue;
+      for (const c of four) h.splice(h.indexOf(c), 1);
+      const k = sets[who].length;
+      sets[who].push(r); made.push(r);
+      four.forEach((c, i) => T.send(c, setSpot(who, k).add(V((i - 1.5) * 0.012, i * 0.0006, 0)), flatQ(true, (who === 'me' ? 0 : Math.PI) + (i - 1.5) * 0.08)));
+      T.snap();
+    }
+    if (made.length) { if (who === 'me') sortHand(); else T.layoutFan(ch); }
     return made;
   };
-  collect(me, 'me'); collect(them, 'them');
-  let turn = 'me';
-  while (sets.me.length + sets.them.length < 13) {
+  collect('me'); collect('them');
+  let turn = 'me', rounds = 0;
+  while (sets.me.length + sets.them.length < 13 && rounds++ < 200) {
     if (turn === 'me') {
-      if (!me.length) { if (stock.length) me.push(stock.pop()); else { turn = 'them'; if (!them.length) break; continue; } }
-      const rank = await new Promise((res) => { picking = (r) => { picking = null; res(r); }; say('Your turn: pick a card to ask for that rank.'); render(); });
-      render();
+      if (!me.length && !drawTo('me')) { turn = 'them'; if (!them.length) break; continue; }
+      const c = await T.pick(me, [], { hint: rounds < 3 ? 'Your turn: click a card in your hand to ask for that rank.' : null });
+      const rank = c.rank;
       asked.add(rank);
-      say(`You: "Any ${rankName(rank, true)}?"`);
-      await sleep(500);
-      const got = them.filter((c) => c.rank === rank);
-      if (got.length) {
-        for (const c of got) them.splice(them.indexOf(c), 1);
-        me.push(...got);
-        line(sc, ch, 'give'); sc.anim(ch, got.length > 1 ? 'sigh' : 'shrug'); slap();
-        say(`${name} hands over ${got.length} ${rankName(rank, got.length > 1)}. Go again.`);
-      } else {
-        const d = line(sc, ch, 'scrounge'); sc.anim(ch, 'giggle');
-        await sleep(Math.min(1800, d * 1000 + 200));
-        const c = stock.pop();
-        if (c) { me.push(c); flip(); say(`You draw a ${rankName(c.rank)} of ${SUITS.find((s) => s.id === c.suit).name}.${c.rank === rank ? ' Lucky draw: go again.' : ''}`); }
-        if (!c || c.rank !== rank) turn = 'them';
-      }
-      const made = collect(me, 'me');
-      if (made.length) { say(`You make a set of ${rankName(made[0], true)}!`); audio.good(); if (Math.random() < 0.5) { sc.anim(ch, 'clap'); } }
-      render();
+      you(sc, `Got any ${rankName(rank, true)}?`);
       await sleep(700);
+      if (Math.random() < 0.4) B.ev(ch, 'think', { chance: 0.5 });
+      await sleep(500);
+      const got = them.filter((x) => x.rank === rank);
+      if (got.length) {
+        gl(sc, ch, 'give'); B.react(ch, false);
+        for (const x of got) { them.splice(them.indexOf(x), 1); T.layoutFan(ch); await viaHand(T, sc, x, ch, false); me.push(x); sortHand(); }
+        T.snap();
+        if (got.length > 1) B.result(ch, false, got.length > 2);
+      } else {
+        gl(sc, ch, 'scrounge'); sc.anim(ch, sc.tone(ch) === 'gruff' ? 'shake' : 'giggle');
+        await sleep(600);
+        if (stock.cards.length) {
+          const d = await T.pick(stock.cards, [], { hint: 'Scrounge! Take a card from the pile.' });
+          const at = stock.cards.indexOf(d);
+          stock.cards.splice(at, 1); stock.jit.splice(at, 1); stock.layout();
+          me.push(d); sortHand(); T.swish();
+          if (d.rank === rank) { you(sc, 'Ha! Just what I wanted.'); audio.good(); B.ev(ch, 'bad', { chance: 0.6 }); }
+          else turn = 'them';
+        } else turn = 'them';
+      }
+      const made = collect('me');
+      if (made.length) { audio.good(); you(sc, `A set of ${rankName(made[0], true)}.`); B.result(ch, false, true); }
+      if (sets.me.length >= 5 && sets.me.length > sets.them.length + 1) B.ev(ch, 'playerNear', { chance: 0.3 });
+      await sleep(500);
     } else {
-      if (!them.length) { if (stock.length) them.push(stock.pop()); else { turn = 'me'; if (!me.length) break; continue; } }
-      render();
-      await sleep(900);
+      if (!them.length && !drawTo('them')) { turn = 'me'; if (!me.length) break; continue; }
+      await sleep(700);
+      if (Math.random() < 0.3) B.ev(ch, 'think', { chance: 0.7 });
+      else if (Math.random() < 0.15) B.ev(ch, 'idle', { chance: 0.7 });
+      await sleep(600);
       // ask for something the officer's shown they hold, else what they hold most of
-      const held = [...new Set(them.map((c) => c.rank))];
+      const held = [...new Set(them.map((x) => x.rank))];
       const known = held.filter((r) => asked.has(r));
       const rank = known.length && Math.random() < 0.8 ? pick(known) : held.sort((x, y) => them.filter((c) => c.rank === y).length - them.filter((c) => c.rank === x).length || Math.random() - 0.5)[0];
-      const d = sc.say(ch, `Got any ${rankName(rank, true)}?`);
-      sc.anim(ch, 'tapChin');
-      say(`${name}: "Got any ${rankName(rank, true)}?"`);
-      await sleep(Math.min(1500, d * 1000));
-      const mineOf = me.filter((c) => c.rank === rank);
-      btn.firstChild.textContent = mineOf.length ? `Hand over your ${rankName(rank, mineOf.length > 1)}` : '"Scrounge!"';
-      await press(btn);
-      btn.firstChild.textContent = '…';
+      sc.anim(ch, 'leanIn');
+      const d = gl(sc, ch, 'ask', rankName(rank, true));
+      await sleep(Math.min(1600, d * 1000));
+      const mineOf = me.filter((x) => x.rank === rank);
       if (mineOf.length) {
-        for (const c of mineOf) me.splice(me.indexOf(c), 1);
-        them.push(...mineOf);
+        for (const x of mineOf) T.glow.add(x);
+        T.layoutHand();
+        await T.pick(mineOf, [], { hint: `Hand over your ${rankName(rank, mineOf.length > 1)}: click ${mineOf.length > 1 ? 'one' : 'it'}.` });
+        T.glow.clear();
+        for (const x of mineOf) { me.splice(me.indexOf(x), 1); them.push(x); }
         asked.delete(rank);
-        line(sc, ch, 'got'); sc.flash(ch, 'happy', 0.7); sc.anim(ch, 'bounce'); slap();
-        say(`You hand over ${mineOf.length}. ${name} goes again.`);
+        sortHand(); T.layoutFan(ch); T.snap();
+        gl(sc, ch, 'got');
+        B.result(ch, true, mineOf.length > 1);
       } else {
-        const c = stock.pop();
-        if (c) { them.push(c); flip(); sc.anim(ch, 'playCard'); }
-        if (c && c.rank === rank) { line(sc, ch, 'lucky'); sc.flash(ch, 'happy', 0.8); say(`${name} draws the one ${sc.they(ch)} wanted, and goes again.`); }
-        else { say(`${name} draws from the stock. Your turn.`); turn = 'me'; }
+        await sleep(500);
+        you(sc, pick(['Scrounge!', 'Nope. Scrounge.', 'Go scrounge.']));
+        await sleep(700);
+        sc.anim(ch, 'playCard');
+        const c = drawTo('them');
+        await sleep(400);
+        if (c && c.rank === rank) { gl(sc, ch, 'lucky'); sc.flash(ch, 'happy', 0.8); sc.anim(ch, 'fistPump'); }
+        else { turn = 'me'; if (Math.random() < 0.3) B.react(ch, false); }
       }
-      const made = collect(them, 'them');
-      if (made.length) { line(sc, ch, 'set'); sc.anim(ch, 'cheer'); say(`${name} makes a set of ${rankName(made[0], true)}.`); }
-      render();
-      await sleep(700);
+      const made = collect('them');
+      if (made.length) { gl(sc, ch, 'set'); sc.anim(ch, 'cheer'); B.result(ch, true, false); }
+      if (sets.them.length >= 5 && sets.them.length > sets.me.length + 1) B.ev(ch, 'nearWin', { chance: 0.4 });
+      await sleep(500);
     }
   }
-  m.close();
-  return { won: sets.me.length === sets.them.length ? null : sets.me.length > sets.them.length, score: `${sets.me.length}–${sets.them.length} sets` };
+  off();
+  sc.hint('');
+  sc.stopAnim(ch, 'holdCards');
+  // the fan goes down on the table
+  them.splice(0).forEach((c, i) => { c.goalFn = null; T.send(c, T.at(-0.1 + i * 0.02, -0.2), flatQ(true, Math.PI)); });
+  const res = { won: sets.me.length === sets.them.length ? null : sets.me.length > sets.them.length, score: `${sets.me.length}–${sets.them.length} sets` };
+  await sleep(900);
+  T.dispose();
+  return res;
 }
 
 // ================================================================================================
-// Flare
-export const FLARE = [
-  { id: 'rust', name: 'Rust', c: '#b4532a' },
-  { id: 'moss', name: 'Moss', c: '#5d8a38' },
-  { id: 'sky', name: 'Sky', c: '#3d84c2' },
-  { id: 'ember', name: 'Ember', c: '#d69a1c' },
-];
-const KIND = { hold: ['⦸', 'Hold'], turn: ['⇄', 'Turn back'], drop2: ['+2', 'Supply drop'], flare: ['✸', 'Flare'], big: ['+4', 'Big flare'] };
-const flareName = (c) => c.kind === 'num' ? `${FLARE.find((f) => f.id === c.color).name} ${c.n}` : c.color && c.kind !== 'flare' && c.kind !== 'big' ? `${FLARE.find((f) => f.id === c.color).name} ${KIND[c.kind][1]}` : KIND[c.kind][1];
-export function flareCard(c, { small = false, onclick = null, dim = false, hot = false } = {}) {
-  const col = c.color ? FLARE.find((f) => f.id === c.color).c : null;
-  const b = el(onclick ? 'button' : 'div', { class: 'fl-card' + (small ? ' small' : '') + (dim ? ' dim' : '') + (hot ? ' hot' : '') + (!c.color || c.wild ? ' wild' : ''), title: flareName(c) });
-  if (onclick) b.onclick = onclick;
-  if (col && !c.wild) b.style.background = col;
-  const sym = c.kind === 'num' ? String(c.n) : KIND[c.kind][0];
-  b.innerHTML = `<span class="fl-c">${sym}</span><span class="fl-oval">${sym}</span><span class="fl-c br">${sym}</span>`;
-  if (c.wild && c.color) b.style.boxShadow = `inset 0 0 0 4px ${FLARE.find((f) => f.id === c.color).c}`;
-  return b;
-}
-function flareDeck() {
-  const d = [];
-  for (const f of FLARE) {
-    d.push({ color: f.id, kind: 'num', n: 0 });
-    for (let n = 1; n <= 9; n++) d.push({ color: f.id, kind: 'num', n }, { color: f.id, kind: 'num', n });
-    for (const k of ['hold', 'turn', 'drop2']) d.push({ color: f.id, kind: k }, { color: f.id, kind: k });
-  }
-  for (let i = 0; i < 4; i++) d.push({ color: null, kind: 'flare', wild: true }, { color: null, kind: 'big', wild: true });
-  return shuffle(d);
-}
-const fits = (c, top, cur) => c.kind === 'flare' || c.kind === 'big' || c.color === cur || (c.kind === 'num' ? top.kind === 'num' && c.n === top.n : c.kind === top.kind);
-
-// chars: the other players (characters) in seating order after the officer
-export async function playFlare(sc, chars) {
-  let draw = flareDeck();
-  const pile = [];
-  const P = [{ me: true, name: 'You', hand: [] }, ...chars.map((ch) => ({ ch, name: sc.name(ch), hand: [] }))];
-  for (let k = 0; k < 7; k++) for (const p of P) p.hand.push(draw.pop());
-  let top = draw.pop();
-  while (top.kind !== 'num') { draw.unshift(top); top = draw.pop(); }
-  pile.push(top);
-  let cur = top.color, dir = 1, i = 0, called = false;
-  const take = (p, n) => { const got = []; for (let k = 0; k < n; k++) { if (!draw.length) { const t = pile.pop(); draw = shuffle(pile.splice(0).map((c) => (c.wild ? { ...c, color: null } : c))); pile.push(t); } const c = draw.pop(); if (c) { p.hand.push(c); got.push(c); } } return got; };
-
-  const opps = el('div', { class: 'fl-opps' }), table = el('div', { class: 'fl-table' }), hand = el('div', { class: 'cg-hand fl-hand' });
-  const log = el('div', { class: 'cg-log' });
-  const drawBtn = dkb('moment', 'o1', el('button', {}, 'Draw'));
-  const lastBtn = dkb('moment', 'o2', el('button', { class: 'fl-last' }, 'Last light!'));
-  const catchBtn = dkb('moment', 'o3', el('button', { class: 'fl-catch', style: { display: 'none' } }, 'Catch them!'));
-  const pickRow = el('div', { class: 'row fl-pick', style: { display: 'none' } });
-  const box = el('div', { class: 'cg fl' }, opps, table, log, pickRow, el('div', { class: 'cg-label' }, 'Your hand'), hand, el('div', { class: 'row' }, drawBtn, lastBtn, catchBtn));
-  const m = sc.panel(box, 'Flare');
-  let onPlay = null;
-  const say = (t) => { log.textContent = t; };
-  const render = () => {
-    const me = P[0];
-    opps.replaceChildren(...P.slice(1).map((p, k) => el('div', { class: 'fl-opp' + (P[i] === p ? ' turn' : '') }, el('div', { class: 'cg-who' }, `${p.name} · ${p.hand.length}${p.hand.length === 1 ? ' · last light' : ''}`), el('div', { class: 'cg-fan' }, ...p.hand.slice(0, 12).map(() => el('div', { class: 'fl-card back small' }))))));
-    const curC = FLARE.find((f) => f.id === cur);
-    table.replaceChildren(el('div', { class: 'cg-stock' }, el('div', { class: 'fl-card back' }), el('small', {}, `${draw.length} left`)), flareCard(pile[pile.length - 1]), el('div', { class: 'fl-cur' }, el('span', { class: 'fl-dot', style: { background: curC.c } }), curC.name, el('br'), el('small', {}, dir > 0 ? 'play passes left ↻' : 'play passes right ↺')));
-    const mine = P[i] === me && onPlay;
-    hand.replaceChildren(...me.hand.map((c, k) => { const ok = mine && fits(c, pile[pile.length - 1], cur); return flareCard(c, { onclick: ok ? () => onPlay(k) : null, dim: mine && !ok, hot: ok }); }));
-    drawBtn.disabled = !mine;
-    lastBtn.disabled = !(mine && me.hand.length === 2 && !called);
-    lastBtn.classList.toggle('on', called);
+// Flare: chars are the other players, in seating order after the officer
+export async function playFlare(sc, L, chars) {
+  const T = new CardTable(sc, L, 'flare'), B = new Banter(sc, T);
+  const deckCards = flareDeck();
+  for (const c of deckCards) T.make(c, T.at(-0.1, -0.03), flatQ(false));
+  const draw = T.pile(T.at(-0.1, -0.03), { mess: 0.06 });
+  draw.push(...deckCards);
+  const disc = T.pile(T.at(0.05, -0.03), { faceUp: true, mess: 0.7 });
+  const P = [{ me: true, name: 'You', hand: [] }, ...chars.map((ch) => ({ ch, name: sc.name(ch), hand: T.fan(ch) }))];
+  T.setHand(P[0].hand);
+  const lay = (p) => { if (p.me) T.layoutHand(); else T.layoutFan(p.ch); };
+  const order = (c) => (c.wild ? 9 : FLARE.findIndex((f) => f.id === c.color)) * 100 + (c.kind === 'num' ? c.n : 20 + ['hold', 'turn', 'drop2', 'flare', 'big'].indexOf(c.kind));
+  const sortMine = () => P[0].hand.sort((a, b) => order(a) - order(b));
+  const take = async (p, n, gap = 110) => {
+    const got = [];
+    for (let k = 0; k < n; k++) {
+      if (!draw.cards.length) {
+        // the pile (all but the top) shuffled back into the deck
+        const t = disc.pop(); const back = shuffle(disc.cards.splice(0));
+        disc.jit = []; disc.push(t);
+        draw.jit = []; draw.push(...back);
+        await sleep(400);
+      }
+      const c = draw.pop();
+      if (!c) break;
+      p.hand.push(c); got.push(c);
+      if (p.me) sortMine();
+      lay(p); T.swish();
+      await sleep(gap);
+    }
+    return got;
   };
-  lastBtn.onclick = () => { called = true; say('You call "Last light!"'); audio.button(); render(); };
-  const chooseColour = (p) => {
+  for (let k = 0; k < 7; k++) for (const p of P) await take(p, 1, 40);
+  for (const ch of chars) sc.anim(ch, 'holdCards', 1, 9999);
+  let top = draw.pop();
+  while (top.kind !== 'num') { draw.cards.unshift(top); draw.jit = []; draw.layout(); top = draw.pop(); }
+  disc.push(top);
+  let cur = top.color, dir = 1, i = 0, called = false;
+  const chip = T.chip(T.at(0.17, -0.03), FLARE.find((f) => f.id === cur).c);
+  const setCur = (id) => { cur = id; const c = FLARE.find((f) => f.id === id).c; chip.material.color.set(c); chip.material.emissive.set(c); };
+  const drawHit = T.spotHit(draw.pos);
+  const base = V(L.tX + L.flip * 0.25, 0.86, L.tZ - 0.36);
+  let focus = base.clone();
+  sc.track(() => focus, 1.2);
+  B.ev(chars[0], 'start', { force: true });
+  if (chars[1]) setTimeout(() => B.ev(chars[1], 'start', { force: true }), 2200);
+  const off = watchPeek(sc, T, B, chars);
+  // Space: "Last light!", or catching someone who forgot to say it
+  let catchWin = null;
+  sc.onKey = (e) => {
+    if (e.code !== 'Space') return;
+    e.preventDefault();
+    if (catchWin) { catchWin(); return; }
+    if (P[i].me && P[0].hand.length === 2 && !called) { called = true; you(sc, 'Last light!'); audio.button(); }
+  };
+  const chooseColour = async (p) => {
     if (!p.me) {
       const n = Object.fromEntries(FLARE.map((f) => [f.id, p.hand.filter((c) => c.color === f.id).length]));
-      return Promise.resolve(FLARE.map((f) => f.id).sort((a, b) => n[b] - n[a] || Math.random() - 0.5)[0]);
+      return FLARE.map((f) => f.id).sort((a, b) => n[b] - n[a] || Math.random() - 0.5)[0];
     }
-    return new Promise((res) => {
-      pickRow.style.display = '';
-      pickRow.replaceChildren(el('span', { class: 'muted' }, 'Name the colour: '), ...FLARE.map((f, k) => dkb('moment', 'o' + (k + 1), el('button', { style: { background: f.c, color: '#fff' }, onclick: () => { pickRow.style.display = 'none'; res(f.id); } }, f.name))));
-    });
+    const chips = FLARE.map((f, k) => ({ obj: T.chip(T.at(-0.15 + k * 0.1, 0.12), f.c, 0.028), value: f.id }));
+    chips.forEach((x) => { x.hover = (on) => x.obj.scale.setScalar(on ? 1.25 : 1); });
+    const id = await sc.pick(chips, { hint: 'Name the colour: click a chip.' });
+    for (const x of chips) sc.remove(x.obj);
+    return id;
   };
   const aiPick = (p, next) => {
-    const t = pile[pile.length - 1];
+    const t = disc.topCard;
     const ok = p.hand.filter((c) => fits(c, t, cur));
     if (!ok.length) return null;
     const plain = ok.filter((c) => !c.wild), act = plain.filter((c) => c.kind !== 'num');
@@ -304,85 +324,105 @@ export async function playFlare(sc, chars) {
     if (plain.length) return plain.sort((a, b) => (b.kind !== 'num') - (a.kind !== 'num') || Math.random() - 0.5)[Math.random() < 0.7 ? plain.length - 1 : 0];
     return ok.find((c) => c.kind === 'flare') || ok[0];
   };
-  let winner = null;
+  const playOut = async (p, card) => {
+    p.hand.splice(p.hand.indexOf(card), 1);
+    if (p.ch) { sc.anim(p.ch, 'playCard'); lay(p); await viaHand(T, sc, card, p.ch, true); }
+    disc.push(card); lay(p); T.snap();
+  };
+  let winner = null, hints = 0;
   for (let guard = 0; guard < 400 && !winner; guard++) {
     const p = P[i], next = P[(i + dir + P.length) % P.length];
-    render();
+    focus = p.me ? base.clone() : base.clone().lerp(sc.head(p.ch), 0.3);
     let card = null;
     if (p.me) {
-      say('Your turn: play a card that matches the colour or symbol, or draw.');
-      const k = await new Promise((res) => { onPlay = res; drawBtn.onclick = () => res(-1); render(); });
-      onPlay = null;
-      if (k >= 0) card = p.hand.splice(k, 1)[0];
+      const ok = p.hand.filter((c) => fits(c, disc.topCard, cur));
+      T.raised = new Set(ok); T.layoutHand();
+      const lastHint = p.hand.length === 2 && ok.length ? ' Space: call "Last light!"' : '';
+      const v = await T.pick(ok, [{ obj: drawHit, value: 'draw' }], { hint: (hints++ < 2 ? 'Your turn: play a raised card (it matches the colour or symbol), or click the deck to draw.' : ok.length ? '' : 'Nothing fits: click the deck to draw.') + lastHint });
+      T.raised = new Set();
+      if (v !== 'draw') card = v;
       else {
-        const [c] = take(p, 1);
-        flip();
-        if (c && fits(c, pile[pile.length - 1], cur)) {
-          say(`You draw ${flareName(c)}. It fits.`);
-          const play = await new Promise((res) => { pickRow.style.display = ''; pickRow.replaceChildren(dkb('moment', 'o1', el('button', { class: 'primary', onclick: () => res(true) }, 'Play it')), dkb('moment', 'o2', el('button', { onclick: () => res(false) }, 'Keep it'))); render(); drawBtn.disabled = true; });
-          pickRow.style.display = 'none';
-          if (play) card = p.hand.splice(p.hand.indexOf(c), 1)[0];
-        } else say(c ? `You draw ${flareName(c)}.` : 'Nothing left to draw.');
+        const [c] = await take(p, 1);
+        if (c && fits(c, disc.topCard, cur)) {
+          T.raised = new Set([c]); T.layoutHand();
+          const w = await T.pick([c], [{ obj: drawHit, value: 'keep' }], { hint: 'It fits: click it to play it, or the deck to keep it.' });
+          T.raised = new Set();
+          if (w !== 'keep') card = c;
+        }
+        T.layoutHand();
       }
+      if (card) await playOut(p, card);
     } else {
-      await sleep(900 + Math.random() * 700);
+      await sleep(700 + Math.random() * 600);
+      if (Math.random() < 0.18) B.ev(p.ch, 'think', { chance: 0.8 });
+      else if (Math.random() < 0.08) B.ev(p.ch, 'idle', { chance: 0.8 });
+      await sleep(300 + Math.random() * 500);
       card = aiPick(p, next);
-      if (card) p.hand.splice(p.hand.indexOf(card), 1);
+      if (card) await playOut(p, card);
       else {
-        const [c] = take(p, 1);
-        flip();
-        say(`${p.name} draws.`);
-        if (Math.random() < 0.3) sc.anim(p.ch, 'scratchHead');
-        if (c && fits(c, pile[pile.length - 1], cur)) { await sleep(600); card = p.hand.splice(p.hand.indexOf(c), 1)[0]; }
+        sc.anim(p.ch, 'playCard');
+        const [c] = await take(p, 1);
+        if (Math.random() < 0.4) B.react(p.ch, false);
+        if (c && fits(c, disc.topCard, cur)) { await sleep(500); card = c; await playOut(p, c); }
       }
     }
     let skip = false;
     if (card) {
-      if (p.ch) sc.anim(p.ch, 'playCard');
-      slap();
-      if (card.wild) { card = { ...card }; render(); card.color = await chooseColour(p); }
-      pile.push(card);
-      cur = card.color;
-      const who = p.me ? 'You play' : `${p.name} plays`;
-      let note = `${who} ${flareName(card)}${card.wild ? ` and name ${FLARE.find((f) => f.id === cur).name}` : ''}.`;
-      if (card.kind === 'hold') { skip = true; note += ` ${next.me ? 'You are' : next.name + ' is'} held.`; }
-      if (card.kind === 'turn') { dir = -dir; if (P.length === 2) skip = true; note += ' Play turns back.'; }
+      if (card.wild) { setCur(await chooseColour(p)); if (!p.me) sc.say(p.ch, `${colourName(cur)}.`); }
+      else setCur(card.color);
+      if (card.kind === 'hold') { skip = true; if (next.ch) B.react(next.ch, false); else if (p.ch) B.ev(p.ch, 'hitOther', { chance: 0.4 }); }
+      if (card.kind === 'turn') { dir = -dir; if (P.length === 2) skip = true; audio.tone({ freq: 500, dur: 0.12, to: 300 }); }
       if (card.kind === 'drop2' || card.kind === 'big') {
         const n = card.kind === 'big' ? 4 : 2;
-        take(next, n); skip = true;
-        note += ` ${next.me ? 'You draw' : next.name + ' draws'} ${n}.`;
-        if (next.ch) { line(sc, next.ch, 'hit'); sc.anim(next.ch, n > 2 ? 'throwHandsUp' : 'facepalm'); sc.flash(next.ch, 'angry', 0.6); }
-        else if (p.ch && Math.random() < 0.6) line(sc, p.ch, 'hitOther');
+        skip = true;
+        if (next.ch) {
+          await take(next, n);
+          if (p.ch) { B.ev(p.ch, 'hitOther', { chance: 0.5 }); await sleep(500); }
+          B.ev(next.ch, 'hit', { force: true });
+          await B.result(next.ch, false, n > 2);
+          if (p.ch && Math.random() < 0.5) setTimeout(() => B.exchange(p.ch, next.ch), 1500);
+        } else {
+          B.ev(p.ch, 'hitOther', { force: true });
+          await take(next, n);
+          // the third player enjoys the officer's misfortune
+          const other = chars.find((x) => x !== p.ch);
+          if (other && Math.random() < 0.4) setTimeout(() => B.ev(other, 'tease', { chance: 1 }), 1800);
+        }
       }
-      say(note);
       // last light
       if (p.hand.length === 1) {
         if (p.me) {
           if (!called) {
             const catcher = P.slice(1).find(() => Math.random() < 0.75);
-            if (catcher) { render(); await sleep(900); line(sc, catcher.ch, 'caughtYou'); sc.anim(catcher.ch, 'pointAt'); take(p, 2); say(`${catcher.name} catches you without a "Last light!": draw two.`); }
+            if (catcher) { await sleep(800); B.ev(catcher.ch, 'caughtYou', { force: true }); await sleep(700); await take(p, 2); }
           }
-        } else if (Math.random() < 0.8) { line(sc, p.ch, 'last'); sc.flash(p.ch, 'happy', 0.6); }
+        } else if (Math.random() < 0.8) B.ev(p.ch, 'last', { force: true });
         else {
           // they forgot: a moment to catch them out
-          render();
-          catchBtn.style.display = '';
-          const caught = await Promise.race([press(catchBtn).then(() => true), sleep(2600).then(() => false)]);
-          catchBtn.style.display = 'none';
-          if (caught) { take(p, 2); line(sc, p.ch, 'caught'); sc.anim(p.ch, 'facepalm'); say(`You catch ${p.name} without a "Last light!": ${sc.they(p.ch)} draw${sc.they(p.ch) === 'they' ? '' : 's'} two.`); }
+          sc.hint(`${p.name} didn't say it! Space: catch them!`);
+          const caught = await Promise.race([new Promise((res) => { catchWin = () => res(true); }), sleep(2600).then(() => false)]);
+          catchWin = null; sc.hint('');
+          if (caught) { you(sc, `Last light, ${p.name}! You didn't call it!`); await sleep(500); B.ev(p.ch, 'caught', { force: true }); await take(p, 2); }
         }
+      } else if (p.hand.length === 2) {
+        if (p.ch) B.ev(p.ch, 'nearWin', { chance: 0.4 });
+        else for (const ch of chars) if (B.ev(ch, 'playerNear', { chance: 0.35 })) break;
       }
       if (!p.hand.length) winner = p;
     }
     if (p.me) called = false;
-    render();
-    await sleep(350);
+    await sleep(250);
     i = (i + dir * (skip ? 2 : 1) + P.length * 4) % P.length;
   }
-  if (winner && !winner.me) { line(sc, winner.ch, 'won'); sc.anim(winner.ch, 'cheer'); sc.flash(winner.ch, 'happy', 1); }
-  say(winner ? (winner.me ? 'You play your last card. You win!' : `${winner.name} is out of cards and wins.`) : 'The deck is worn out. Call it a draw.');
-  await sleep(1600);
-  m.close();
+  off();
+  sc.onKey = null; sc._track?.();
+  sc.hint('');
+  for (const ch of chars) sc.stopAnim(ch, 'holdCards');
+  if (winner && !winner.me) { B.ev(winner.ch, 'out', { force: true }); for (const ch of chars) if (ch !== winner.ch) B.result(ch, false, true); }
+  else if (winner) for (const ch of chars) B.result(ch, false, true);
+  // everyone shows what they had left
+  P.slice(1).forEach((p, k) => p.hand.splice(0).forEach((c, j) => T.send(c, T.at(-0.2 + j * 0.025 + k * 0.25, -0.22 + k * 0.08), flatQ(true, Math.PI))));
+  await sleep(2400);
+  T.dispose();
   return { won: winner ? !!winner.me : null, winner: winner?.ch || null };
 }
-void bindDialog;

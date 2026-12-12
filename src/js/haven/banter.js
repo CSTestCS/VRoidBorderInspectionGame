@@ -1,0 +1,187 @@
+// Table talk for the card games: what each player says, and how they carry themselves, when a hand
+// goes their way or doesn't. Lines are by temperament (from personality), and people keep track of
+// how the game is going for them: a run of good luck gets louder, a run of bad luck ends with
+// someone thumping the table hard enough to make the cards jump.
+import { audio } from '../audio.js';
+import { sleep } from '../util.js';
+
+const STYLE = {
+  cheerful: 'warm', friendly: 'warm', chatty: 'warm', polite: 'warm',
+  shy: 'shy', nervous: 'shy', coward: 'shy',
+  proud: 'proud',
+  calm: 'cool', stoic: 'cool', weary: 'cool',
+  grumpy: 'sour', suspicious: 'sour',
+};
+export const styleOf = (ch) => STYLE[ch?.resident?.spec?.personality] || 'warm';
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+// each event: lines by style, a gesture (or several to pick from) and a passing expression
+// {you} is the officer, {other} the other player in an exchange
+const EV = {
+  start: {
+    warm: ["Okay! Let's have fun.", "I'm feeling lucky today!", 'No going easy on me, alright?'],
+    shy: ["I'm not very good at this...", "Go easy on me, okay?", "I'll try my best..."],
+    proud: ["I should warn you: I don't lose.", 'Prepare yourself, officer.', 'This will be over quickly.'],
+    cool: ["Let's see how it falls.", 'Deal.', "Whenever you're ready."],
+    sour: ["Don't think I won't watch your hands.", "I'm counting the cards after.", 'Hmph. Deal, then.'],
+    g: { warm: 'bounce', shy: 'touchFace', proud: 'leanBack', cool: 'nod', sour: 'eyeRoll' }, mood: { warm: 'happy', proud: 'happy', sour: 'angry' },
+  },
+  good: {
+    warm: ['Ooh, nice!', 'Yes!', 'Hehe, mine.'], shy: ['Oh! Good...', 'Ah, I got it.', 'Hehe...'], proud: ['Naturally.', 'As expected.', 'Too easy.'],
+    cool: ['Hm.', 'Good.', "That'll do."], sour: ['About time.', 'Finally.', 'Hmph. Good.'],
+    g: { warm: 'fistPump', shy: 'giggle', proud: 'leanBack', cool: 'nod', sour: 'nod' }, mood: { warm: 'happy', shy: 'happy', proud: 'happy' },
+  },
+  bad: {
+    warm: ['Aw, shucks.', 'Oh, come on!', 'Rats!'], shy: ['Oh no...', 'Ah... okay.', 'Mm...'], proud: ['A fluke.', "That doesn't count.", 'Hmph.'],
+    cool: ['Mm.', 'Unlucky.', 'Fine.'], sour: ['Tch.', 'Of course.', 'Figures.'],
+    g: { warm: 'throwHandsUp', shy: 'slump', proud: 'eyeRoll', cool: 'shrug', sour: 'shake' }, mood: { warm: 'surprised', shy: 'sad', proud: 'angry', sour: 'angry' },
+  },
+  bigWin: {
+    warm: ['Yes! Yes yes yes!', 'Did you see that?!', 'Come to me, cards!'], shy: ['I— I got them all!', 'Oh! Oh, that was lucky!', 'Is that... all mine?'],
+    proud: ['Witness greatness.', "Read 'em and weep.", 'And that is how it is done.'], cool: ['...Well. That was something.', "I'll take those.", 'Hm. Generous of you.'],
+    sour: ['Ha! Finally!', 'Now we are talking.', 'About time the deck paid up.'],
+    g: { warm: 'cheer', shy: 'clap', proud: 'fistPump', cool: 'nod', sour: 'fistPump' }, mood: { warm: 'happy', shy: 'happy', proud: 'happy', cool: 'relaxed', sour: 'happy' },
+  },
+  bigLoss: {
+    warm: ["No! I had a Warden in there!", 'Noooo, my cards!', "That's so many cards!"], shy: ["Aw... there go my cards.", 'Oh no, oh no...', "That's... a lot of cards."],
+    proud: ['Impossible.', 'I demand a recount.', 'You got lucky. Once.'], cool: ['...That stings.', 'Ah. Well.', 'Hm. Costly.'],
+    sour: ['Are you kidding me?!', 'Rigged. This deck is rigged.', 'Oh, come ON.'],
+    g: { warm: 'headInHands', shy: 'hideFace', proud: 'fistsClench', cool: 'sigh', sour: 'fistsClench' }, mood: { warm: 'sad', shy: 'sad', proud: 'angry', cool: 'sad', sour: 'angry' },
+  },
+  streakWin: {
+    warm: ["I'm on a roll!", "Can't stop me now!", 'Is it me, or am I amazing today?'], shy: ["I keep winning... I'm sorry!", 'Is this really happening?'],
+    proud: ['Are you even trying, officer?', 'Shall I play with one hand?'], cool: ['The cards like me tonight.', 'Hm. A good run.'], sour: ['Ha. Not so smug now, are you?', 'Keep them coming.'],
+    g: { warm: 'cheer', shy: 'giggle', proud: 'leanBack', cool: 'leanBack', sour: 'leanBack' }, mood: { warm: 'happy', shy: 'happy', proud: 'happy', cool: 'relaxed', sour: 'happy' },
+  },
+  streakLose: {
+    warm: ['Why does this keep happening?!', 'The deck hates me!', 'Okay, I give up! No I don\'t.'], shy: ["I'm so bad at this...", 'Maybe I should just watch...'],
+    proud: ['This is unacceptable.', 'Something is wrong with this deck.'], cool: ['...Of course.', 'This deck has a grudge.'],
+    sour: ['Unbelievable! Every single time!', "I'm done. No— deal. Deal again."],
+    g: { warm: 'headInHands', shy: 'hideFace', proud: 'fistsClench', cool: 'sigh', sour: 'slam' }, mood: { warm: 'sad', shy: 'sad', proud: 'angry', cool: 'sad', sour: 'angry' },
+  },
+  idle: {
+    warm: ['So, how was work this week?', 'Do you play much at the checkpoint?', 'I love the sound of shuffling.', 'Hmm, hmm, hmm...'],
+    shy: ['...', 'Um... your turn? No, mine.', 'This is nice.'], proud: ['I was champion of my old block, you know.', 'Take your time. I have all night.'],
+    cool: ['...', 'Quiet night.', 'Mm.'], sour: ['Hurry up.', "Don't stall.", '...'],
+    g: { warm: 'bounce', shy: 'lookDown', proud: 'leanBack', cool: 'lookAround', sour: 'footTap' },
+  },
+  think: {
+    warm: ['Hmm, which one...', 'Ooh, decisions.', 'Eeny, meeny...'], shy: ['Um...', 'Let me see...'], proud: ['Let me see.', 'Obviously...'],
+    cool: ['...', 'Hm.'], sour: ['Hm.', '...Don\'t rush me.'],
+    g: { warm: 'tapChin', shy: 'tapChin', proud: 'tapChin', cool: 'tapChin', sour: 'scratchHead' },
+  },
+  nearWin: {
+    warm: ['Almost there!', "Ooh, I can smell victory!"], shy: ["I'm... nearly out?", 'Oh! Just a little more...'],
+    proud: ['Say goodbye, officer.', 'One more move.'], cool: ['Nearly done.', 'Almost.'], sour: ["Don't you dare.", 'Not long now.'],
+    g: { warm: 'bounce', shy: 'touchFace', proud: 'leanBack', cool: 'nod', sour: 'leanIn' }, mood: { warm: 'happy', shy: 'happy', proud: 'happy' },
+  },
+  playerNear: {
+    warm: ["Oh no, you're nearly out!", "Wait wait wait, don't win yet!"], shy: ["You're winning... oh dear.", "Oh no, you're almost out..."],
+    proud: ["Don't get comfortable.", 'You think you have me?'], cool: ['You might have this.', 'Hm. Close.'], sour: ["Don't you dare win.", "I'm watching you."],
+    g: { warm: 'plead', shy: 'clutchChest', proud: 'fistsClench', cool: 'leanIn', sour: 'leanIn' }, mood: { warm: 'surprised', shy: 'surprised', sour: 'angry' },
+  },
+  tease: {
+    warm: ['{other}, are you even awake?', "Ha! Looks like {other}'s cards are cold!"], shy: ['Sorry, {other}...', '{other}, um... good luck?'],
+    proud: ["Keep up, {other}.", "{other}, you're making this easy."], cool: ['Your move, {other}.', "Careful, {other}."], sour: ['Pay attention, {other}.', "{other}'s face says it all."],
+    g: { warm: 'pointAt', shy: 'giggle', proud: 'leanBack', cool: 'glance', sour: 'pointAt' }, mood: { warm: 'happy', proud: 'happy' },
+  },
+  retort: {
+    warm: ["Hey! Just you wait!", "You're going down for that!"], shy: ['H-hey...', "That's mean..."], proud: ['We will see who laughs last.', 'Enjoy it while it lasts.'],
+    cool: ['Mm. We\'ll see.', '...Noted.'], sour: ["Watch it.", "Say that again when I'm winning."],
+    g: { warm: 'pointAt', shy: 'shrinkBack', proud: 'fistsClench', cool: 'shrug', sour: 'eyeRoll' }, mood: { warm: 'angry', shy: 'sad', proud: 'angry', sour: 'angry' },
+  },
+  cheat: {
+    warm: ['Hey, no peeking!', 'Are you looking at my cards?'], shy: ["Are you... looking?", 'D-don\'t peek...'], proud: ['Eyes on your own cards, officer.'],
+    cool: ['Your eyes are wandering.'], sour: ['I SAW that.', 'Cheat.'],
+    g: { warm: 'pointAt', shy: 'shrinkBack', proud: 'pointAt', cool: 'glance', sour: 'pointAt' }, mood: { warm: 'surprised', shy: 'surprised', sour: 'angry' },
+  },
+  hit: {
+    warm: ['Seriously?!', "You'll pay for that!", 'Noooo!'], shy: ['Oh no...', 'Why me...', 'More cards...'], proud: ['How dare you.', 'A petty move.'],
+    cool: ['...Really.', 'Noted.'], sour: ['Oh, you are DEAD.', 'Really? REALLY?'],
+    g: { warm: 'throwHandsUp', shy: 'slump', proud: 'fistsClench', cool: 'sigh', sour: 'slam' }, mood: { warm: 'angry', shy: 'sad', proud: 'angry', cool: 'sad', sour: 'angry' },
+  },
+  hitOther: {
+    warm: ['Ha! Take that!', 'Draw up, friend!'], shy: ['Sorry!', 'S-sorry...'], proud: ['Draw, peasant.', 'Your hand looked light.'],
+    cool: ['Draw.', 'Nothing personal.'], sour: ['Draw. And smile.', 'Ha. Enjoy.'],
+    g: { warm: 'fistPump', shy: 'touchFace', proud: 'leanBack', cool: 'shrug', sour: 'leanBack' }, mood: { warm: 'happy', proud: 'happy', sour: 'happy' },
+  },
+  last: { warm: ['Last light!'], shy: ['L-last light!'], proud: ['Last light. Start sweating.'], cool: ['Last light.'], sour: ['Last light. Don\'t even think about it.'], g: { warm: 'fistPump', shy: 'touchFace', proud: 'leanBack', cool: 'nod', sour: 'pointAt' }, mood: { warm: 'happy', shy: 'happy', proud: 'happy' } },
+  caughtYou: {
+    warm: ["Ha! You forgot to call it! Draw two!"], shy: ["Um... you didn't say last light..."], proud: ['Sloppy. Draw two.'], cool: ["You didn't call it. Draw two."], sour: ['Gotcha. Draw two.'],
+    g: { warm: 'pointAt', shy: 'pointAt', proud: 'pointAt', cool: 'pointAt', sour: 'pointAt' }, mood: { warm: 'happy', proud: 'happy', sour: 'happy' },
+  },
+  caught: { warm: ['Argh! Fine, fine!'], shy: ['Ah! I forgot...'], proud: ['...I was about to say it.'], cool: ['Mm. Fair.'], sour: ['Tch. Fine.'], g: { warm: 'facepalm', shy: 'hideFace', proud: 'eyeRoll', cool: 'shrug', sour: 'facepalm' }, mood: { warm: 'surprised', shy: 'sad', proud: 'angry', sour: 'angry' } },
+  out: { warm: ["And that's the game!", "Out! I'm out!"], shy: ['I— I won? Out of cards!'], proud: ['And that is that.'], cool: ['Out.', 'Game.'], sour: ['Ha! Out!'], g: { warm: 'cheer', shy: 'clap', proud: 'leanBack', cool: 'nod', sour: 'fistPump' }, mood: { warm: 'happy', shy: 'happy', proud: 'happy', cool: 'relaxed', sour: 'happy' } },
+};
+
+export class Banter {
+  // sc: the Scene; table: the CardTable (to make the cards jump when someone thumps it)
+  constructor(sc, table) {
+    this.sc = sc; this.table = table;
+    this.last = new Map(); this.lastAny = 0;
+    this.streak = new Map(); // character -> +n wins in a row / −n losses in a row
+    this.heat = new Map(); // frustration that builds up and fades
+  }
+  style(ch) { return styleOf(ch); }
+  // say something for an event; returns seconds spoken (0 if they held their tongue)
+  ev(ch, key, { force = false, other = null, chance = 1 } = {}) {
+    if (!ch) return 0;
+    const E = EV[key], st = this.style(ch), now = performance.now();
+    if (!E) return 0;
+    if (!force && (Math.random() > chance || now - (this.last.get(ch) || 0) < 3500 || now - this.lastAny < 1400)) return 0;
+    this.last.set(ch, now); this.lastAny = now;
+    const lines = E[st] || E.warm;
+    const text = pick(lines).replaceAll('{you}', 'officer').replaceAll('{other}', other ? this.sc.name(other) : 'you');
+    const g = E.g?.[st];
+    if (g === 'slam') this.slam(ch);
+    else if (g) this.sc.anim(ch, g);
+    const m = E.mood?.[st];
+    if (m) this.sc.flash(ch, m, 0.8, 2);
+    return this.sc.say(ch, text);
+  }
+  // a gesture with no words (when they've talked a lot)
+  react(ch, good) {
+    if (!ch) return;
+    const st = this.style(ch);
+    if (good) { this.sc.anim(ch, pick({ warm: ['bounce', 'fistPump'], shy: ['giggle'], proud: ['leanBack', 'nod'], cool: ['nod'], sour: ['nod'] }[st])); this.sc.flash(ch, 'happy', 0.6, 1.5); }
+    else { this.sc.anim(ch, pick({ warm: ['sigh', 'shrug'], shy: ['slump', 'lookDown'], proud: ['eyeRoll'], cool: ['sigh'], sour: ['shake', 'eyeRoll'] }[st])); this.sc.flash(ch, st === 'sour' || st === 'proud' ? 'angry' : 'sad', 0.5, 1.5); }
+  }
+  // how a round went for someone: small or big (many cards), keeping a streak and a temper
+  async result(ch, won, big = false) {
+    if (!ch) return;
+    const s = this.streak.get(ch) || 0, ns = won ? Math.max(1, s + 1) : Math.min(-1, s - 1);
+    this.streak.set(ch, ns);
+    const heat = Math.max(0, (this.heat.get(ch) || 0) * 0.8 + (won ? -0.5 : big ? 1.4 : 0.6));
+    this.heat.set(ch, heat);
+    if (!won && heat > 2.6 && this.style(ch) !== 'cool') {
+      // frustration boils over
+      this.heat.set(ch, 0.5);
+      this.slam(ch);
+      await sleep(400);
+      return this.ev(ch, ns <= -3 ? 'streakLose' : 'bigLoss', { force: true });
+    }
+    if (ns === 3 || ns === 5) return this.ev(ch, 'streakWin', { force: true });
+    if (ns === -3 || ns === -5) return this.ev(ch, 'streakLose', { force: true });
+    if (big) return this.ev(ch, won ? 'bigWin' : 'bigLoss', { force: true });
+    if (!this.ev(ch, won ? 'good' : 'bad', { chance: 0.35 })) this.react(ch, won);
+  }
+  // both fists down on the table: the cards jump and the officer feels it
+  slam(ch) {
+    this.sc.anim(ch, 'slam');
+    this.sc.flash(ch, 'angry', 1, 2.2);
+    setTimeout(() => {
+      audio.burst({ dur: 0.16, freq: 140, type: 'lowpass', gain: 0.9 });
+      audio.tone({ freq: 70, dur: 0.15, gain: 0.3 });
+      this.sc.H.player.shake?.(0.012, 0.3);
+      this.table?.jolt?.();
+    }, 660);
+  }
+  // one player needles another, who may answer back
+  async exchange(a, b) {
+    if (!a || !b) return;
+    const d = this.ev(a, 'tease', { other: b, chance: 1 });
+    if (!d) return;
+    await sleep(d * 1000 + 300);
+    if (Math.random() < 0.75) this.ev(b, 'retort', { other: a, force: true });
+  }
+}

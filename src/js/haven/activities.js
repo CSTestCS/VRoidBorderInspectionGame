@@ -4,9 +4,8 @@
 // The Scene helper drives people (walking, sitting, lying, gestures), the officer's view and the
 // props, all on the place's per-frame updaters, and tidies everything away afterwards.
 import * as THREE from 'three';
-import { el, sleep, sexed, clamp } from '../util.js';
+import { sleep, sexed, clamp } from '../util.js';
 import { audio } from '../audio.js';
-import { dkb, bindDialog } from '../dialogKeys.js';
 import { hipHeight, seatOffset, lookYaw } from './haven.js';
 import { profileOf } from './personal.js';
 import { toneOf } from './talk.js';
@@ -40,14 +39,76 @@ export class Scene {
     this.P.updaters.push(this.tick);
     const pl = H.player;
     this.saved = { eye: pl.eye };
-    H.busy = true; H.inScene = true;
+    H.busy = true; H.inScene = true; H.scene = this;
     pl.enabled = false; pl.ghost = true;
     if (H.companion === ch) H.stopFollow();
     H.ui.prompt?.('');
     document.body.classList.add('acting');
     this.stand(ch);
+    // the pointer works in the room: free the mouse, and click on things to use them
+    pl.unlock?.();
+    const dom = H.engine.renderer.domElement;
+    this.ptr = { ndc: new THREE.Vector2(-9, -9), down: false, clicked: false, px: 0, py: 0, moved: 0 };
+    this.ray = new THREE.Raycaster();
+    const at = (e) => { const r = dom.getBoundingClientRect(); this.ptr.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); this.ptr.px = e.clientX; this.ptr.py = e.clientY; };
+    this._on = {
+      move: (e) => { at(e); this.ptr.moved = performance.now(); },
+      down: (e) => { if (e.button !== 0) return; at(e); this.ptr.down = true; this.ptr.clicked = true; this.ptr.downAt = performance.now(); },
+      up: () => { this.ptr.down = false; },
+    };
+    window.addEventListener('pointermove', this._on.move);
+    dom.addEventListener('pointerdown', this._on.down);
+    window.addEventListener('pointerup', this._on.up);
+    this.keys = new Set();
+    this._on.key = (e) => { if (e.type === 'keyup') { this.keys.delete(e.code); return; } };
+    window.addEventListener('keyup', this._on.key);
+    H.sceneKey = (e) => { this.keys.add(e.code); this.onKey?.(e); this._pickKey?.(e); };
+  }
+  // ---- the pointer: what's under it
+  hit(objs) {
+    if (!objs.length || this.ptr.ndc.x < -2) return null;
+    this.ray.setFromCamera(this.ptr.ndc, this.H.engine.camera);
+    return this.ray.intersectObjects(objs, true)[0] || null;
+  }
+  // a point on a horizontal plane (or any plane) under the pointer
+  onPlane(plane) {
+    this.ray.setFromCamera(this.ptr.ndc, this.H.engine.camera);
+    return this.ray.ray.intersectPlane(plane, new THREE.Vector3());
+  }
+  hint(text) { this.H.ui.prompt(text ? `<span class="scene-hint">${text}</span>` : '', true); }
+  cursor(kind) { const d = this.H.engine.renderer.domElement; if (d.style.cursor !== (kind || '')) d.style.cursor = kind || ''; }
+  // wait until one of the items is clicked (or picked with the arrow keys and Enter).
+  // items: [{ obj, value, hover }]; hover(on) is called as the pointer comes and goes
+  pick(items, { hint = null, onHover = null } = {}) {
+    if (hint) this.hint(hint);
+    this.ptr.clicked = false;
+    let cur = null, kb = -1;
+    return new Promise((res) => {
+      const done = (v) => { off(); this.picking = null; this._pickKey = null; setHover(null); this.cursor(''); if (hint) this.hint(''); res(v); };
+      const setHover = (it) => { if (it === cur) return; cur?.hover?.(false); cur = it; cur?.hover?.(true); onHover?.(it?.value ?? null); };
+      this._pickKey = (e) => {
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD'].includes(e.code)) { kb = (kb + (['ArrowLeft', 'ArrowUp', 'KeyA'].includes(e.code) ? -1 : 1) + items.length) % items.length; setHover(items[kb]); e.preventDefault(); }
+        else if ((e.code === 'Enter' || e.code === 'KeyE') && cur) { e.preventDefault(); done(cur.value); }
+      };
+      this.picking = { items, done };
+      const off = this.on(() => {
+        const live = items.filter((it) => it.obj?.parent);
+        if (performance.now() - this.ptr.moved < 1500 || kb < 0) {
+          const h = this.hit(live.map((it) => it.obj));
+          let it = null;
+          if (h) for (let o = h.object; o && !it; o = o.parent) it = live.find((x) => x.obj === o) || null;
+          if (it || performance.now() - this.ptr.moved < 1500) setHover(it);
+        }
+        this.cursor(cur ? 'pointer' : '');
+        if (this.ptr.clicked) { this.ptr.clicked = false; if (cur) done(cur.value); }
+      });
+    });
   }
   on(fn) { this.ups.add(fn); return () => this.ups.delete(fn); }
+  // run fn every frame until it returns something (which the promise resolves to)
+  until(fn) { return new Promise((res) => this.on((dt) => { const v = fn(dt); if (v !== undefined) { res(v); return false; } })); }
+  // the pointer on a level surface at height y
+  onLevel(y) { return this.ptr.ndc.x < -2 ? null : this.onPlane(new THREE.Plane(V(0, 1, 0), -y)); }
   // ---- people
   name(ch) { return ch.knownName || ch.resident?.spec?.card?.first || 'They'; }
   tone(ch) { return ch.resident ? toneOf(ch.resident) : 'shy'; }
@@ -196,6 +257,17 @@ export class Scene {
     return this._track;
   }
   // ---- things in the room
+  // put away whatever was lying on a surface (a radio, books, a big pot) while it's in use
+  clearArea(c, hx, hz, top, minH = 0.015) {
+    const box = new THREE.Box3(), size = V(), mid = V();
+    this.hidden ||= [];
+    this.P.group.traverse((o) => {
+      if (!o.isMesh || !o.visible || this.props.includes(o)) return;
+      box.setFromObject(o); box.getSize(size); box.getCenter(mid);
+      if (box.min.y > top - 0.03 && box.min.y < top + 0.15 && size.y > minH && size.x < hx * 1.6 && Math.abs(mid.x - c.x) < hx && Math.abs(mid.z - c.z) < hz) { o.visible = false; this.hidden.push(o); }
+    });
+  }
+  clearTable(L) { this.clearArea(V(L.tX, 0, L.tZ), 0.52, 0.42, L.top); }
   add(obj) { this.P.group.add(obj); this.props.push(obj); return obj; }
   remove(obj) { obj?.parent?.remove(obj); }
   holdIn(obj, ch, side = 1, off = V(0, -0.02, 0)) {
@@ -207,14 +279,15 @@ export class Scene {
     let t = 0;
     return new Promise((res) => this.on((dt) => { t = Math.min(1, t + dt / secs); obj.position.lerpVectors(from, to, smooth(t)); obj.position.y += Math.sin(t * Math.PI) * 0.06; if (t >= 1) { res(); return false; } }));
   }
-  steam(pos, { rate = 6, rise = 0.35, size = 0.12 } = {}) {
+  steam(pos, { rate = 6, rise = 0.35, size = 0.12, color = 0xffffff, opacity = 0.35 } = {}) {
     const spr = [], tex = softTex();
     let acc = 0, on = true;
+    const cfg = { rate, color, opacity };
     const off = this.on((dt) => {
-      acc += dt * rate;
+      acc += dt * cfg.rate;
       while (on && acc > 1) {
         acc -= 1;
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: cfg.color, transparent: true, depthWrite: false, opacity: 0 }));
         s.position.copy(pos).add(V((Math.random() - 0.5) * 0.04, 0, (Math.random() - 0.5) * 0.04));
         s.userData.t = 0; s.scale.setScalar(size * 0.4);
         this.P.group.add(s); spr.push(s);
@@ -224,47 +297,19 @@ export class Scene {
         const t = s.userData.t;
         s.position.y += dt * rise / 2; s.position.x += Math.sin(t * 6 + k) * dt * 0.02;
         s.scale.setScalar(size * (0.4 + t));
-        s.material.opacity = 0.35 * Math.sin(Math.min(1, t) * Math.PI);
+        s.material.opacity = cfg.opacity * Math.sin(Math.min(1, t) * Math.PI);
         if (t >= 1) { s.parent?.remove(s); s.material.dispose(); spr.splice(k, 1); }
       }
       if (!on && !spr.length) return false;
     });
-    const h = { stop: () => { on = false; }, kill: () => { off(); for (const s of spr) { s.parent?.remove(s); s.material.dispose(); } spr.length = 0; } };
+    const h = { cfg, stop: () => { on = false; }, kill: () => { off(); for (const s of spr) { s.parent?.remove(s); s.material.dispose(); } spr.length = 0; } };
     (this.steams ||= []).push(h);
     return h;
   }
-  // ---- choices and panels (side panel; keys 1-4 by default, gamepad navigates)
-  panel(content, title) {
-    const m = this.H.ui.modal(content, { side: true, closable: false, cls: 'act-panel', title });
-    bindDialog(m);
-    return m;
-  }
-  choose(options, title = null) {
-    return new Promise((res) => {
-      let m = null;
-      const box = el('div', { class: 'act-choices' }, ...options.map((o, i) => dkb('moment', 'o' + (i + 1), el('button', { style: { textAlign: 'left' }, onclick: () => { m.close(); res(i); } }, o))));
-      m = this.panel(box, title);
-    });
-  }
-  // a sweeping marker: press in the zone. Resolves with how close to the middle (0..1, 0 = miss)
-  timing(title, { zone = [0.42, 0.62], speed = 0.9, hint = 'Press when the marker is in the green.' } = {}) {
-    return new Promise((res) => {
-      const bar = el('div', { class: 'act-bar' }, el('div', { class: 'act-zone', style: { left: zone[0] * 100 + '%', width: (zone[1] - zone[0]) * 100 + '%' } }));
-      const mark = el('div', { class: 'act-mark' }); bar.append(mark);
-      const btn = dkb('moment', 'o1', el('button', { class: 'primary' }, 'Now!'));
-      let x = 0, v = speed, done = false, m = null;
-      const off = this.on((dt) => { if (done) return false; x += v * dt; if (x > 1) { x = 1; v = -v; } if (x < 0) { x = 0; v = -v; } mark.style.left = x * 100 + '%'; });
-      btn.onclick = () => {
-        if (done) return;
-        done = true; off();
-        const mid = (zone[0] + zone[1]) / 2, half = (zone[1] - zone[0]) / 2;
-        const q = x >= zone[0] && x <= zone[1] ? 1 - Math.abs(x - mid) / half * 0.5 : 0;
-        bar.classList.add(q ? 'hit' : 'miss');
-        setTimeout(() => { m.close(); res(q); }, 450);
-      };
-      m = this.panel(el('div', { class: 'act-timing' }, el('div', { class: 'muted' }, hint), bar, el('div', { class: 'row' }, btn)), title);
-      m.keys = ((prev) => (e) => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); btn.click(); return true; } return prev?.(e); })(m.keys);
-    });
+  // something to say: the same small prompt as other moments (its keys answer it)
+  async choose(options) {
+    const k = await this.g.moments.choose(options.map((o, i) => [i, o]), 30);
+    return k ?? 0;
   }
   // ---- done: tidy up, put the officer back on their feet
   async end({ fade = true } = {}) {
@@ -272,6 +317,12 @@ export class Scene {
     if (fade) await H.engine.fadeTo(1);
     this._track?.();
     for (const h of this.steams || []) h.kill();
+    for (const o of this.hidden || []) o.visible = true;
+    window.removeEventListener('pointermove', this._on.move);
+    H.engine.renderer.domElement.removeEventListener('pointerdown', this._on.down);
+    window.removeEventListener('pointerup', this._on.up);
+    window.removeEventListener('keyup', this._on.key);
+    H.sceneKey = null; H.scene = null; this.cursor(''); this.hint('');
     this.ups.clear();
     const i = this.P.updaters.indexOf(this.tick);
     if (i >= 0) this.P.updaters.splice(i, 1);
@@ -356,15 +407,7 @@ function bowl() {
 }
 function board() {
   const g = new THREE.Group();
-  g.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, 0.22), mat(0xb08850)), 0, 0.01, 0));
-  const veg = [];
-  for (let i = 0; i < 4; i++) { const v = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.05), mat([0xd9772b, 0x4f8a2e, 0xc9b26a, 0xb82a2a][i])); v.position.set(-0.1 + i * 0.065, 0.04, 0); g.add(v); veg.push(v); }
-  g.userData.veg = veg;
-  return g;
-}
-function cardStack(n = 8, color = 0x2a3550) {
-  const g = new THREE.Group();
-  for (let i = 0; i < n; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.063, 0.0025, 0.088), mat(i === n - 1 ? color : 0xf2efe6)); c.position.y = i * 0.0028; c.rotation.y = (Math.random() - 0.5) * 0.08; g.add(c); }
+  g.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, 0.24), mat(0xb08850)), 0, 0.01, 0));
   return g;
 }
 function brush() {
@@ -388,7 +431,8 @@ export const Activities = {
     const sc = new Scene(this, ch);
     // a friend who's visiting makes room: off the chairs (or off the bed), out of the way
     const friend = this.chars.find((c) => c !== ch && c.resident);
-    if (friend && a.id !== 'cards') {
+    const joins = a.id === 'cards' && friend && this.aptInfo?.friend?.id === friend.resident.id;
+    if (friend && !joins) {
       const L = layout(this.place), b = L.bed;
       const onBed = ['photos', 'nap'].includes(a.id) || !b;
       const to = onBed ? L.far : { pos: b.pos.clone().add(V(0, 0, 0.55)), yaw: b.yaw, seatH: 0.5 };
@@ -535,7 +579,7 @@ async function actWindow(sc) {
 // ---- cards: Standoff or Scrounge alone, Flare with company
 async function actCards(sc) {
   const H = this, ch = sc.ch, r = sc.r, L = layout(sc.P);
-  const friend = H.aptInfo?.friend ? H.chars.find((c) => c.resident?.id === H.aptInfo.friend.id) : null;
+  const friend = H.aptInfo?.friend ? H.chars.find((c) => c !== ch && c.resident?.id === H.aptInfo.friend.id) : null;
   sc.track(() => sc.head(ch));
   sc.say(ch, pickL(ACT_LINES.cards[sc.tone(ch)]));
   // to the table; the friend pulls up a stool
@@ -549,30 +593,21 @@ async function actCards(sc) {
     stool.position.set(L.end.pos.x + sc.P.size.flip * 0.05, 0.225, L.end.pos.z);
     sc.sit(friend, L.end.pos.clone().add(V(sc.P.size.flip * 0.05, 0, 0)), L.end.yaw, 0.45);
   }
-  // the deck on the table
-  const deck = sc.add(cardStack(14));
-  deck.position.set(L.tX, L.top, L.tZ);
+  sc.clearTable(L);
   audio.burst({ dur: 0.3, freq: 2400, type: 'highpass', gain: 0.12 });
   sc._track?.();
-  await sitOfficer(sc, L.far, V(L.tX, 0.95, L.tZ - 0.3));
+  await sitOfficer(sc, L.far, V(L.tX, 0.86, L.tZ - 0.38));
   let res;
   if (friend) {
     await sc.talk(friend, { shy: 'Can I play too?', bold: "Deal me in! I'm not watching from the stool.", gruff: '...Deal me in.' });
     await sc.talk(ch, { shy: "Let's play Flare! Three's better for Flare.", bold: "Flare, then. Three-way. No mercy.", gruff: '...Flare. Three of us.' });
-    const mine = sc.add(cardStack(5, 0xb4532a)), theirs = sc.add(cardStack(5, 0x3d84c2)), hers = sc.add(cardStack(5, 0x5d8a38));
-    mine.position.set(L.tX, L.top, L.tZ + 0.28); theirs.position.set(L.tX, L.top, L.tZ - 0.28); hers.position.set(L.tX + sc.P.size.flip * 0.38, L.top, L.tZ);
-    sc.anim(ch, 'holdCards', 1, 999); sc.anim(friend, 'holdCards', 1, 999);
-    res = await playFlare(sc, [ch, friend]);
-    sc.stopAnim(ch, 'holdCards'); sc.stopAnim(friend, 'holdCards');
+    await sc.cam(null, V(L.tX + L.flip * 0.25, 0.86, L.tZ - 0.36), { secs: 0.8 });
+    res = await playFlare(sc, L, [ch, friend]);
   } else {
     await sleep(300);
-    const g = await sc.choose(['Standoff (flip the higher card)', 'Scrounge (ask for ranks, collect sets)'], 'Which game?');
-    sc.anim(ch, 'playCard');
-    const mine = sc.add(cardStack(6)), theirs = sc.add(cardStack(6));
-    mine.position.set(L.tX + 0.12, L.top, L.tZ + 0.25); theirs.position.set(L.tX - 0.12, L.top, L.tZ - 0.25);
-    if (g === 1) sc.anim(ch, 'holdCards', 1, 999);
-    res = g === 0 ? await playStandoff(sc) : await playScrounge(sc);
-    sc.stopAnim(ch, 'holdCards');
+    await sc.talk(ch, { shy: 'Um... Standoff, or Scrounge?', bold: 'Standoff or Scrounge? Your pick.', gruff: '...Standoff or Scrounge.' });
+    const g = await sc.choose(['"Standoff."', '"Scrounge."']);
+    res = g === 0 ? await playStandoff(sc, L) : await playScrounge(sc, L);
   }
   // how it went: they won, they lost, or it was even
   const theyWon = res.won === false && (!friend || res.winner === ch || res.winner == null);
@@ -584,52 +619,162 @@ async function actCards(sc) {
   return res.won === null ? 0 : friend ? 1 : 0;
 }
 
-// ---- cooking their favourite
+// ---- cooking their favourite: you chop, they cook, you stir and season
+const VEG = [{ c: 0xd9772b, r: 0.016, len: 0.15 }, { c: 0x6f9a3a, r: 0.013, len: 0.17 }, { c: 0xe2d6a8, r: 0.022, len: 0.12 }, { c: 0xb82a2a, r: 0.018, len: 0.11 }];
+function knife() {
+  const g = new THREE.Group();
+  const blade = at(new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.03, 0.002), mat(0xd8dde2, { metalness: 0.9, roughness: 0.2 })), 0, 0.015, 0);
+  const handle = at(new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.018, 0.014), mat(0x3a2418)), 0.072, 0.022, 0);
+  g.add(blade, handle);
+  return g;
+}
+function spoon() {
+  const g = new THREE.Group(), w = mat(0xb48a58);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 8), w); head.scale.set(1, 0.35, 1.4);
+  const stick = at(new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.007, 0.3, 8), w), 0, 0.15, 0);
+  g.add(head, stick);
+  return g;
+}
+function shaker() {
+  const g = new THREE.Group();
+  g.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.07, 14), mat(0xf4f4f0, { roughness: 0.2, transparent: true, opacity: 0.85 })), 0, 0.035, 0));
+  g.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xb8bcc0, { metalness: 0.8, roughness: 0.3 })), 0, 0.07, 0));
+  return g;
+}
+// a vegetable lying across the board (along z), drawn as the pieces it's been cut into
+function vegRow(sc, base, v) {
+  const g = sc.add(new THREE.Group()); g.position.copy(base);
+  const m = mat(v.c, { roughness: 0.5 });
+  const R = { g, v, cuts: [], z0: -v.len / 2, z1: v.len / 2, build() {
+    g.clear();
+    const e = [R.z0, ...R.cuts.slice().sort((a, b) => a - b), R.z1];
+    for (let i = 0; i < e.length - 1; i++) {
+      const L = e[i + 1] - e[i] - (e.length > 2 ? 0.002 : 0);
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(v.r, v.r, Math.max(0.002, L), 12), m);
+      p.rotation.x = Math.PI / 2;
+      p.position.set(0, v.r, (e[i] + e[i + 1]) / 2 + (i - (e.length - 2) / 2) * 0.003 * (e.length > 2 ? 1 : 0));
+      g.add(p);
+    }
+  } };
+  R.build();
+  return R;
+}
 async function actCook(sc) {
   const H = this, ch = sc.ch, r = sc.r, L = layout(sc.P), flip = sc.P.size.flip;
   const prof = profileOf(r, H.game.residents);
+  const top = L.counter + 0.02, ring = top + 0.03; // the worktop, and the stove ring the pot sits on
+  const boardP = V(L.kX + flip * 0.06, top, L.kZ + 0.35), potP = V(L.kX, ring, L.kZ - 0.3);
+  const camAt = (z) => V(L.kX + flip * 0.42, 0, z); // right up at the counter (the officer's a ghost in scenes)
+  const front = (z, d = 0.7) => sc.P.standNear(V(L.kX + flip * d, 0, z), 0.25);
   sc.track(() => sc.head(ch));
   sc.say(ch, pickL(ACT_LINES.cook[sc.tone(ch)]));
-  const k = L.kitchen;
-  await sc.walkTo(ch, k.pos.x, k.pos.z + 0.25, { face: k.yaw });
-  const me = sc.P.standNear(V(k.pos.x + flip * 0.15, 0, k.pos.z - 0.55), 0.25);
+  const atStove = front(potP.z - 0.05, 0.62);
+  await sc.walkTo(ch, atStove.x, atStove.z, { face: L.kitchen.yaw });
   sc._track?.();
-  const counterPt = V(L.kX + flip * 0.05, L.counter, L.kZ - 0.1);
-  await sc.cam(me, counterPt, { secs: 1.2 });
-  const bd = sc.add(board()); bd.position.set(L.kX + flip * 0.08, L.counter, L.kZ + 0.35); bd.rotation.y = Math.PI / 2;
-  const pt = sc.add(pot()); pt.position.set(L.kX, L.counter, L.kZ - 0.3);
-  let score = 0;
-  // chop
-  await sc.talk(ch, `${prof.food[0].toUpperCase() + prof.food.slice(1)}! First the chopping. You hold, I chop. Tell me when.`);
-  for (let i = 0; i < 3; i++) {
-    sc.anim(ch, 'chop', 1, 99);
-    const q = await sc.timing(`Chop ${i + 1}/3`, { zone: [0.4, 0.6], speed: 0.9 + i * 0.25, hint: 'Steady the board: press when the marker is in the green.' });
-    sc.stopAnim(ch, 'chop');
-    audio.burst({ dur: 0.05, freq: 1800, gain: 0.25 });
-    const v = bd.userData.veg[i]; if (v) v.scale.set(0.5, 0.5, 0.5);
-    score += q;
-    if (!q) { sc.anim(ch, 'flinch'); sc.say(ch, pickL(['Whoa! Careful!', 'Eek! Hold it still!', 'That was close...'])); }
-    else if (q > 0.85) { sc.say(ch, pickL(['Perfect!', 'Nice.', 'Just like that.'])); }
-    await sleep(500);
-  }
-  // into the pot, then keep it from catching
-  for (const v of bd.userData.veg) v.visible = false;
-  audio.loop('act-sizzle', true, { freq: 3800, type: 'highpass', gain: 0.03 });
-  const st = sc.steam(pt.position.clone().add(V(0, 0.14, 0)), { rate: 3 });
-  sc.anim(ch, 'stir', 1, 99);
-  await sc.talk(ch, { shy: "Now we stir. Don't let it catch...", bold: 'Stir it! Keep it moving or it burns!', gruff: "...Stir. Don't let it burn." });
-  score += await stirGame(sc, pt);
+  const bd = sc.add(board()); bd.position.copy(boardP); bd.rotation.y = Math.PI / 2;
+  const pt = sc.add(pot()); pt.position.copy(potP);
+  const salt = sc.add(shaker()); salt.position.set(L.kX + flip * 0.12, top, potP.z + 0.24);
+  sc.clearArea(V(L.kX, 0, L.kZ), 0.3, 0.7, top, 0.05); // (not the stove rings)
+  await sc.cam(camAt(boardP.z + 0.04), V(boardP.x + flip * 0.04, top, boardP.z), { eye: 1.55, secs: 1.2 });
+  // ---- chopping: the knife follows your hand; click to cut
+  const rows = VEG.slice(0, 3).map((v, i) => vegRow(sc, boardP.clone().add(V((i - 1) * 0.055 * -flip, 0.02, 0)), v));
+  await sc.talk(ch, `${prof.food[0].toUpperCase() + prof.food.slice(1)}! You chop, I'll get the pot going. Nice even pieces.`);
+  sc.anim(ch, 'stir', 1, 999);
+  const kn = sc.add(knife());
+  kn.rotation.y = flip > 0 ? 0 : Math.PI; // handle toward the officer
+  const CUTS = 5;
+  let chopQ = 0, lastChop = 0, sloppy = 0, rowsDone = 0;
+  sc.hint('Move the knife over a vegetable and click to cut: five cuts each, evenly spaced. (Or arrows and Space.)');
+  sc.ptr.clicked = false;
+  const kPos = V(boardP.x, top + 0.07, boardP.z);
+  sc.aimFn = () => { const R = rows.find((x) => x.cuts.length < CUTS); return R ? R.g.position.clone().add(V(0, 0, (Math.random() - 0.5) * R.v.len * 0.8)) : null; }; // (for tests)
+  let down = 0;
+  // (keyboard: the arrows move the knife, Space cuts)
+  const cam = H.engine.camera, K = (...c) => c.some((x) => sc.keys.has(x)) ? 1 : 0;
+  sc.onKey = (e) => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); sc.ptr.clicked = true; } };
+  await sc.until((dt) => {
+    const kx = K('ArrowRight', 'KeyD') - K('ArrowLeft', 'KeyA'), ky = K('ArrowUp', 'KeyW') - K('ArrowDown', 'KeyS');
+    if (kx || ky) {
+      const rt = V(1, 0, 0).applyQuaternion(cam.quaternion).setY(0).normalize(), fw = V(0, 0, -1).applyQuaternion(cam.quaternion).setY(0).normalize();
+      kPos.addScaledVector(rt, kx * dt * 0.2).addScaledVector(fw, ky * dt * 0.2);
+      kPos.x = clamp(kPos.x, boardP.x - 0.1, boardP.x + 0.1); kPos.z = clamp(kPos.z, boardP.z - 0.15, boardP.z + 0.15);
+    } else if (performance.now() - sc.ptr.moved < 1500) {
+      const p = sc.onLevel(top + 0.035); // where the pointer meets the vegetables (the knife hovers above that spot)
+      if (p) { p.x = clamp(p.x, boardP.x - 0.1, boardP.x + 0.1); p.z = clamp(p.z, boardP.z - 0.15, boardP.z + 0.15); kPos.lerp(p, sc.ptr.clicked ? 1 : Math.min(1, dt * 18)); }
+    }
+    down = Math.max(0, down - dt * 7);
+    kn.position.set(kPos.x, top + 0.02 + 0.05 * Math.min(1, down > 0 ? 1 - down : 1), kPos.z);
+    if (sc.ptr.clicked) {
+      sc.ptr.clicked = false;
+      const now = performance.now() / 1000;
+      if (now - lastChop < 0.14) return;
+      lastChop = now; down = 1;
+      kn.position.y = top + 0.022;
+      audio.burst({ dur: 0.04, freq: 1500, gain: 0.25 });
+      const row = rows.find((R) => R.cuts.length < CUTS && Math.abs(kPos.x - R.g.position.x) < 0.03);
+      if (!row) return;
+      const z = kPos.z - row.g.position.z;
+      if (z < row.z0 + 0.006 || z > row.z1 - 0.006 || row.cuts.some((c) => Math.abs(c - z) < 0.006)) return;
+      row.cuts.push(z); row.build();
+      audio.burst({ dur: 0.05, freq: 2200, type: 'highpass', gain: 0.18 });
+      if (now - (row.t || 0) < 0.3) { sloppy++; if (sloppy === 2) { sc.anim(ch, 'flinch'); sc.say(ch, pickL(['Whoa! Careful with that!', 'Eek! Mind your fingers!', 'Slow down, slow down!'])); } }
+      row.t = now;
+      if (row.cuts.length === CUTS) {
+        // how even were the pieces?
+        const e = [row.z0, ...row.cuts.sort((a, b) => a - b), row.z1], ls = e.slice(1).map((x, i) => x - e[i]);
+        const mean = ls.reduce((a, b) => a + b) / ls.length, sd = Math.sqrt(ls.reduce((a, b) => a + (b - mean) ** 2, 0) / ls.length);
+        const q = clamp(1 - (sd / mean) * 1.6, 0, 1);
+        chopQ += q; rowsDone++;
+        if (rowsDone === 1) setTimeout(() => sc.say(ch, q > 0.65 ? pickL(['Ooh, neat!', 'Look at those! Perfect.', 'Nice and even.']) : pickL(['Those are... chunks. Rustic!', "Hm, big ones and little ones. It'll cook.", 'Creative sizes.'])), 200);
+        if (rowsDone === rows.length) return true;
+      }
+    }
+  });
+  chopQ /= rows.length;
+  sc.aimFn = null; sc.onKey = null;
+  sc.remove(kn);
+  // ---- into the pot
   sc.stopAnim(ch, 'stir');
-  // season to taste
-  const q3 = await sc.timing('A pinch of salt', { zone: [0.46, 0.56], speed: 1.3, hint: 'Just a pinch: press in the green.' });
-  score += q3 * 1.2;
-  if (!q3) sc.say(ch, pickL(['Ah— that was a handful!', 'Oops. Salty.']));
-  const qual = score / 5.2; // 0..1
-  st.stop(); audio.loop('act-sizzle', false);
+  await sc.talk(ch, { shy: 'Now tip it all in...', bold: 'Into the pot! Bring the board!', gruff: '...In the pot.' });
+  const bdHit = bd.children[0];
+  await sc.pick([{ obj: bdHit, value: 1, hover: (on) => bd.position.setY(top + (on ? 0.01 : 0)) }], { hint: 'Click the board to tip it into the pot.' });
+  await sc.cam(null, potP.clone().add(V(0, 0, 0.2)), { secs: 0.6 });
+  sc.slide(bd, potP.clone().add(V(flip * 0.02, 0.18, 0.18)), 0.6);
+  for (const R of rows) sc.slide(R.g, potP.clone().add(V(0, 0.18, 0.12)), 0.6);
+  await sleep(650);
+  let tilt = 0;
+  await sc.until((dt) => { tilt = Math.min(1, tilt + dt * 2.5); bd.rotation.x = -tilt * 0.9; return tilt >= 1 ? true : undefined; });
+  for (const R of rows) {
+    [...R.g.children].forEach((p, i) => { sc.P.group.attach(p); sc.props.push(p); sc.slide(p, potP.clone().add(V((Math.random() - 0.5) * 0.12, 0.03, (Math.random() - 0.5) * 0.12)), 0.35 + i * 0.02); });
+  }
+  audio.burst({ dur: 0.6, freq: 3800, type: 'highpass', gain: 0.18 });
+  await sleep(500);
+  sc.slide(bd, boardP.clone(), 0.5); bd.rotation.x = 0;
+  audio.loop('act-sizzle', true, { freq: 3800, type: 'highpass', gain: 0.03 });
+  // swap places: they tidy at the board, you take the stove
+  const st = sc.steam(potP.clone().add(V(0, 0.14, 0)), { rate: 3 });
+  const smoke = sc.steam(potP.clone().add(V(0, 0.12, 0)), { rate: 0, color: 0x2a2622, opacity: 0.5, size: 0.16 });
+  const tidy = front(boardP.z + 0.1, 0.62);
+  sc.walkTo(ch, tidy.x, tidy.z, { face: L.kitchen.yaw });
+  await sc.cam(camAt(potP.z + 0.05), potP.clone().add(V(flip * 0.02, 0, 0)), { eye: 1.55, secs: 1.0 });
+  await sc.talk(ch, { shy: "Keep it moving so it doesn't catch...", bold: "Stir! Round and round! Don't let it burn!", gruff: "...Stir. Don't let it burn." });
+  const stir = await stirPot(sc, pt, potP, st, smoke);
+  // ---- season: hold to shake
+  const sq = await saltPot(sc, salt, potP);
+  const qual = clamp((chopQ * 1.4 + stir + sq * 1.2) / 4.6, 0, 1);
+  st.stop(); smoke.stop(); audio.loop('act-sizzle', false);
   pt.userData.soup.material.color.set(qual > 0.7 ? 0xc0702e : qual > 0.4 ? 0xa0582a : 0x5a3018);
+  // a taste from the spoon
+  sc.hint('');
+  await sc.walkTo(ch, atStove.x, atStove.z + 0.25, { face: L.kitchen.yaw });
+  sc.anim(ch, 'sip', 1, 2.2);
+  await sleep(1600);
+  sc.flash(ch, qual > 0.5 ? 'happy' : 'surprised', 0.8);
+  await sc.talk(ch, qual > 0.65 ? { shy: 'Mm...! Oh, that is good.', bold: "Oh, that's GOOD. We're geniuses.", gruff: '...Good.' } : qual > 0.35 ? { shy: "Mm. It's... it's food!", bold: 'Hm! Interesting! Edible!', gruff: '...Fine.' } : { shy: 'Oh... oh dear.', bold: "Okay, wow. That's a flavour.", gruff: '...Hm.' });
   // at the table
   await sc.walkTo(ch, L.near.pos.x, L.near.pos.z - 0.05, { face: 0 });
   sc.sit(ch, L.near.pos, L.near.yaw);
+  sc.clearTable(L);
   const b1 = sc.add(bowl()), b2 = sc.add(bowl());
   b1.position.set(L.tX, L.top, L.tZ - 0.22); b2.position.set(L.tX, L.top, L.tZ + 0.24);
   for (const b of [b1, b2]) b.userData.soup.material.color.copy(pt.userData.soup.material.color);
@@ -646,34 +791,88 @@ async function actCook(sc) {
   else { sc.flash(ch, 'surprised', 0.8); sc.anim(ch, 'giggle'); await sc.talk(ch, { shy: "Ehehe... let's say it was the stove's fault.", bold: "Okay. We are never telling anyone about this.", gruff: '...Burnt. Still. Fun.' }); }
   return qual > 0.75 ? 1 : qual < 0.3 ? -1 : 0;
 }
-// keep the heat in the band by stirring; 0..1 for time spent in it
-function stirGame(sc, pt) {
-  return new Promise((res) => {
-    const bar = el('div', { class: 'act-bar heat' }, el('div', { class: 'act-zone', style: { left: '35%', width: '35%' } }));
-    const mark = el('div', { class: 'act-mark' }); bar.append(mark);
-    const left = el('div', { class: 'muted' }, 'Stir to cool it; let it heat up between.');
-    const btn = dkb('moment', 'o1', el('button', { class: 'primary' }, 'Stir'));
-    let heat = 0.3, t = 0, good = 0, m = null;
-    const T = 9;
-    btn.onclick = () => { heat = Math.max(0, heat - 0.13); audio.bubble(); };
-    const off = sc.on((dt) => {
-      t += dt;
-      heat = Math.min(1, heat + dt * (0.11 + t * 0.012));
-      if (heat > 0.35 && heat < 0.7) good += dt;
-      mark.style.left = heat * 100 + '%';
-      bar.classList.toggle('miss', heat >= 0.85);
-      if (Math.random() < dt * 6) audio.bubble();
-      pt.userData.soup.position.y = 0.02 + Math.sin(t * 9) * 0.003 * heat;
-      left.textContent = heat >= 0.85 ? "It's catching! Stir!" : `Stir to cool it; let it heat up between. ${Math.ceil(T - t)}s`;
-      if (t >= T) { m.close(); res(clamp(good / (T * 0.8), 0, 1) * 2); return false; }
-    });
-    void off;
-    m = sc.panel(el('div', { class: 'act-timing' }, left, bar, el('div', { class: 'row' }, btn)), 'Keep it from burning');
-    m.keys = ((prev) => (e) => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); btn.click(); return true; } return prev?.(e); })(m.keys);
+// hold the mouse and circle the spoon round the pot: stirring cools it, the heat climbs between.
+// Bubbles, steam and, when it catches, smoke and a crackle tell you how it's doing. 0..2
+function stirPot(sc, pt, potP, steam, smoke) {
+  const ch = sc.ch, soup = pt.userData.soup, base = soup.material.color.clone(), burnt = new THREE.Color(0x2a1a10);
+  const sp = sc.add(spoon());
+  const lvl = potP.y + 0.02, R = 0.095;
+  const bubbles = [];
+  let heat = 0.3, t = 0, good = 0, ang = null, w = 0, warned = 0, praised = 0, spAt = potP.clone().setY(lvl);
+  const TIME = 12;
+  sc.hint('Hold the mouse button and circle the spoon round the pot to stir. (Or hold Space.)');
+  return sc.until((dt) => {
+    t += dt;
+    // where the spoon is: the pointer over the soup, kept inside the pot
+    const p = sc.onLevel(lvl);
+    const auto = sc.keys.has('Space');
+    if (auto) { const a = t * 5; p?.set(potP.x + Math.cos(a) * R * 0.7, lvl, potP.z + Math.sin(a) * R * 0.7); }
+    if (p) {
+      const d = V(p.x - potP.x, 0, p.z - potP.z); if (d.length() > R) d.setLength(R);
+      spAt.lerp(potP.clone().add(d).setY(lvl), Math.min(1, dt * 20));
+    }
+    const a = Math.atan2(spAt.z - potP.z, spAt.x - potP.x), rad = Math.hypot(spAt.z - potP.z, spAt.x - potP.x);
+    const held = sc.ptr.down || auto;
+    if (ang != null && held) { let da = a - ang; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI; w = w * 0.85 + (Math.abs(da) / Math.max(dt, 1e-3)) * (rad / R) * 0.15; }
+    else w *= 0.85;
+    ang = a;
+    sp.position.copy(spAt).setY(lvl + (held ? 0 : 0.03));
+    sp.rotation.set(0, 0, 0); sp.lookAt(sc.H.engine.camera.position); sp.rotateX(-Math.PI / 2 + 0.6);
+    // heat
+    heat = clamp(heat + dt * (0.1 + t * 0.011) - dt * Math.min(1, w / 6) * 0.34, 0, 1);
+    if (heat > 0.35 && heat < 0.72) good += dt;
+    if (w > 2 && Math.random() < dt * 4) audio.burst({ dur: 0.12, freq: 900 + Math.random() * 400, gain: 0.04 });
+    // how it looks and sounds
+    soup.material.color.copy(base).lerp(burnt, clamp((heat - 0.78) / 0.22, 0, 1) * 0.8);
+    soup.position.y = 0.02 + Math.sin(t * 9) * 0.003 * heat;
+    steam.cfg.rate = 1 + heat * 6;
+    smoke.cfg.rate = heat > 0.85 ? 5 : 0;
+    if (Math.random() < dt * heat * 10) {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.006, 6, 4), mat(0xd09050, { roughness: 0.1 }));
+      const aa = Math.random() * Math.PI * 2, rr = Math.random() * R;
+      b.position.set(potP.x + Math.cos(aa) * rr, lvl + 0.001, potP.z + Math.sin(aa) * rr); b.userData.t = 0;
+      sc.add(b); bubbles.push(b);
+    }
+    for (let i = bubbles.length - 1; i >= 0; i--) { const b = bubbles[i]; b.userData.t += dt * 3; b.scale.setScalar(0.5 + b.userData.t); if (b.userData.t > 1) { sc.remove(b); bubbles.splice(i, 1); audio.bubble(); } }
+    if (heat > 0.85) { if (Math.random() < dt * 8) audio.burst({ dur: 0.03, freq: 2500 + Math.random() * 2000, type: 'highpass', gain: 0.08 }); if (t - warned > 4) { warned = t; sc.anim(ch, 'flinchHead'); sc.say(ch, pickL(["It's catching! Stir!", 'I smell burning!', 'Stir, stir, stir!'])); } }
+    else if (heat > 0.4 && heat < 0.65 && t - praised > 5 && t > 3 && w > 1) { praised = t; sc.say(ch, pickL(['Perfect, just like that.', 'Mm, smells right.', "That's it."])); }
+    if (t >= TIME) { sc.remove(sp); for (const b of bubbles) sc.remove(b); sc.hint(''); return clamp(good / (TIME * 0.75), 0, 1) * 2; }
+  });
+}
+// hold to shake salt over the pot; they nod when it's about right. 0..1
+function saltPot(sc, salt, potP) {
+  const ch = sc.ch, home = salt.position.clone(), over = potP.clone().add(V(0, 0.2, 0.03));
+  const grains = [];
+  let amt = 0, started = false, nodded = false, yelled = false, after = 0;
+  sc.hint('Hold the mouse button to shake in some salt. Let go when it\'s enough. (Or hold Space.)');
+  sc.say(ch, pickL(['A good pinch of salt. Not too much!', 'Salt! Just enough.']));
+  sc.ptr.clicked = false;
+  return sc.until((dt) => {
+    const held = (sc.ptr.down && (started || sc.ptr.clicked)) || sc.keys.has('Space');
+    if (held) started = true;
+    salt.position.lerp(held || (started && after < 0.3) ? over : home, Math.min(1, dt * 8));
+    salt.rotation.z = THREE.MathUtils.lerp(salt.rotation.z, held ? 2.4 : 0, Math.min(1, dt * 10));
+    if (held && salt.position.distanceTo(over) < 0.05) {
+      amt += dt * 0.9;
+      salt.position.y = over.y + Math.sin(performance.now() / 45) * 0.012;
+      if (Math.random() < dt * 25) audio.burst({ dur: 0.03, freq: 6000, type: 'highpass', gain: 0.03 });
+      for (let k = 0; k < 3; k++) { const g = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.002, 0.002), mat(0xffffff)); g.position.copy(salt.position).add(V((Math.random() - 0.5) * 0.02, -0.04, (Math.random() - 0.5) * 0.02)); g.userData.v = 0; sc.add(g); grains.push(g); }
+      if (amt > 0.8 && !nodded) { nodded = true; sc.anim(ch, 'nod'); }
+      if (amt > 1.45 && !yelled) { yelled = true; sc.anim(ch, 'throwHandsUp'); sc.say(ch, pickL(['Whoa, whoa! Enough!', "That's plenty!"])); }
+    }
+    for (let i = grains.length - 1; i >= 0; i--) { const g = grains[i]; g.userData.v += dt * 3; g.position.y -= g.userData.v * dt; if (g.position.y < potP.y + 0.02) { sc.remove(g); grains.splice(i, 1); } }
+    if (started && !held) after += dt;
+    if (started && !held && after > 0.6 && !grains.length) {
+      salt.position.copy(home); salt.rotation.z = 0; sc.hint('');
+      const q = amt >= 0.65 && amt <= 1.3 ? 1 : amt >= 0.4 && amt <= 1.7 ? 0.5 : 0;
+      if (amt < 0.4) sc.say(ch, pickL(["That's barely a sprinkle!", 'A little more next time.']));
+      else if (amt > 1.7) sc.say(ch, pickL(['Ah— that was a handful!', 'Oops. Salty.']));
+      return q;
+    }
   });
 }
 
-// ---- old photographs, sitting on the bed
+// ---- old photographs
 function drawPhoto(kind, seed, caption) {
   const c = document.createElement('canvas'); c.width = 360; c.height = 270;
   const x = c.getContext('2d');
@@ -704,133 +903,224 @@ function drawPhoto(kind, seed, caption) {
   x.fillStyle = '#4a3a28'; x.font = '18px Caveat, cursive'; x.textAlign = 'center'; x.fillText(caption, 180, 250);
   return c;
 }
+// the back of a photo: someone's handwriting
+function drawBack(lines, seed) {
+  const c = document.createElement('canvas'); c.width = 360; c.height = 270;
+  const x = c.getContext('2d');
+  x.fillStyle = '#efe6d2'; x.fillRect(0, 0, 360, 270);
+  x.fillStyle = 'rgba(120,100,70,0.08)'; for (let i = 0; i < 40; i++) x.fillRect((seed * 37 + i * 53) % 360, (seed * 11 + i * 29) % 270, 30, 2);
+  x.fillStyle = '#2e3a5a'; x.font = '30px Caveat, "Segoe Script", cursive'; x.textAlign = 'left';
+  lines.forEach((l, i) => { x.save(); x.translate(34, 80 + i * 46); x.rotate(-0.03 + i * 0.01); x.fillText(l, 0, 0); x.restore(); });
+  return c;
+}
+function photoCard(front, back) {
+  const g = new THREE.Group(), geo = new THREE.PlaneGeometry(0.14, 0.105);
+  const mf = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(front), roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0.25 });
+  mf.emissiveMap = mf.map; mf.map.colorSpace = THREE.SRGBColorSpace;
+  const mb = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(back), roughness: 0.8, emissive: 0xffffff, emissiveIntensity: 0.25 });
+  mb.emissiveMap = mb.map; mb.map.colorSpace = THREE.SRGBColorSpace;
+  const f = new THREE.Mesh(geo, mf), b = new THREE.Mesh(geo, mb);
+  f.position.z = 0.0004; b.rotation.y = Math.PI; b.position.z = -0.0004;
+  g.add(f, b);
+  return g;
+}
+function shoebox() {
+  const g = new THREE.Group();
+  const m = mat(0xc9b48e, { roughness: 0.9 }), dark = mat(0x8a7350);
+  g.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.012, 0.18), dark), 0, 0.006, 0));
+  for (const [w, d, x, z] of [[0.3, 0.008, 0, 0.086], [0.3, 0.008, 0, -0.086], [0.008, 0.18, 0.146, 0], [0.008, 0.18, -0.146, 0]]) g.add(at(new THREE.Mesh(new THREE.BoxGeometry(w, 0.09, d), m), x, 0.045, z));
+  for (let i = 0; i < 9; i++) { const p = at(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.003, 0.1), mat([0xe8dcc0, 0xd9c8a4, 0xf0e8d8][i % 3])), -0.06 + (i % 3) * 0.05, 0.02 + i * 0.006, (i % 2) * 0.02 - 0.01); p.rotation.y = (i * 0.37) % 0.5 - 0.25; g.add(p); }
+  const lid = at(new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.012, 0.19), m), 0.02, 0.006, -0.22); lid.rotation.y = 0.12; // beside it, on the bed
+  g.add(lid);
+  return g;
+}
+// ---- old photographs, sitting on the bed: take one out, look at it, turn it over, put it down
 async function actPhotos(sc) {
   const H = this, ch = sc.ch, r = sc.r, L = layout(sc.P), b = L.bed, prof = profileOf(r, H.game.residents);
   const seed = r.spec.seed || 7;
+  const cam = H.engine.camera;
   sc.track(() => sc.head(ch));
   await sc.talk(ch, { shy: "I've got a box of old photos... I don't show them to many people.", bold: 'Want to see something embarrassing? Photos. Come sit.', gruff: '...Got some photos. If you want.' });
   const seat = b ? b.pos : V(L.bedX - L.flip * 0.62, 0, L.bedZ + 0.2), yaw = b ? b.yaw : (L.flip > 0 ? -Math.PI / 2 : Math.PI / 2);
+  const inward = V(-Math.sin(yaw), 0, -Math.cos(yaw)); // from the bed's edge onto the bed
   await sc.walkTo(ch, seat.x - Math.sin(yaw) * 0.25, seat.z - 0.3, { face: yaw });
   sc.sit(ch, V(seat.x, 0, seat.z - 0.3), yaw, 0.5);
   sc._track?.();
+  const midZ = seat.z + 0.06;
+  const box = sc.add(shoebox());
+  box.position.set(seat.x, 0.553, midZ).addScaledVector(inward, 0.2); box.rotation.y = yaw;
   const mySeat = V(seat.x + Math.sin(yaw) * 0.05, 0, seat.z + 0.42);
-  await sc.cam(mySeat, () => sc.hand(ch, 1).add(V(0, 0.05, 0)), { eye: 1.18, secs: 1.2 });
+  await sc.cam(mySeat, box.position.clone().add(V(0, 0.15, -0.05)), { eye: 1.18, secs: 1.2 });
   const fam = prof.family;
   const kind = /little one/.test(fam) ? 'kids' : /Just me/.test(fam) ? 'alone' : /someone/.test(fam) ? 'partner' : /parents|died|killed/.test(fam) ? 'lost' : /\{?par\b|mother|father|grandmother/.test(fam) ? 'parent' : 'sibling';
+  const Job = prof.job[0].toUpperCase() + prof.job.slice(1);
   const shots = [
-    { kind: 'young', cap: `${prof.origin}, years ago`, say: { shy: `That's me, in ${prof.origin}. I was so small...`, bold: `Look at this haircut. ${prof.origin}, age eleven. A disaster.`, gruff: `...Me. ${prof.origin}. Long time ago.` } },
-    { kind: 'work', cap: `the ${prof.job}`, say: { shy: `This was when I worked as a ${prof.job}. I was good at it, I think.`, bold: `${prof.job[0].toUpperCase() + prof.job.slice(1)}. Best years of my life. Mostly.`, gruff: `...Work. ${prof.job[0].toUpperCase() + prof.job.slice(1)}.` } },
-    { kind, cap: 'family', say: fam },
+    { kind: 'young', cap: `${prof.origin}, years ago`, back: [`${prof.origin}.`, 'Summer. Age 11.', 'Would NOT stand still.'],
+      say: { shy: `That's me, in ${prof.origin}. I was so small...`, bold: `Look at this haircut. ${prof.origin}, age eleven. A disaster.`, gruff: `...Me. ${prof.origin}. Long time ago.` },
+      backSay: { shy: 'My mother wrote on the back of everything... "would not stand still." Ehehe.', bold: '"Would NOT stand still." Slander. Accurate slander.', gruff: '...She wrote on all of them.' },
+      more: { shy: 'It was quiet there. I used to walk to the river every evening.', bold: 'Oh, I could talk about that place for hours. I will, one day.', gruff: '...Simpler times.' } },
+    { kind: 'work', cap: `the ${prof.job}`, back: [`First week as a ${prof.job}.`, "Didn't break anything!", '(Broke something.)'],
+      say: { shy: `This was when I worked as a ${prof.job}. I was good at it, I think.`, bold: `${Job}. Best years of my life. Mostly.`, gruff: `...Work. ${Job}.` },
+      backSay: { shy: "Someone at work wrote that. ...I did break something. A little.", bold: "The bit in brackets is a LIE. Mostly.", gruff: '...Hmph. Workmates.' },
+      more: { shy: 'I miss the routine of it, sometimes. Knowing what each day would be.', bold: 'I was the best on the shift. Ask anyone. Well. Anyone still around.', gruff: '...Honest work. Miss it.' } },
+    { kind, cap: 'family', back: kind === 'alone' ? ['Me, myself and I.', 'Took it myself.'] : kind === 'kids' ? ['All of us.', 'Before the crossing.', 'Keep this one safe.'] : ['Home.', 'The last good summer.'],
+      say: fam,
+      backSay: kind === 'alone' ? { shy: "...I took that one myself. There wasn't anyone else to.", bold: "Self-portrait! Very artistic. ...Very alone.", gruff: '...Took it myself.' } : { shy: '"Keep this one safe"... I did. It\'s the only one I have of all of us.', bold: "I wrote that the night before we left. Funny, what you think to write.", gruff: '...Wrote that the night we left.' } },
   ];
-  // the photo in their hands
-  const tex = new THREE.CanvasTexture(drawPhoto(shots[0].kind, seed, shots[0].cap));
-  const photo = sc.add(new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.1), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })));
-  sc.anim(ch, 'holdCup', 1, 999);
-  sc.on(() => { const h = sc.hand(ch, 1); photo.position.copy(h).add(V(0, 0.07, 0)); photo.lookAt(H.engine.camera.position); });
+  sc.anim(ch, 'leanIn', 1, 999);
   let bond = 0;
+  const laid = [];
   for (const [i, s] of shots.entries()) {
-    const canvas = drawPhoto(s.kind, seed + i * 31, s.cap);
-    tex.image = canvas; tex.needsUpdate = true;
-    const img = el('img', { src: canvas.toDataURL(), class: 'act-photo' });
-    const m = sc.panel(el('div', {}, img), `Photograph ${i + 1} of ${shots.length}`);
-    if (i === 2) { sc.flash(ch, kind === 'lost' || kind === 'partner' ? 'sad' : 'happy', 0.7, 6); }
+    const ph = sc.add(photoCard(drawPhoto(s.kind, seed + i * 31, s.cap), drawBack(s.back, seed + i)));
+    ph.position.copy(box.position).add(V(0, 0.05, 0)); ph.quaternion.setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+    ph.visible = false;
+    // take one out of the box
+    await sc.pick([{ obj: box, value: 1, hover: (on) => box.scale.setScalar(on ? 1.04 : 1) }], { hint: i === 0 ? 'Click the box to take out a photograph.' : null });
+    ph.visible = true;
+    audio.burst({ dur: 0.15, freq: 3200, type: 'highpass', gain: 0.06 });
+    // held up in front of you; it turns over when you click it
+    let turn = 0, goalTurn = 0, held = true;
+    const offHold = sc.on((dt) => {
+      if (!held) return false;
+      turn += (goalTurn - turn) * Math.min(1, dt * 7);
+      cam.updateMatrixWorld();
+      const p = V(0.0, -0.04, -0.27).applyMatrix4(cam.matrixWorld);
+      const q = cam.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.12, turn, 0.04)));
+      ph.position.lerp(p, Math.min(1, dt * 8)); ph.quaternion.slerp(q, Math.min(1, dt * 8));
+    });
+    if (i === 2) sc.flash(ch, kind === 'lost' || kind === 'partner' ? 'sad' : 'happy', 0.7, 6);
+    // look at it a while and they tell you more
+    let look = 0, told = false;
+    const offLook = sc.on((dt) => {
+      if (sc.hit([ph])) look += dt; else look = Math.max(0, look - dt);
+      if (look > 2.5 && !told && s.more && sc._talked) { told = true; sc.talk(ch, s.more); }
+    });
+    sc._talked = false;
     await sc.talk(ch, s.say);
-    m.close();
-    const opts = i === 2
-      ? (kind === 'lost' || kind === 'partner' ? ['"I\'m so sorry."', '(Put a hand on their shoulder.)', '"Thank you for showing me."'] : ['"They look lovely."', '"You must miss them."', '"Thank you for showing me."'])
-      : ['"You look happy here."', '"Tell me more about it."'];
-    const k = await sc.choose(opts.map((o) => sexed(o, sc.sex(ch))), 'Photographs');
-    if (i === 2 && k === 1 && (kind === 'lost' || kind === 'partner')) { sc.anim(ch, 'wipeEyes'); ch.setBlush?.(0.4); await sc.talk(ch, { shy: '...Thank you. Really.', bold: "...Okay. Okay, I'm fine. Thanks.", gruff: '...Thanks.' }); bond += 1; }
-    else if (k === 1 && i < 2) { await sc.talk(ch, { shy: 'It was quiet there. I used to walk to the river every evening.', bold: 'Oh, I could talk about it for hours. I will, one day.', gruff: '...Simpler times.' }); }
-    else { sc.flash(ch, 'happy', 0.6); sc.anim(ch, 'nod'); await sleep(900); }
+    sc._talked = true;
+    await sc.pick([{ obj: ph, value: 1 }], { hint: i === 0 ? 'Click the photo to turn it over.' : null });
+    goalTurn = Math.PI;
+    audio.burst({ dur: 0.08, freq: 2600, type: 'highpass', gain: 0.06 });
+    await sleep(600);
+    await sc.talk(ch, s.backSay);
+    offLook();
+    if (i === 2) {
+      const opts = kind === 'lost' || kind === 'partner' ? ['"I\'m so sorry."', '(Put a hand on their shoulder.)', '"Thank you for showing me."'] : ['"They look lovely."', '"You must miss them."', '"Thank you for showing me."'];
+      const k = await sc.choose(opts.map((o) => sexed(o, sc.sex(ch))));
+      if (k === 1 && (kind === 'lost' || kind === 'partner')) { sc.anim(ch, 'wipeEyes'); ch.setBlush?.(0.4); await sc.talk(ch, { shy: '...Thank you. Really.', bold: "...Okay. Okay, I'm fine. Thanks.", gruff: '...Thanks.' }); bond += 1; }
+      else { sc.flash(ch, 'happy', 0.6); sc.anim(ch, 'nod'); await sleep(900); }
+    }
+    // put it down on the bed
+    await sc.pick([{ obj: ph, value: 1 }], { hint: i === 0 ? 'Click it again to put it down on the bed.' : null });
+    held = false; offHold();
+    const spot = V(seat.x, 0.557 + i * 0.001, midZ + (i - 1) * 0.16).addScaledVector(inward, 0.45);
+    const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0, 'YXZ'));
+    flat.premultiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), lookYaw(spot, mySeat) + (Math.random() - 0.5) * 0.3));
+    sc.slide(ph, spot, 0.5);
+    sc.on((dt) => { ph.quaternion.slerp(flat, Math.min(1, dt * 8)); if (ph.quaternion.angleTo(flat) < 0.01) return false; });
+    laid.push(ph);
+    if (i < 2) { sc.anim(ch, 'leanIn', 1, 999); await sleep(400); }
   }
-  sc.stopAnim(ch, 'holdCup');
+  sc.stopAnim(ch, 'leanIn');
+  sc.hint('');
   r.known ||= {};
   r.known.family ||= `Family: ${fam.replace(/^([A-Z])/, (c) => c.toLowerCase())}`;
+  await sc.cam(null, () => sc.head(ch), { secs: 0.8 });
   await sc.talk(ch, ACT_LINES.generic);
   return bond;
 }
 
-// ---- brushing their hair: hold to brush, let go in time
+// ---- brushing their hair: drag the brush down from the crown, gently, and work the knots out
 async function actHair(sc) {
-  const H = this, ch = sc.ch, L = layout(sc.P);
+  const H = this, ch = sc.ch, L = layout(sc.P), cam = H.engine.camera;
   sc.track(() => sc.head(ch));
   await sc.talk(ch, ACT_LINES.hair);
   await sc.walkTo(ch, L.near.pos.x, L.near.pos.z - 0.05, { face: 0 });
   sc.sit(ch, L.near.pos, L.near.yaw);
   sc._track?.();
-  const behind = sc.P.standNear(V(L.near.pos.x, 0, L.near.pos.z - 0.62), 0.2);
-  await sc.cam(behind, () => sc.head(ch).add(V(0, -0.05, 0)), { eye: 1.45, secs: 1.3 });
+  const behind = V(L.near.pos.x, 0, L.near.pos.z - 0.5); // just behind the chair back (a ghost in scenes)
+  await sc.cam(behind, () => sc.head(ch).add(V(0, -0.1, 0)), { eye: 1.55, secs: 1.3 });
   const br = sc.add(brush());
-  br.visible = false;
+  const basis = new THREE.Matrix4();
   sc.anim(ch, 'leanBack', 1, 999);
-  let calm = 0, ows = 0;
-  const STROKES = 7;
-  for (let i = 0; i < STROKES; i++) {
-    const knot = Math.random() < 0.3;
-    const q = await brushStroke(sc, i, STROKES, knot);
-    // the stroke itself: crown down the back of the head
-    br.visible = true;
-    const h = sc.head(ch), back = V(-Math.sin(ch.root.rotation.y), 0, -Math.cos(ch.root.rotation.y));
-    const from = h.clone().add(V(0, 0.1, 0)).addScaledVector(back, 0.06), to = h.clone().add(V(0, q < 0 ? -0.05 : -0.28, 0)).addScaledVector(back, 0.11);
-    br.position.copy(from); br.lookAt(to);
-    audio.burst({ dur: 0.5, freq: 5200, type: 'highpass', gain: 0.05, attack: 0.1 });
-    await sc.slide(br, to, q < 0 ? 0.25 : 0.7);
-    br.visible = false;
-    if (q < 0) {
-      ows++;
-      sc.stopAnim(ch, 'leanBack'); sc.anim(ch, 'flinchHead'); sc.flash(ch, 'angry', 0.5, 1.5);
-      ch.face.eyesClosed = 0;
-      sc.say(ch, pickL(knot ? ['Ow! A knot!', 'Ah! Gently!'] : ['Ow!', 'Ouch, ouch!', 'Not so hard!']));
-      await sleep(1200);
-      sc.anim(ch, 'leanBack', 1, 999);
-    } else if (q > 0) {
-      calm += q;
-      ch.face.eyesClosed = Math.min(0.85, 0.2 + calm * 0.15);
-      ch.setBlush?.(Math.min(0.9, 0.15 + calm * 0.12));
-      sc.flash(ch, 'relaxed', 0.9, 3);
-      if (i === 2 || i === 5) sc.say(ch, pickL(ACT_LINES.hair[sc.tone(ch)]), { emotion: 'whisper' });
-    } else { sc.say(ch, pickL(["You can press a little harder, you know.", 'Mm? Was that it?'])); }
-    await sleep(350);
-  }
+  const GOAL = 7;
+  let good = 0, ows = 0, stroke = null, lag = 0, t = 0, lastSound = 0, lastY = null, v = 0, said = 0;
+  const bp = sc.head(ch);
+  sc.hint('Press and drag the brush down from the top of the head. Slow and gentle. (Or hold Space.)');
+  const res = await sc.until((dt) => {
+    t += dt;
+    const head = sc.head(ch), toCam = cam.position.clone().sub(head).setY(0).normalize();
+    const surf = head.clone().addScaledVector(toCam, 0.1);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(toCam, surf);
+    const auto = sc.keys.has('Space');
+    let want = null;
+    if (auto) { if (!stroke) want = head.clone().add(V(0, 0.13, 0)).addScaledVector(toCam, 0.1); else want = bp.clone().add(V(0, -dt * 0.3, 0)); }
+    else if (sc.ptr.ndc.x > -2) { sc.ray.setFromCamera(sc.ptr.ndc, cam); want = sc.ray.ray.intersectPlane(plane, V()); }
+    if (want) {
+      const side = new THREE.Vector3().crossVectors(V(0, 1, 0), toCam).normalize();
+      const off = want.clone().sub(head), lat = clamp(off.dot(side), -0.13, 0.13), up = clamp(off.y, -0.38, 0.16);
+      want = head.clone().addScaledVector(side, lat).add(V(0, up, 0)).addScaledVector(toCam, 0.1 - Math.max(0, up - 0.05) * 0.5);
+      bp.lerp(want, Math.min(1, dt * (lag > 0 ? 4 : 22)));
+    }
+    lag = Math.max(0, lag - dt);
+    const pressed = sc.ptr.down || auto;
+    br.position.copy(bp).addScaledVector(toCam, pressed ? 0 : 0.03);
+    // bristles to the hair, the handle down toward your hand
+    { const y = toCam.clone(), z = V(0, 1, 0).addScaledVector(toCam, pressed ? -0.3 : 0).normalize(), x = new THREE.Vector3().crossVectors(y, z).normalize(); z.crossVectors(x, y); br.quaternion.setFromRotationMatrix(basis.makeBasis(x, y, z)); }
+    // downward speed, smoothed
+    if (lastY != null) v = v * 0.8 + ((lastY - bp.y) / Math.max(dt, 1e-3)) * 0.2;
+    lastY = bp.y;
+    const rel = bp.y - head.y;
+    if (pressed && !stroke && rel > 0.04) stroke = { y0: rel, knot: Math.random() < 0.35 ? -0.05 - Math.random() * 0.15 : null, passed: false };
+    if (!pressed && stroke) { stroke = null; }
+    if (stroke && pressed) {
+      if (v > 0.05 && t - lastSound > 0.09) { lastSound = t; audio.burst({ dur: 0.12, freq: 5200, type: 'highpass', gain: Math.min(0.08, 0.02 + v * 0.06), attack: 0.03 }); }
+      if (stroke.knot != null && !stroke.passed && rel < stroke.knot + 0.02) {
+        if (rel < stroke.knot - 0.02) stroke.passed = true;
+        lag = 0.25; // the brush catches
+        if (v > 0.4) {
+          ows++; stroke = null;
+          sc.stopAnim(ch, 'leanBack'); sc.anim(ch, 'flinchHead'); sc.flash(ch, 'angry', 0.5, 1.5); ch.face.eyesClosed = 0;
+          sc.say(ch, pickL(['Ow! A knot!', 'Ah! Gently, there\'s a tangle!', 'Ouch! Slowly through the knots!']));
+          setTimeout(() => sc.anim(ch, 'leanBack', 1, 999), 1200);
+          return ows >= 4 ? 'sore' : undefined;
+        }
+        if (stroke.passed) audio.burst({ dur: 0.2, freq: 2400, type: 'highpass', gain: 0.05 });
+      }
+      if (v > 1.0) {
+        ows++; stroke = null;
+        sc.stopAnim(ch, 'leanBack'); sc.anim(ch, 'flinchHead'); sc.flash(ch, 'angry', 0.5, 1.5); ch.face.eyesClosed = 0;
+        sc.say(ch, pickL(['Ow!', 'Ouch, ouch!', 'Not so hard!', "It's attached, you know!"]));
+        setTimeout(() => sc.anim(ch, 'leanBack', 1, 999), 1200);
+        return ows >= 4 ? 'sore' : undefined;
+      }
+      if (rel < -0.24) {
+        // a whole stroke, crown to the ends
+        good++; stroke = null;
+        ch.face.eyesClosed = Math.min(0.85, 0.15 + good * 0.11);
+        ch.setBlush?.(Math.min(0.9, 0.15 + good * 0.1));
+        sc.flash(ch, 'relaxed', 0.9, 3);
+        if ((good === 2 || good === 5) && t - said > 4) { said = t; sc.say(ch, pickL(ACT_LINES.hair[sc.tone(ch)]), { emotion: 'whisper' }); }
+        else if (Math.random() < 0.4) audio.tone({ freq: 220, dur: 0.3, gain: 0.02 });
+        if (good >= GOAL) return 'done';
+      }
+    }
+    if (t > 75) return 'time';
+  });
+  sc.remove(br);
+  sc.hint('');
   sc.stopAnim(ch, 'leanBack');
   ch.face.eyesClosed = 0;
   await sc.cam(null, () => sc.head(ch), { secs: 0.6 });
-  if (ows >= 3) { await sc.talk(ch, { shy: "I think... that's enough brushing for today. Ehehe.", bold: 'Okay, my scalp has had enough. Thank you. I think.', gruff: '...Enough.' }); return -1; }
+  if (res === 'sore') { await sc.talk(ch, { shy: "I think... that's enough brushing for today. Ehehe.", bold: 'Okay, my scalp has had enough. Thank you. I think.', gruff: '...Enough.' }); return -1; }
   sc.flash(ch, 'happy', 1, 4);
-  await sc.talk(ch, calm > 4.5 ? { shy: "That was... so nice. I nearly fell asleep.", bold: "You're hired. Every day. I'm serious.", gruff: '...Do that again sometime.' } : ACT_LINES.generic);
+  const lovely = good >= GOAL && ows <= 1;
+  await sc.talk(ch, lovely ? { shy: "That was... so nice. I nearly fell asleep.", bold: "You're hired. Every day. I'm serious.", gruff: '...Do that again sometime.' } : ACT_LINES.generic);
   setTimeout(() => ch.setBlush?.(ch.baseBlush || 0), 5000);
-  return calm > 4.5 ? 1 : 0;
-}
-// hold to brush, release in the gentle band: 1 = lovely, 0 = too light, −1 = tugged
-function brushStroke(sc, i, n, knot) {
-  return new Promise((res) => {
-    const zone = knot ? [0.5, 0.68] : [0.45, 0.8];
-    const bar = el('div', { class: 'act-bar' }, el('div', { class: 'act-zone', style: { left: zone[0] * 100 + '%', width: (zone[1] - zone[0]) * 100 + '%' } }));
-    const mark = el('div', { class: 'act-mark' }); bar.append(mark);
-    const btn = dkb('moment', 'o1', el('button', { class: 'primary' }, 'Hold to brush'));
-    let p = 0, holding = false, done = false, m = null;
-    const finish = () => {
-      if (done || !holding) return;
-      done = true; holding = false;
-      const q = p > zone[1] ? -1 : p >= zone[0] ? 1 : 0;
-      bar.classList.add(q > 0 ? 'hit' : 'miss');
-      window.removeEventListener('keyup', up); window.removeEventListener('pointerup', finish);
-      setTimeout(() => { m.close(); res(q); }, 300);
-    };
-    const up = (e) => { if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Digit1') finish(); };
-    const startHold = () => { if (!done) holding = true; };
-    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); startHold(); });
-    btn.onclick = () => { if (holding) finish(); else if (!done) holding = true; }; // a gamepad press: start, then press again to let go
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('keyup', up);
-    sc.on(() => { if (done) return false; if (holding) { p = Math.min(1, p + (1 / 60) * (knot ? 0.75 : 0.95)); mark.style.left = p * 100 + '%'; if (p >= 1) finish(); } });
-    m = sc.panel(el('div', { class: 'act-timing' }, el('div', { class: 'muted' }, knot ? 'A tangle here: brush slowly and let go early.' : 'Hold, then let go in the green: gentle strokes.'), bar, el('div', { class: 'row' }, btn)), `Stroke ${i + 1}/${n}`);
-    m.keys = (e) => { if ((e.code === 'Space' || e.code === 'Enter' || e.code === 'Digit1') && !e.repeat) { e.preventDefault(); startHold(); return true; } return false; };
-  });
+  return lovely ? 1 : 0;
 }
 
-// ---- dancing to the radio: press the arrows on the beat
+// ---- dancing to the radio: follow their steps
 async function actDance(sc) {
   const H = this, ch = sc.ch, L = layout(sc.P);
   sc.track(() => sc.head(ch));
@@ -853,66 +1143,62 @@ async function actDance(sc) {
   setTimeout(() => ch.setBlush?.(ch.baseBlush || 0), 5000);
   return q > 0.7 ? 1 : q < 0.3 ? -1 : 0;
 }
-const ARROWS = [{ k: ['ArrowLeft', 'KeyA'], s: '←' }, { k: ['ArrowUp', 'KeyW'], s: '↑' }, { k: ['ArrowDown', 'KeyS'], s: '↓' }, { k: ['ArrowRight', 'KeyD'], s: '→' }];
+// they lead: a step to one side, toward you or back, a beat ahead; you follow with the arrow keys
+// (or WASD) on the next beat, and the view steps with you. No lane, no panel: just their feet.
+const ARROWS = [{ k: ['ArrowLeft', 'KeyA'], v: [-1, 0] }, { k: ['ArrowUp', 'KeyW'], v: [0, 1] }, { k: ['ArrowDown', 'KeyS'], v: [0, -1] }, { k: ['ArrowRight', 'KeyD'], v: [1, 0] }];
 function rhythm(sc) {
-  return new Promise((res) => {
-    const ch = sc.ch, pl = sc.H.player;
-    const BEAT = 0.5, N = 16, LEAD = 4; // cue every other beat after a bar of intro
-    const cues = Array.from({ length: N }, (_, i) => ({ t: (LEAD + i * 2) * BEAT, d: Math.floor(Math.random() * 4), judged: false }));
-    const lane = el('div', { class: 'act-lane' }), hitLine = el('div', { class: 'act-hitline' });
-    lane.append(hitLine);
-    const nodes = cues.map((c) => { const n = el('div', { class: 'act-arrow' }, ARROWS[c.d].s); lane.append(n); return n; });
-    const fb = el('div', { class: 'act-fb' }, 'Get ready…');
-    const pads = el('div', { class: 'row act-pads' }, ...ARROWS.map((a, i) => el('button', { onclick: () => hit(i) }, a.s)));
-    let t = 0, hits = 0, beatN = -1, m = null, over = false;
-    const hit = (d) => {
-      if (over) return;
-      const c = cues.filter((x) => !x.judged).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
-      if (!c || Math.abs(c.t - t) > 0.35) return;
-      c.judged = true;
-      const err = Math.abs(c.t - t), ok = c.d === d && err < 0.25;
-      nodes[cues.indexOf(c)].classList.add(ok ? 'hit' : 'miss');
-      fb.textContent = ok ? (err < 0.09 ? 'Perfect!' : 'Good!') : 'Miss';
-      if (ok) { hits++; if (Math.random() < 0.4) sc.anim(ch, pickL(['bounce', 'cheer', 'giggle'])); }
-      else if (Math.random() < 0.5) sc.anim(ch, 'giggle');
-    };
-    // the music: bass on the beat, a chord every bar, a hat on the off-beat
-    const BASS = [110, 110, 146.8, 130.8], CH = [[220, 277, 330], [220, 277, 330], [293.7, 370, 440], [261.6, 330, 392]];
-    sc.anim(ch, 'sway', 1, 999);
-    sc.on((dt) => {
-      if (over) return false;
-      t += dt;
-      const b = Math.floor(t / BEAT);
-      if (b !== beatN) {
-        beatN = b;
-        const bar = Math.floor(b / 4) % 4;
-        audio.tone({ freq: BASS[bar], dur: 0.22, type: 'triangle', gain: 0.09 });
-        if (b % 4 === 0) for (const f of CH[bar]) audio.tone({ freq: f, dur: 1.6, type: 'sine', gain: 0.025 });
-        setTimeout(() => audio.burst({ dur: 0.03, freq: 7000, type: 'highpass', gain: 0.05 }), BEAT * 500);
-        pl.nudgeTo.y = 0.012;
-        setTimeout(() => { pl.nudgeTo.y = 0; }, 120);
-        if (b === 15 || b === 31) { // a twirl
-          const y0 = ch.root.rotation.y; let k = 0;
-          sc.on((dt2) => { k = Math.min(1, k + dt2 / 0.8); ch.root.rotation.y = y0 + smooth(k) * Math.PI * 2; if (k >= 1) return false; });
-        }
+  const ch = sc.ch, pl = sc.H.player, cam = sc.H.engine.camera;
+  const BEAT = 0.5, N = 16, LEAD = 4;
+  const cues = Array.from({ length: N }, (_, i) => ({ t: (LEAD + i * 2) * BEAT, d: Math.floor(Math.random() * 4), judged: false, shown: false }));
+  const home = ch.root.position.clone(), myHome = pl.pos.clone();
+  const right = V(1, 0, 0).applyQuaternion(cam.quaternion).setY(0).normalize(), toMe = myHome.clone().sub(home).setY(0).normalize();
+  const dirV = (d) => right.clone().multiplyScalar(ARROWS[d].v[0]).addScaledVector(toMe, ARROWS[d].v[1]);
+  const off = V(), myOff = V();
+  let offGoal = V(), myGoal = V();
+  let t = 0, hits = 0, beatN = -1, streak = 0;
+  const hit = (d) => {
+    const c = cues.filter((x) => !x.judged).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
+    myGoal = dirV(d).multiplyScalar(0.1); setTimeout(() => { myGoal = V(); }, 260);
+    if (!c || Math.abs(c.t - t) > 0.4) return;
+    c.judged = true;
+    const ok = c.d === d && Math.abs(c.t - t) < 0.26;
+    if (ok) { hits++; streak++; if (streak % 4 === 0) { sc.anim(ch, pickL(['cheer', 'giggle', 'bounce'])); sc.flash(ch, 'happy', 0.9, 2); } else if (Math.random() < 0.3) sc.flash(ch, 'happy', 0.6, 1); }
+    else { streak = 0; if (c.d !== d && Math.random() < 0.4) { sc.anim(ch, 'flinch'); sc.say(ch, pickL(['Ow! My foot!', 'Other way! Ehehe!', 'Whoops!'])); audio.burst({ dur: 0.08, freq: 300, gain: 0.2 }); } else if (Math.random() < 0.4) sc.anim(ch, 'giggle'); }
+  };
+  sc.onKey = (e) => { const i = ARROWS.findIndex((a) => a.k.includes(e.code)); if (i >= 0 && !e.repeat) { e.preventDefault(); hit(i); } };
+  sc.hint('Follow their steps with the arrow keys (or WASD), on the beat after they move.');
+  const BASS = [110, 110, 146.8, 130.8], CH = [[220, 277, 330], [220, 277, 330], [293.7, 370, 440], [261.6, 330, 392]];
+  sc.anim(ch, 'sway', 1, 999);
+  return sc.until((dt) => {
+    t += dt;
+    if (t > LEAD * BEAT * 2 + 2) sc.hint('');
+    const b = Math.floor(t / BEAT);
+    if (b !== beatN) {
+      beatN = b;
+      const bar = Math.floor(b / 4) % 4;
+      audio.tone({ freq: BASS[bar], dur: 0.22, type: 'triangle', gain: 0.09 });
+      if (b % 4 === 0) for (const f of CH[bar]) audio.tone({ freq: f, dur: 1.6, type: 'sine', gain: 0.025 });
+      setTimeout(() => audio.burst({ dur: 0.03, freq: 7000, type: 'highpass', gain: 0.05 }), BEAT * 500);
+      pl.nudgeTo.y = 0.012; setTimeout(() => { pl.nudgeTo.y = 0; }, 120);
+      if (b === 15 || b === 31) { // a twirl
+        const y0 = ch.root.rotation.y; let k = 0;
+        sc.on((dt2) => { k = Math.min(1, k + dt2 / 0.8); ch.root.rotation.y = y0 + smooth(k) * Math.PI * 2; if (k >= 1) return false; });
       }
-      for (const [i, c] of cues.entries()) {
-        const dtc = c.t - t, n = nodes[i];
-        n.style.top = (dtc / 2.0) * 100 + 70 + '%';
-        n.style.left = 12 + c.d * 22 + '%';
-        n.style.opacity = dtc > 2 || dtc < -0.6 ? 0 : 1;
-        if (!c.judged && dtc < -0.3) { c.judged = true; n.classList.add('miss'); fb.textContent = 'Miss'; }
-      }
-      if (t > cues[N - 1].t + 1.2) {
-        over = true;
-        sc.stopAnim(ch, 'sway');
-        m.close();
-        res({ hits, n: N });
-        return false;
-      }
-    });
-    m = sc.panel(el('div', { class: 'act-dance' }, el('div', { class: 'muted' }, 'Press the arrow (or WASD) as it crosses the line.'), lane, fb, pads), 'Dance');
-    m.keys = (e) => { const i = ARROWS.findIndex((a) => a.k.includes(e.code)); if (i >= 0 && !e.repeat) { e.preventDefault(); hit(i); return true; } return false; };
+    }
+    // their lead step, a beat before yours, and back after
+    for (const c of cues) {
+      if (!c.shown && t >= c.t - BEAT) { c.shown = true; offGoal = dirV(c.d).multiplyScalar(0.16); audio.step?.(); }
+      if (c.shown && !c.back && t >= c.t + BEAT * 0.6) { c.back = true; offGoal = V(); }
+      if (!c.judged && t > c.t + 0.4) { c.judged = true; streak = 0; }
+    }
+    off.lerp(offGoal, Math.min(1, dt * 14)); myOff.lerp(myGoal, Math.min(1, dt * 14));
+    ch.root.position.set(home.x + off.x, home.y + Math.abs(Math.sin(t * Math.PI / BEAT)) * 0.015, home.z + off.z);
+    pl.pos.set(myHome.x + myOff.x, myHome.y, myHome.z + myOff.z);
+    if (t > cues[N - 1].t + 1.2) {
+      sc.stopAnim(ch, 'sway'); sc.onKey = null; sc.hint('');
+      ch.root.position.copy(home); pl.pos.copy(myHome);
+      return { hits, n: N };
+    }
   });
 }
 

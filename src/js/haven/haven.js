@@ -177,7 +177,7 @@ export class Haven {
     this.ui.onModalChange = () => this.onModalChange();
     this._key = (e) => this.onKey(e);
     window.addEventListener('keydown', this._key);
-    this._click = () => { if (!this.ui.modalOpen && !g.paused && this.active) this.player.lock(); };
+    this._click = () => { if (!this.ui.modalOpen && !g.paused && this.active && !this.inScene) this.player.lock(); };
     this.engine.renderer.domElement.addEventListener('click', this._click);
     this._plc = () => this.onPointerLockChange();
     document.addEventListener('pointerlockchange', this._plc);
@@ -366,6 +366,7 @@ export class Haven {
     if (!this.active || this.game.paused) return;
     const top = this.ui.topModal;
     if (!top && this.ui.choicePrompt?.keys?.(e) === true) return;
+    if (!top && this.inScene) { if (e.code === 'Escape') this.app.pause(); else this.sceneKey?.(e); return; }
     if (top) { if (e.code === 'Escape') { e.preventDefault(); this.ui.closeTop(); } else top.keys?.(e); return; }
     if (e.code === KB.interact) this.interact();
     else if (e.code === KB.idcard && !this.busy) this.openNotebook();
@@ -417,9 +418,9 @@ export class Haven {
   }
   onPointerLockChange() {
     if (!this.active) return;
-    if (!this.player.locked && !this.ui.modalOpen && !this.game.paused) this.app.pause();
+    if (!this.player.locked && !this.ui.modalOpen && !this.game.paused && !this.inScene) this.app.pause();
     if (this.player.locked && (this.ui.modalOpen || this.game.paused)) { this.player.unlock(); return; }
-    if (this.player.locked) this.player.enabled = true;
+    if (this.player.locked && !this.inScene) this.player.enabled = true;
   }
   interact() { if (this.hover?.action && !this.busy) this.hover.action(); }
 
@@ -495,7 +496,7 @@ export class Haven {
     try { (this.life || (this.life = new HavenLife(this))).tick(dt); } catch (e) { if (!this._lifeErr) { this._lifeErr = true; console.warn('haven life', e); } }
     if (this.active && !this.game.paused && !this.busy) this.passTime(dt * MINUTES_PER_SECOND);
     if (this.ui.modalOpen && this.hover) { this.hover = null; this.ui.prompt(''); }
-    if (this.active && !this.game.paused && !this.ui.modalOpen) {
+    if (this.active && !this.game.paused && !this.ui.modalOpen && !this.inScene) {
       const prev = this.hover;
       this.hover = this.findHover();
       if (prev?.label !== this.hover?.label) this.ui.prompt(this.hover ? `<kbd>E</kbd> ${this.hover.label}` : '');
