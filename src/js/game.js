@@ -37,6 +37,7 @@ import { fresh, heardLine, saidMemory } from './speech/fresh.js';
 import { builtMemory } from './speech/grammar.js';
 import { idiolectOf, restyle } from './speech/idiolect.js';
 import { gateLine, garmentWord } from './speech/gate.js';
+import { claimLine } from './speech/items.js';
 
 // visitors' walking pace (m/s)
 const WALK = 1.5;
@@ -1263,7 +1264,7 @@ export class Game {
         view,
         el('p', { class: 'muted' }, 'Drag to rotate. Decide whether it is allowed inside the Haven.'),
         el('div', { class: 'row' },
-          dkb('found', 'ask', el('button', { onclick: () => { const c = fresh(def.claim); this.say(run.ch, c, 'Visitor'); } }, '"What is this?"')),
+          dkb('found', 'ask', el('button', { onclick: () => { const c = claimLine(o.type, def, run); this.say(run.ch, c, 'Visitor'); } }, '"What is this?"')),
           dkb('found', 'confiscate', el('button', { class: 'danger', onclick: () => { if (!decided) decide('confiscate'); } }, 'Confiscate')),
           dkb('found', 'allow', el('button', { class: 'good', onclick: () => { if (!decided) decide('return'); } }, 'Allow / return to owner'))));
       const m = bindDialog(this.ui.modal(content, { title: 'Pocket Search', closable: false, onClose: () => { this.objectViewer.hide(); resolve(); } }));

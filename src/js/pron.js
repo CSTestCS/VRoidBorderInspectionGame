@@ -9,6 +9,7 @@ import { MOTIVES } from './interrogation.js';
 import { speechWords } from './speech/haven.js';
 import { idiolectWords } from './speech/idiolect.js';
 import { gateWords } from './speech/gate.js';
+import { claimWords } from './speech/items.js';
 import { jailWords } from './speech/jail.js';
 import { quirkLines } from './quirks.js';
 
@@ -32,14 +33,16 @@ export function speechCatalog() {
   const lines = new Set();
   const walk = (v) => { if (typeof v === 'string') lines.add(v); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
   for (const [k, v] of Object.entries(D)) if (!NOT_SPOKEN.has(k) && typeof v !== 'function') walk(v);
-  for (const o of Object.values(OBJECTS)) walk(o.claim || []);
-  for (const m of MOTIVES) { walk(m.open); walk(m.qa); } // interrogation exchanges
+  // interrogation exchanges and claims about found items are built from grammar: their words only
+  const built = [...MOTIVES.flatMap((m) => [...m.open, ...m.qa.flat()]), ...Object.values(OBJECTS).flatMap((o) => o.claim || [])];
   // answers built from the visitor's details
   for (const t of ['{first} {last}.', '{hesitate}{first} {last}.', '{date}.', '{origin}.']) lines.add(t);
   for (const l of [...lines]) if (!/[A-Za-z]/.test(l)) lines.delete(l);
   const words = new Set();
   const addWords = (s) => { for (const w of s.replace(/\{\w+\}/g, ' ').match(/[A-Za-z']+/g) || []) words.add(w.replace(/^'+|'+$/g, '').toLowerCase()); };
   lines.forEach(addWords);
+  built.forEach(addWords);
+  claimWords().forEach((w) => words.add(w));
   for (const k of [...NAME_LISTS, 'NAME_HESITATE']) D[k].forEach(addWords);
   MONTHS.forEach(addWords);
   quirkLines().forEach(addWords);
