@@ -31,6 +31,7 @@ import { makeResident } from './haven/residents.js';
 import { Haven } from './haven/haven.js';
 import { interrogationScript } from './interrogation.js';
 import { Moments } from './moments.js';
+import { idiolectOf, restyle } from './speech/idiolect.js';
 
 // visitors' walking pace (m/s)
 const WALK = 1.5;
@@ -394,6 +395,9 @@ export class Game {
     const acted = splitActions(text);
     text = acted.text;
     if (!text) { performActions(ch, acted.actions, this); return acted.actions.length ? 1.2 : 0; }
+    // in their own words: everyone has their own way of saying things (speech/idiolect.js);
+    // answers read from the ID card (a template) and lines marked raw are said as written
+    if (ch?.spec && !template && !opts.raw) { ch.idio ||= idiolectOf(ch.spec); try { text = restyle(text, ch.idio); } catch (e) { console.warn('restyle', e); } }
     if (ch && !ch.voice && ch.spec) {
       const P = personalityOf(ch.spec), v = makeVoiceProfile(ch.spec.seed, ch.spec.sex, ch.spec.age);
       ch.voice = { ...v, rate: v.rate * (P.rate || 1), pitch: v.pitch * (P.pitch || 1), ...(ch.spec.premade?.voice ? { base: undefined, ...ch.spec.premade.voice } : {}) };

@@ -357,10 +357,26 @@ export class Animator {
     const g = GESTURES[name];
     if (!g) return;
     this.gestures = this.gestures.filter((x) => x.name !== name);
-    // hands busy holding cards: other gestures keep only their body part (playing a card or slamming still uses the hands)
-    const keepHands = name === 'holdCards' || name === 'playCard' || name === 'slam' || !this.gestures.some((x) => x.name === 'holdCards');
-    this.gestures.push({ name, g, t: 0, side, dur: dur || g.dur * (0.85 + rnd() * 0.3), noIk: !keepHands });
+    const gs = { name, g, t: 0, side, dur: dur || g.dur * (0.85 + rnd() * 0.3) };
+    // holding cards: a gesture may take one hand as long as the other keeps the cards
+    if (g.ik && name !== 'holdCards' && this.gestures.some((x) => x.name === 'holdCards')) {
+      const used = Object.keys(g.ik(gs.dur * 0.5, side, gs.dur));
+      const busy = this.busyHands();
+      const free = ['left', 'right'].filter((h) => !busy.includes(h));
+      // the hand it would use, else its own side, as long as that leaves one hand on the cards
+      const want = used.length === 1 ? used[0] : side > 0 ? 'right' : 'left';
+      const h = free.length === 2 ? want : null;
+      if (h) gs.ikSides = [h]; else gs.noIk = true;
+    }
+    this.gestures.push(gs);
     this.onGesture?.(name);
+  }
+
+  // hands that gestures have taken away from whatever they were holding
+  busyHands() {
+    const out = [];
+    for (const x of this.gestures) if (x.g.ik && !x.noIk && x.name !== 'holdCards') for (const h of x.ikSides || Object.keys(x.g.ik(Math.min(x.t, x.dur * 0.5), x.side, x.dur))) if (!out.includes(h)) out.push(h);
+    return out;
   }
 
   // jumping: how far the whole body is off the ground (scene-local units)
@@ -558,6 +574,7 @@ export class Animator {
     for (const gs of this.gestures) {
       if (!gs.g.ik || gs.noIk) continue;
       for (const [side, tg] of Object.entries(gs.g.ik(gs.t, gs.side, gs.dur))) {
+        if (gs.ikSides && !gs.ikSides.includes(side)) continue;
         const p = this._localToWorldFrom(tg.bone, tg.off, new THREE.Vector3());
         if (!p) continue;
         const w = tg.w ?? 1;

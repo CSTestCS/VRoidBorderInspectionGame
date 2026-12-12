@@ -6,6 +6,8 @@ import { storeGet, storeSet } from './platform.js';
 import * as D from './data.js';
 import { OBJECTS } from './objects.js';
 import { MOTIVES } from './interrogation.js';
+import { speechWords } from './speech/haven.js';
+import { idiolectWords } from './speech/idiolect.js';
 
 export const pron = { words: {}, emphasis: {} };
 
@@ -38,6 +40,9 @@ export function speechCatalog() {
   for (const k of [...NAME_LISTS, 'NAME_HESITATE']) D[k].forEach(addWords);
   MONTHS.forEach(addWords);
   'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand oh centimetres'.split(' ').forEach((w) => words.add(w));
+  // words the line builders and speaking habits can produce (speech/)
+  for (const w of speechWords()) words.add(w);
+  for (const w of idiolectWords()) words.add(w);
   // voiced emotes (*sniff*, *giggle*...) so their sound can be set like any word
   for (const e of VOICED_EMOTES) addWords(e);
   words.delete('');

@@ -5,6 +5,7 @@
 import { RNG, sexed } from '../util.js';
 import { OBJECTS } from '../objects.js';
 import { toneOf } from './talk.js';
+import { advanceLives } from '../speech/threads.js';
 
 // contraband goes by its own name everywhere (the case, the rumours, the news)
 export const thingName = (type) => (OBJECTS[type]?.label || type || 'something').replace(/\s*\(.*?\)\s*/g, ' ').trim().toLowerCase();
@@ -57,6 +58,8 @@ export function advanceHaven(game, toDay) {
   const from = game.havenDay ?? Math.min(...R.map((r) => r.day), toDay);
   for (let day = from + 1; day <= toDay; day++) {
     const rng = new RNG((day * 2246822519) >>> 0);
+    // everyone's own stories move on a step (speech/threads.js)
+    try { advanceLives(game, day, new RNG((day * 3266489917) >>> 0)); } catch (e) { console.warn('lives', e); }
     for (const r of R) {
       if (r.gone) continue;
       // back from the clinic, cured

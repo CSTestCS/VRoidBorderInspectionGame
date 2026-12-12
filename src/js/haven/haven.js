@@ -21,7 +21,9 @@ import { QUESTIONS, askAbout, knownHTML } from './personal.js';
 import { tierOf, heartsHTML, pickTopics, shuffleAnswers, react, CONFESS, CONFESS_YES, CONFESS_NO, SWEET_GREET, COMPLIMENT } from './hangout.js';
 import { tasteOf, judge, fabricsFor, priceOf, COLORS, FABRIC_NAME, THANKS, GRUDGING } from './tailor.js';
 import { exposureOf, shameOf, noticedLine, caughtLine, politeLine, aboutLine, officerNote, isFlirty } from './exposure.js';
-import { greeting, settleLine, memoryLine, missingLine, byeLine, likeLine, missingItems, bandOf, toneOf } from './talk.js';
+import { memoryLine, missingLine, missingItems, bandOf, toneOf } from './talk.js';
+import { greetLine, settleLine, byeLine, likeLine, helloBackLine, newsLine, gossipLine, liveTopic } from '../speech/haven.js';
+import { profileOf } from './personal.js';
 
 const pickL = (a) => a[Math.floor(Math.random() * a.length)];
 const faceYaw = (from, to) => Math.atan2(to.x - from.x, to.z - from.z); // a character at `from` facing `to`
@@ -506,6 +508,11 @@ export class Haven {
   }
 
   // ---------------------------------------------------------------- talking
+  // what the line builders need to know about the day (speech/haven.js)
+  speechCtx() {
+    const g = this.game;
+    return { dayKey: this.dayKey, weather: this.weather, time: this.time, place: this.place, residents: g.residents || [], news: g.havenNews || [], profile: (r) => profileOf(r, g.residents || []) };
+  }
   talk(ch) {
     const r = ch.resident, g = this.game;
     const ctx = { day: this.dayKey, weather: this.weather, indoor: this.place.indoor, time: this.time };
@@ -522,7 +529,13 @@ export class Haven {
       opts.append(b);
     };
     const exposedOther = this.chars.find((o) => o !== ch && o.exposed && !o.exposed.bath && o.resident.id !== r.id);
-    ask('settle', '"How are you settling in?"', () => speak(exposedOther && !ch.exposed && Math.random() < 0.4 ? aboutLine(r, exposedOther.knownName, exposedOther.resident?.spec?.sex) : settleLine(r, ctx)));
+    ask('settle', '"How are you settling in?"', () => speak(exposedOther && !ch.exposed && Math.random() < 0.4 ? aboutLine(r, exposedOther.knownName, exposedOther.resident?.spec?.sex) : settleLine(r, this.speechCtx())));
+    // what's going on in their life: something new most days
+    ask('news', '"What\'s new with you?"', () => {
+      const sc = this.speechCtx();
+      const line = bandOf(r) !== 'cold' ? newsLine(r, sc) || (Math.random() < 0.6 && gossipLine(r, sc)) : null;
+      speak(line || settleLine(r, sc));
+    });
     // at home: things to do together
     if (this.place.apt === r) this.aptActivityButtons(ch, opts, add, speak, () => m.close());
     // wearing what the officer left in their dresser
@@ -563,7 +576,7 @@ export class Haven {
       const mine = cs.find((c) => c.suspect === r.id);
       if (mine) { speak(deflectLine(r)); ch.face.flash('surprised', 0.5, 1.5); return; }
       const others = cs.filter((c) => c.suspect !== r.id);
-      if (!others.length || Math.random() > 0.55 + (r.affection || 0) * 0.012) { speak(nothingLine(r)); return; }
+      if (!others.length || Math.random() > 0.55 + (r.affection || 0) * 0.012) { const gl = Math.random() < 0.6 && gossipLine(r, this.speechCtx()); if (gl) whisper(gl); else speak(nothingLine(r)); return; }
       const c = others[Math.floor(Math.random() * others.length)];
       const d = nextClue(c);
       whisper(rumourLine(c, d, g));
@@ -629,8 +642,8 @@ export class Haven {
     }
     opts.append(el('button', { onclick: (e) => { const open = personal.style.display === 'none'; personal.style.display = open ? 'flex' : 'none'; e.target.textContent = sexed(open ? 'Ask about {them} ▴' : 'Ask about {them}…', r.spec.sex); } }, sexed('Ask about {them}…', r.spec.sex)));
     ask('chat', '"Just wanted to say hello."', () => {
-      if (bandOf(r) === 'warm' && (r.affection || 0) >= 3) { speak(likeLine(r)); ch.setBlush(0.5); ch.face.flash('happy', 0.6, 2.5); }
-      else speak(byeLine(r) === '...' ? '...' : bandOf(r) === 'cold' ? "Hello. Is that all?" : "Hello to you too!");
+      if (bandOf(r) === 'warm' && (r.affection || 0) >= 3) { speak(likeLine(r, this.speechCtx())); ch.setBlush(0.5); ch.face.flash('happy', 0.6, 2.5); }
+      else speak(helloBackLine(r, this.speechCtx()));
       if (first) this.bond(r, 1);
     });
     const hearts = el('div'); hearts.innerHTML = heartsHTML(r);
@@ -639,7 +652,7 @@ export class Haven {
     const m = this.ui.modal(content, {
       title: ch.knownName, corner: true,
       onClose: () => {
-        const bye = byeLine(r);
+        const bye = byeLine(r, this.speechCtx());
         g.say(ch, bye);
         if (!ch.seated) setTimeout(() => { ch.turnTarget = ch.homeYaw; }, 2500);
         if (ch.leaveAfterTalk) setTimeout(() => this.removeChar(ch), 2600);
@@ -656,7 +669,7 @@ export class Haven {
     else if (r.spec?.fond?.hug && r.greetedDay !== this.dayKey && !ch.seated && !ch.lying && bandOf(r) !== 'cold') { r.greetedDay = this.dayKey; M.joy(ch, 'greet', { strength: 1 }); }
     else if (!first && bandOf(r) === 'warm' && (r.affection || 0) >= 22 && away >= 2 && !ch.seated && !ch.lying && Math.random() < 0.7) M.joy(ch, 'reunion', { strength: 0.9 });
     else {
-      speak(r.romance === 'together' ? pickL(SWEET_GREET[toneOf(r)]) : greeting(r));
+      speak(r.romance === 'together' ? pickL(SWEET_GREET[toneOf(r)]) : greetLine(r, this.speechCtx()));
       if (r.romance === 'together') ch.setBlush(0.4);
       ch.face.flash(bandOf(r) === 'cold' ? 'angry' : 'happy', 0.4, 1.8);
     }
@@ -879,6 +892,7 @@ export class Haven {
   // ---------------------------------------------------------------- spending time together
   async hangout(ch, meal) {
     const P = this.place, r = ch.resident, g = this.game;
+    r.together = { day: this.dayKey, id: meal ? 'meal' : 'hangout' };
     this.hungOut.add(r.id);
     if (this.companion === ch) this.stopFollow();
     this.busy = true;
@@ -922,13 +936,16 @@ export class Haven {
     const finished = new Promise((res) => { done = res; });
     const m = this.ui.modal(content, { title: meal ? `A meal with ${ch.knownName}` : `Time with ${ch.knownName}`, side: true, closable: false, onClose: () => done() });
     const topics = pickTopics(r, (r.affection || 0) >= 12 ? 4 : 3, { place: P.id, weather: this.weather, time: this.time, meal });
+    // what's going on in their life comes up too: new every few days (speech/haven.js)
+    const live = liveTopic(r, this.speechCtx());
+    if (live) topics.splice(Math.min(1, topics.length), topics.length > 2 ? 1 : 0, { t: live, i: null });
     speak(meal ? pickL(HANG_OPEN.meal[tone]) : pickL([...HANG_OPEN.any[tone], ...(HANG_OPEN[P.id]?.[tone] || [])]));
     const round = (k) => {
       if (k >= topics.length) return ending();
       const { t, i } = topics[k];
       setTimeout(() => {
         speak(t.say);
-        (r.topics ||= []).includes(i) || r.topics.push(i);
+        if (i != null) (r.topics ||= []).includes(i) || r.topics.push(i);
         opts.replaceChildren(...shuffleAnswers(t).map(([style, text]) => el('button', { style: { textAlign: 'left' }, onclick: () => {
           opts.replaceChildren();
           add('You', text, 'muted');

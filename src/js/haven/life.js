@@ -4,6 +4,7 @@
 import { sexed } from '../util.js';
 import { TONE } from '../data.js';
 
+import { passLine, chatLines } from '../speech/haven.js';
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const toneOf = (r) => TONE[r?.spec?.personality] || 'shy';
 
@@ -117,7 +118,7 @@ export class HavenLife {
       ch.lookAt(this.g.engine.camera);
       ch.animator.play(warm ? 'wave' : 'nod');
       if (warm) ch.face.flash('happy', 0.7, 2);
-      this.g.say(ch, sexed(pick(GREET[warm ? 'warm' : 'ok'][toneOf(r)]), r.spec.sex));
+      this.g.say(ch, h.speechCtx ? passLine(r, h.speechCtx(), warm) : sexed(pick(GREET[warm ? 'warm' : 'ok'][toneOf(r)]), r.spec.sex));
       this.greetT = 30 + Math.random() * 40;
       break;
     }
@@ -153,7 +154,11 @@ export class HavenLife {
     const ctx = { weather: h.weather, time: h.time, place: h.place?.id };
     const fits = CHATS.filter((c) => (!c.weather || c.weather.includes(ctx.weather)) && (!c.time || c.time.includes(ctx.time)) && (!c.place || c.place.includes(ctx.place)));
     const situ = fits.filter((c) => c.weather || c.time || c.place);
-    const c = situ.length && Math.random() < 0.6 ? pick(situ) : pick(fits);
+    const c0 = situ.length && Math.random() < 0.6 ? pick(situ) : pick(fits);
+    // mostly a conversation built from their lives (speech/haven.js); now and then an old favourite
+    let built = null;
+    if (h.speechCtx && Math.random() < 0.8) { try { built = chatLines(a, b, h.speechCtx()); } catch (e) { console.warn('chat', e); } }
+    const c = built?.length ? { built } : c0;
     if (!c) return;
     this.chatting = true;
     a._chat = b._chat = true;
@@ -161,14 +166,15 @@ export class HavenLife {
     face(a, b); face(b, a);
     try {
       let who = a, other = b;
-      for (const line of c.lines) {
+      const seq = c.built || c.lines.map((l, i) => [i % 2 ? b : a, l]);
+      for (const [spk, line] of seq) {
+        if (spk !== who) [who, other] = [other, who];
         if (!h.active || !who.root.parent || g.moments.any || h.busy) break;
         who.animator.play(line.length > 30 ? (Math.random() < 0.5 ? 'explain' : 'explainL') : pick(['nod', 'shrug', 'glance']));
         if (/!|\?$/.test(line) && Math.random() < 0.4) who.face.flash(/\?$/.test(line) ? 'surprised' : 'happy', 0.5, 1.5);
         const dur = g.say(who, sexed(line, who.resident?.spec?.sex)) || 2;
         await new Promise((res) => setTimeout(res, (dur + 0.45) * 1000));
         if (Math.random() < 0.35) other.animator.play(pick(['nod', 'giggle', 'eyeRoll', 'sigh']));
-        [who, other] = [other, who];
       }
       // a shared laugh sometimes
       if (Math.random() < 0.4) { a.animator.play('giggle'); b.animator.play('giggle'); a.face.flash('happy', 0.6, 2); b.face.flash('happy', 0.6, 2); }

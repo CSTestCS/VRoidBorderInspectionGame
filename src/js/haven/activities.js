@@ -443,6 +443,7 @@ export const Activities = {
     try { bond += (await fn.call(this, sc, a)) || 0; }
     catch (e) { console.warn('activity', a.id, e); }
     await sc.end();
+    ch.resident.together = { day: this.dayKey, id: a.id };
     this.minutes = Math.min(this.minutes + Math.max(0, a.min - (sc.spent || 0)), 24 * 60 + 60);
     this.aptLight?.();
     bond = Math.max(0, bond);

@@ -228,7 +228,10 @@ export class CardTable {
   layoutFan(ch) {
     const cs = this.fan(ch), n = cs.length, sc = this.sc;
     cs.forEach((c, i) => this.sendFn(c, () => {
-      const l = sc.hand(ch, -1), r = sc.hand(ch, 1), m = l.add(r).multiplyScalar(0.5);
+      // between the hands, or in the one hand left holding them while the other gestures
+      const busy = ch.animator.busyHands?.() || [];
+      const l = sc.hand(ch, -1), r = sc.hand(ch, 1);
+      const m = busy.includes('left') && !busy.includes('right') ? r : busy.includes('right') && !busy.includes('left') ? l : l.add(r).multiplyScalar(0.5);
       const yaw = ch.root.rotation.y, fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
       const base = new THREE.Quaternion().setFromAxisAngle(Y, yaw + Math.PI).multiply(_qa.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.35));
       const step = Math.min(0.13, 1.1 / Math.max(1, n)), th = (i - (n - 1) / 2) * step, R = 0.075;
