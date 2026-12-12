@@ -56,8 +56,14 @@ export function prepareModel(loaded, cfg) {
     if (!slot || !tex?.image) continue;
     if (!TEX_POOL.has(slot)) TEX_POOL.set(slot, new Map());
     // a texture carries the material / colour its own model sets for that part (see roleLook)
-    TEX_POOL.get(slot).set(loaded.model.id, { tex, age: cfg?.age, sex: cfg?.sex, look: cfg?.roleLook || null });
+    // a model switched off for random visitors lends nothing either (see lender)
+    TEX_POOL.get(slot).set(loaded.model.id, { tex, age: cfg?.age, sex: cfg?.sex, look: cfg?.roleLook || null, lends: cfg?.enabled !== false });
   }
+}
+// another model's texture for this slot, if that model still lends to visitors
+export function lender(slot, id) {
+  const d = TEX_POOL.get(slot)?.get(id);
+  return d && d.lends !== false ? d : null;
 }
 
 
@@ -155,11 +161,11 @@ export class Character {
       if (role === 'bodySkin' && part.src.map !== undefined) mat.map = baseSkin();
       // a texture borrowed from another model (same VRoid UV layout)
       const tslot = look.texFrom && mat.map ? texSlotOf(part.name, role) : null;
-      const donor = tslot && look.texFrom[tslot] !== model.id ? TEX_POOL.get(tslot)?.get(look.texFrom[tslot]) : null;
+      const donor = tslot && look.texFrom[tslot] !== model.id ? lender(tslot, look.texFrom[tslot]) : null;
       if (donor) mat.map = donor.tex;
       const grp = ROLE_GROUP[role];
       // all hair (back layer included) follows whoever lent the front strands
-      const hairFrom = grp === 'hair' && look.texFrom?.hair && look.texFrom.hair !== model.id ? TEX_POOL.get('hair')?.get(look.texFrom.hair) : null;
+      const hairFrom = grp === 'hair' && look.texFrom?.hair && look.texFrom.hair !== model.id ? lender('hair', look.texFrom.hair) : null;
       const rl = grp ? ((grp === 'hair' ? (hairFrom ? hairFrom.look : cfg.roleLook) : grp !== 'skin' && donor ? donor.look : cfg.roleLook) || {})[grp] : null;
       part.src.dispose();
       mesh.material = mat;

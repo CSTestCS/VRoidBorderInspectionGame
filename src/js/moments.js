@@ -12,8 +12,9 @@ import { pad, padName } from './gamepad.js';
 import { personalityOf } from './personality.js';
 import { TONE } from './data.js';
 import { quirksFor, playQuirk } from './quirks.js';
+import { fresh } from './speech/fresh.js';
 
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pick = fresh; // the line heard least recently (speech/fresh.js)
 const pick_ = pick;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);

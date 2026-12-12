@@ -14,8 +14,9 @@ import { toneOf, bandOf } from './talk.js';
 import { getManifest, wornBy, isEnabled } from '../vrm/underwear.js';
 import { drawCardFront } from '../idcard.js';
 import { renderPortrait } from '../portrait.js';
+import { fresh } from '../speech/fresh.js';
 
-const pickL = (a) => a[Math.floor(Math.random() * a.length)];
+const pickL = fresh; // the line heard least recently (speech/fresh.js)
 const nameOf = (r) => `${r.spec.card.first} ${r.spec.card.last}`;
 const TOOL_KEYS = ['tool1', 'tool2', 'tool3', 'tool4', 'tool6'];
 const TOOL_IDS = { tool1: 'hand', tool2: 'flashlight', tool3: 'uv', tool4: 'geiger', tool6: 'detector' };

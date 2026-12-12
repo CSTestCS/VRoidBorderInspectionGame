@@ -3,6 +3,7 @@
 // by personality, by how close you already are, and by a leaning of their own.
 import { RNG } from '../util.js';
 import { toneOf } from './talk.js';
+import { fresh } from '../speech/fresh.js';
 
 // how close a resident feels to the officer
 export const TIERS = [
@@ -336,7 +337,7 @@ const REACT = {
     gruff: ["Cut that out.", "Not funny.", "Try that again and I'm leaving.", "We're not there. Not even close."],
   },
 };
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pick = fresh; // the line heard least recently (speech/fresh.js)
 
 // choose topics for this outing, mostly ones they haven't raised before; what's around you
 // (the place, the weather, the hour, the meal) and their own history come up first

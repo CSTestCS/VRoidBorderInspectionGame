@@ -1,8 +1,9 @@
 // What residents say to the officer on a day off. Lines depend on tone (from personality),
 // how they feel about the officer, what they remember of the checkpoint, and the day itself.
 import { TONE } from '../data.js';
+import { fresh } from '../speech/fresh.js';
 
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pick = fresh; // the line heard least recently (speech/fresh.js)
 export const toneOf = (r) => TONE[r.spec.personality] || 'shy';
 export function bandOf(r) {
   const f = (r.favor ?? 0) + (r.affection || 0) * 2;

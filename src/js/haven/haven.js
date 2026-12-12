@@ -25,8 +25,9 @@ import { exposureOf, shameOf, noticedLine, caughtLine, politeLine, aboutLine, of
 import { memoryLine, missingLine, missingItems, bandOf, toneOf } from './talk.js';
 import { greetLine, settleLine, byeLine, likeLine, helloBackLine, newsLine, gossipLine, liveTopic } from '../speech/haven.js';
 import { profileOf } from './personal.js';
+import { fresh } from '../speech/fresh.js';
 
-const pickL = (a) => a[Math.floor(Math.random() * a.length)];
+const pickL = fresh; // the line heard least recently (speech/fresh.js)
 const faceYaw = (from, to) => Math.atan2(to.x - from.x, to.z - from.z); // a character at `from` facing `to`
 const lookYaw = (from, to) => Math.atan2(-(to.x - from.x), -(to.z - from.z)); // the officer's camera yaw
 const hipHeight = (ch) => ch.animator.hipsRest.y * (ch.vrm.scene.scale.x || 1);

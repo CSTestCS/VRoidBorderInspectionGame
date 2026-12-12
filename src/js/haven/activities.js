@@ -11,9 +11,10 @@ import { profileOf } from './personal.js';
 import { toneOf } from './talk.js';
 import { ACT_LINES } from './apartment.js';
 import { playStandoff, playScrounge, playFlare } from './cardgames.js';
+import { fresh } from '../speech/fresh.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const pickL = (a) => a[Math.floor(Math.random() * a.length)];
+const pickL = fresh; // the line heard least recently (speech/fresh.js)
 const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const smooth = (t) => t * t * (3 - 2 * t);
 const at = (o, x, y, z) => { o.position.set(x, y, z); return o; };

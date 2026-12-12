@@ -3,6 +3,7 @@
 import { RNG } from '../util.js';
 import { FABRICS } from '../vrm/materials.js';
 import { toneOf } from './talk.js';
+import { fresh } from '../speech/fresh.js';
 
 export const FABRIC_NAME = Object.fromEntries(FABRICS.map(([k, v]) => [k, v.replace(/\s*\(.*\)/, '')]));
 
@@ -52,7 +53,7 @@ export function tasteOf(r) {
   return { fav: fav[0], favRGB: fav[1], loves: rng.shuffle(love).slice(0, 2), hates: hate, tone };
 }
 
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pick = fresh; // the line heard least recently (speech/fresh.js)
 const LINES = {
   sheer: {
     shy: ["Th-that's see-through! Everyone would see... no, no, please!", "I can see my— officer! Not that one!"],

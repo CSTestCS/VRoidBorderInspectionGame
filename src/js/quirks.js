@@ -7,8 +7,9 @@
 // A step does any of: a (gesture, or a list played in turn), f [face, weight, secs], m (mood),
 // b (blush), say (line(s), or a function of the context), you (the officer's words), w (ms to wait),
 // sfx, wink, eyes, fav (favor), fn (anything else).
+import { fresh } from './speech/fresh.js';
 
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pick = fresh; // the line heard least recently (speech/fresh.js)
 const NUM = ['nil', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const num = (n) => NUM[n] || String(n);
 const close = (c) => (c.r ? (c.r.affection || 0) >= 14 : c.I.favor >= 50);

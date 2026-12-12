@@ -108,7 +108,7 @@ function rollTextures(rng, ownId, age, sex) {
   const out = {};
   for (const [slot, donors] of TEX_POOL) {
     if (slot === 'hairback') continue;
-    const pool = [...donors].filter(([, d]) => slot !== 'face' || (d.age === age && d.sex === sex));
+    const pool = [...donors].filter(([id, d]) => (id === ownId || d.lends !== false) && (slot !== 'face' || (d.age === age && d.sex === sex)));
     if (pool.length < 2) continue;
     out[slot] = rng.pick(pool)[0];
   }
@@ -142,7 +142,7 @@ export function generateVisitor(seed, models, opts = {}) {
   if (styles?.length) {
     const srng = new RNG((seed ^ 0x7a11) >>> 0);
     const byItem = {};
-    for (const st of styles) if (st.graft ? models.some((m) => m.entry.id === st.graft.src) : cfg.items?.[st.itemId]) (byItem[st.itemId] ||= []).push(st);
+    for (const st of styles) if (st.graft ? enabled.some((m) => m.entry.id === st.graft.src) : cfg.items?.[st.itemId]) (byItem[st.itemId] ||= []).push(st);
     const taken = new Set(); // one borrowed garment per kind of clothing
     for (const [itemId, list] of Object.entries(byItem)) {
       if (!srng.chance(0.3)) continue;

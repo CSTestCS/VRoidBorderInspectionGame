@@ -71,6 +71,9 @@ const CLOSE = {
   drunk: ['... *hic*', ', y\'know?', '... whatever.', ', hehe.'], flirt: [', gorgeous.', ', hm?', '. Just for you.', ', darling.'],
   competitive: [', obviously.', '. Bet you can\'t.', ', and I\'d win.', '. Top that.'], tsundere: ['. Not that I care.', '. Hmph.', '... idiot.', '. D-don\'t get the wrong idea.'],
 };
+// a sentence that states something (not a request or a question), and one about "it"
+const DECL = /^(I|I'm|I've|I'd|I'll|It|It's|That|That's|This|They|They're|We|We're|There's|There|He|She|My|Our|The|Everything|Nothing|Everyone|Somebody|Someone)\b/;
+const ABOUT_IT = /^(It|It's|That|That's|This)\b/;
 const ANY_CLOSE = [', you know.', ', mind.', ', honestly.', ', if you ask me.', ', anyway.', ', really.'];
 const FILLERS = { c: ['like', 'you know', 'I mean'], s: ['um', 'uh', 'er'], r: ['well', 'you know'], n: ['I mean', 'well'], f: ['as it were', 'that is'] };
 
@@ -222,7 +225,11 @@ export function restyle(text, I, opts = {}) {
     }
     // ...and close what they say
     if (/[a-z]\.$/.test(s) && rnd() < I.pClose) {
-      const c = I.closers[Math.floor(rnd() * I.closers.length)];
+      // a question tag ("..., right?") only after a plain statement, and "isn't it" only about an it
+      const last = s.split(/(?<=[.!?])\s+/).pop();
+      const fits = (c) => (!/\?$/.test(c) || (DECL.test(last) && !/\bplease\b/i.test(last))) && (!/isn't it/.test(c) || ABOUT_IT.test(last));
+      const ok = I.closers.filter(fits);
+      const c = ok.length ? ok[Math.floor(rnd() * ok.length)] : '.';
       s = c === '.' ? s : s.slice(0, -1) + c;
     }
     // something heated gets their oath

@@ -390,7 +390,7 @@ export class Workshop {
     this.app.configs[this.current.id] = JSON.parse(JSON.stringify(this.cfg));
     await storeSet('modelConfigs', this.app.configs);
     // textures this model lends to other visitors carry its part materials along
-    for (const donors of TEX_POOL.values()) { const d = donors.get(this.current.id); if (d) d.look = this.cfg.roleLook || null; }
+    for (const donors of TEX_POOL.values()) { const d = donors.get(this.current.id); if (d) { d.look = this.cfg.roleLook || null; d.lends = this.cfg.enabled !== false; } }
     this.dirty = false;
     this.saveBtn.disabled = true;
     this.ui.toast('Configuration saved.', 'good');

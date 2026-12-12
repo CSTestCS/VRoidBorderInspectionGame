@@ -6,8 +6,9 @@ import { RNG } from '../util.js';
 import { LOCATIONS } from './locations.js';
 import { favouriteHaunt } from './residents.js';
 import { toneOf, bandOf } from './talk.js';
+import { fresh } from '../speech/fresh.js';
 
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pick = fresh; // the line heard least recently (speech/fresh.js)
 const HOBBIES = {
   any: ['mending clothes', 'playing cards', 'whittling', 'reading whatever I can find', 'drawing', 'fixing old radios', 'singing when nobody can hear', 'chess, if anyone will play', 'tending seedlings', 'running laps of the wall', 'cooking, when they let me near a stove', 'watching the stars'],
   shy: ['pressing flowers', 'writing in my diary', 'knitting'], nervous: ['counting things', 'tidying', 'knitting'], coward: ['hiding in the library corner', 'pressing flowers'],

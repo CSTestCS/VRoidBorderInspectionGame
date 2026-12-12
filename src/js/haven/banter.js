@@ -4,6 +4,7 @@
 // someone thumping the table hard enough to make the cards jump.
 import { audio } from '../audio.js';
 import { sleep } from '../util.js';
+import { fresh } from '../speech/fresh.js';
 
 const STYLE = {
   cheerful: 'warm', friendly: 'warm', chatty: 'warm', polite: 'warm',
@@ -14,7 +15,7 @@ const STYLE = {
   energetic: 'warm', drunk: 'warm', flirt: 'warm', tsundere: 'shy', competitive: 'proud', hothead: 'sour',
 };
 export const styleOf = (ch) => STYLE[ch?.resident?.spec?.personality] || 'warm';
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pick = fresh; // the line heard least recently (speech/fresh.js)
 
 // each event: lines by style, a gesture (or several to pick from) and a passing expression
 // {you} is the officer, {other} the other player in an exchange

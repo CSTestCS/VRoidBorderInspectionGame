@@ -13,9 +13,10 @@ import { sleep } from '../util.js';
 import { audio } from '../audio.js';
 import { CardTable, flatQ, havenDeck, flareDeck, shuffle, rankName, fits, colourName, FLARE } from './cards3d.js';
 import { Banter } from './banter.js';
+import { fresh } from '../speech/fresh.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pick = fresh; // the line heard least recently (speech/fresh.js)
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 // game lines that aren't about how it's going (by tone: shy / bold / gruff)

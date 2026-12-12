@@ -4,8 +4,9 @@
 import { clamp, sexed } from '../util.js';
 import { toneOf } from './talk.js';
 import { PERSONALITIES } from '../personality.js';
+import { fresh } from '../speech/fresh.js';
 
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pick = fresh; // the line heard least recently (speech/fresh.js)
 const SHAME = { plain: 0.35, sporty: 0.35, elegant: 0.45, cute: 0.6, silly: 0.7, sexy: 0.75, embarrassing: 0.95 };
 
 // which parts are on show, given what is visibly worn right now

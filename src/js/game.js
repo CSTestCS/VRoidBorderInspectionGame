@@ -33,8 +33,10 @@ import { begLine } from './speech/jail.js';
 import { Haven } from './haven/haven.js';
 import { interrogationScript } from './interrogation.js';
 import { Moments } from './moments.js';
+import { fresh, heardLine, saidMemory } from './speech/fresh.js';
+import { builtMemory } from './speech/grammar.js';
 import { idiolectOf, restyle } from './speech/idiolect.js';
-import { gateLine } from './speech/gate.js';
+import { gateLine, garmentWord } from './speech/gate.js';
 
 // visitors' walking pace (m/s)
 const WALK = 1.5;
@@ -398,6 +400,7 @@ export class Game {
     const acted = splitActions(text);
     text = acted.text;
     if (!text) { performActions(ch, acted.actions, this); return acted.actions.length ? 1.2 : 0; }
+    heardLine(text); // remembered, so the same line doesn't come round again soon (speech/fresh.js)
     // in their own words: everyone has their own way of saying things (speech/idiolect.js);
     // answers read from the ID card (a template) and lines marked raw are said as written
     if (ch?.spec && !template && !opts.raw) { ch.idio ||= idiolectOf(ch.spec); try { text = restyle(text, ch.idio); } catch (e) { console.warn('restyle', e); } }
@@ -478,12 +481,13 @@ export class Game {
   speakerName(ch) { return ch?.knownName || 'Visitor'; }
 
   // a line built from the visitor's own story (speech/gate.js) most of the time; the written pools otherwise
-  gate(kind, run, p = 0.7) { if (!run?.spec || Math.random() > p) return null; try { return gateLine(kind, run, this); } catch (e) { console.warn('gate line', e); return null; } }
+  // a built line for a moment of the inspection (speech/gate.js); now and then null, and the written pool has its turn
+  gate(kind, run, p = 0.9, extra = {}) { if (!run?.spec || Math.random() > p) return null; try { return gateLine(kind, run, this, extra) || null; } catch (e) { console.warn('gate line', e); return null; } }
 
   // pools are arrays, or { neutral, friendly, hostile } chosen by the visitor's favor
   // trait: a TRAIT_LINES key; the visitor's personality has its own lines for it most of the time
   pickLine(pool, run, trait = null) {
-    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    const pick = fresh;
     const own = trait && TRAIT_LINES[run?.spec?.personality]?.[trait];
     if (own?.length && (!pool || Math.random() < 0.7)) return pick(own);
     if (!pool) return null;
@@ -567,14 +571,14 @@ export class Game {
     if (run.sweat > 0.62 && !run.sweatSaid && near && quiet && !run.washing) {
       run.sweatSaid = true;
       const pool = heat && Math.random() < 0.5 ? SWEAT_HEAT : SWEAT_LINES;
-      this.say(ch, pool[Math.floor(Math.random() * pool.length)]);
+      this.say(ch, this.gate(pool === SWEAT_HEAT ? 'sweatHeat' : 'sweat', run) || fresh(pool));
       ch.animator.play(Math.random() < 0.5 ? 'rubNeck' : 'touchFace');
     }
     run.peakFear = Math.max(run.peakFear || 0, run.fear || 0);
     // terror: trembling, pleading
     if (run.fear > 0.75 && !inWater) {
       ch.animator.shiver = Math.max(ch.animator.shiver || 0, (run.fear - 0.6) * 1.2);
-      if (!run.terrorSaid && near && quiet && Math.random() < dt * 0.3) { run.terrorSaid = true; this.say(ch, TERRIFIED[Math.floor(Math.random() * TERRIFIED.length)]); ch.face.flash('sad', 0.8, 2.5); }
+      if (!run.terrorSaid && near && quiet && Math.random() < dt * 0.3) { run.terrorSaid = true; this.say(ch, this.gate('terrified', run) || fresh(TERRIFIED)); ch.face.flash('sad', 0.8, 2.5); }
     }
     // the terrified can lose control (only those prone to it, and only once)
     if (m.soilProne && !run.soiled && run.fear >= (P.coward ? (inspecting ? 0.62 : 0.72) : 0.85) && !inWater && !run.washing && !['arriving', 'leaving', 'gone'].includes(run.phase)) {
@@ -606,8 +610,8 @@ export class Game {
     run.shyTimer = setTimeout(() => { if (run.ch) { an.lookWeight = 0.4; } }, 14000);
     this.blush(run, 1, 0.55);
     const lines = SOIL_LINES[tone];
-    setTimeout(() => { if (run.ch) this.say(ch, lines[Math.floor(Math.random() * lines.length)], undefined, null, { interrupt: true }); }, 900);
-    setTimeout(() => { if (run.ch && Math.random() < 0.7) this.say(ch, SOIL_AFTER[Math.floor(Math.random() * SOIL_AFTER.length)]); }, 9000);
+    setTimeout(() => { if (run.ch) this.say(ch, this.gate('soil', run) || fresh(lines), undefined, null, { interrupt: true }); }, 900);
+    setTimeout(() => { if (run.ch && Math.random() < 0.7) this.say(ch, this.gate('soilAfter', run) || fresh(SOIL_AFTER)); }, 9000);
     run.fear = Math.max(0.6, run.fear - 0.2);
     this.favor(run, tone === 'gruff' ? -6 : -3);
     run.events?.push('soiled');
@@ -677,7 +681,7 @@ export class Game {
       A.said = A.t; A.stare = 0;
       const tone = this.toneOf(run);
       const lines = { shy: ["P-please stop looking...", "Could I... could I please have something to cover up with?", "Please... I know you have to, but... please...", "I want to disappear..."], bold: ["Officer. My face is up here.", "Okay, you've had a good long look. Can I get a towel or something?", "This is... really not fun for me, you know.", "Seriously. Stop."], gruff: ["...Eyes up.", "...Done staring?", "...Give me something to cover up with.", "...Enough."] }[tone];
-      this.say(ch, lines[Math.floor(Math.random() * lines.length)], undefined, null, { emotion: tone === 'gruff' ? 'angry' : 'sad' });
+      this.say(ch, this.gate('bareStare', run) || fresh(lines), undefined, null, { emotion: tone === 'gruff' ? 'angry' : 'sad' });
       if (!run.armsUp) an.play(tone === 'shy' ? 'hideFace' : 'lookDown', 1, tone === 'shy' ? 3.5 : 0);
       else { an.play('flinchHead'); ch.face.eyesClosed = 0.8; setTimeout(() => { if (run.ch === ch) ch.face.eyesClosed = 0.4; }, 2500); }
       this.blush(run, 1, 0.75);
@@ -737,7 +741,7 @@ export class Game {
     run.exLook = 0;
     ex[part] = true;
     const tone = this.toneOf(run), P = personalityOf(spec), an = ch.animator;
-    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    const pick = fresh;
     // no bra at all is the worst of it
     const bare = part === 'bare';
     const k = (tone === 'shy' ? 1.2 : tone === 'bold' ? 0.75 : 0.95) * (P.shy || 1);
@@ -753,7 +757,7 @@ export class Game {
     run.exTimer = setTimeout(() => { if (run.ch) an.lookWeight = 0.4; }, bare ? 16000 : 10000);
     if (tone === 'shy' || bare) { ch.face.eyesClosed = 0.3; setTimeout(() => { if (run.ch) ch.face.eyesClosed = 0; }, 2500); }
     run.events?.push(bare ? 'exposedBare' : 'exposedSheer');
-    const line = pick((bare ? BARE_LINES : SHEER_LINES)[tone] || SHEER_LINES.shy);
+    const line = this.gate(bare ? 'bare' : 'sheer', run) || pick((bare ? BARE_LINES : SHEER_LINES)[tone] || SHEER_LINES.shy);
     this.say(ch, part === 'sheerBra' ? singularGarment(line) : line, undefined, null, { interrupt: true });
     // a very shy woman may not hold it together
     if (bare && tone !== 'gruff' && Math.random() < (tone === 'shy' ? 0.55 : 0.2)) setTimeout(() => { if (run.ch === ch) { ch.cry(0.55, 7); ch.animator.play('wipeEyes'); } }, 3000);
@@ -779,22 +783,23 @@ export class Game {
   // underwear just came into view: their reaction depends on how it makes them feel and who they are
   underwearSeen(run, part) {
     const ch = run.ch, tone = this.toneOf(run), P = personalityOf(run.spec);
-    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    const pick = fresh;
     if (part === 'bottom' && run.soilSkin > 0.2) {
       // nothing is worse than this
       this.blush(run, 1, 0.6);
       ch.face.flash('sad', 1, 5); ch.animator.play('lookDown');
       if (!run.armsUp) ch.animator.armStyle = 'modest';
       this.favor(run, -4);
-      return pick(SOIL_EXPOSED);
+      return this.gate('soilExposed', run) || pick(SOIL_EXPOSED);
     }
     const f = run.spec.uwFeel?.[part];
     if (!f) return null;
     const imp = f.own, lines = UW_FEEL[imp]?.[tone];
     if (!lines) return null;
     const rank = { embarrassing: 0, silly: 1, plain: 2, sporty: 2, cute: 3, elegant: 3, sexy: 3 };
-    let line = pick(lines);
-    if (f.own !== f.typical && Math.random() < 0.6) line = pick((rank[f.own] ?? 2) > (rank[f.typical] ?? 2) ? UW_OWN.better : UW_OWN.worse) + ' ' + line;
+    const own = f.own !== f.typical ? ((rank[f.own] ?? 2) > (rank[f.typical] ?? 2) ? 'better' : 'worse') : null;
+    let line = this.gate('uw', run, 0.85, { feel: imp, own });
+    if (!line) { line = pick(lines); if (own && Math.random() < 0.6) line = pick(UW_OWN[own]) + ' ' + line; }
     // feelings: how embarrassing it is for this person, and what it shows on their face
     const shame = { plain: 0.15, sporty: 0.15, elegant: 0.3, cute: 0.5, silly: 0.6, sexy: 0.7, embarrassing: 0.95 }[imp] ?? 0.3;
     const k = tone === 'shy' ? 1.25 : tone === 'bold' ? 0.45 : 0.7;
@@ -867,9 +872,9 @@ export class Game {
       ch.animator.setPose('handOver');
       ch.animator.reach = { right: new THREE.Vector3(0.04, 1.06, -0.18) };
       await sleep(900);
-      this.say(ch, this.gate('handover', run) || HANDOVER[Math.floor(Math.random() * HANDOVER.length)]);
+      this.say(ch, this.gate('handover', run) || fresh(HANDOVER));
       this.placeCard(run);
-      if (run.soiled === 'arrived' && Math.random() < 0.5) setTimeout(() => { if (this.run === run) { this.say(ch, SOIL_ARRIVED[Math.floor(Math.random() * SOIL_ARRIVED.length)]); ch.face.flash('sad', 0.9, 3); this.blush(run, 0.9); } }, 2600);
+      if (run.soiled === 'arrived' && Math.random() < 0.5) setTimeout(() => { if (this.run === run) { this.say(ch, this.gate('soilArrived', run) || fresh(SOIL_ARRIVED)); ch.face.flash('sad', 0.9, 3); this.blush(run, 0.9); } }, 2600);
       await sleep(600);
       ch.animator.setPose('idle');
       ch.animator.reach = null;
@@ -1075,7 +1080,7 @@ export class Game {
     const add = (who, text, cls = '') => { log.append(el('div', { class: cls }, el('b', {}, who + ': '), stripActions(text))); log.scrollTop = 1e6; };
     const liarWeapon = s.problems.includes('weapon') || s.problems.includes('substance');
     const infected = ['discoloredSclera', 'discoloredSkin', 'biteMarks', 'radiation', 'fixedPupils'].some((p) => s.problems.includes(p));
-    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    const pick = fresh;
     const nervousTell = () => {
       if (Math.random() < s.nervous) {
         run.ch.face.flash(Math.random() < 0.5 ? 'sad' : 'surprised', 0.35, 1.2);
@@ -1250,7 +1255,7 @@ export class Game {
         view,
         el('p', { class: 'muted' }, 'Drag to rotate. Decide whether it is allowed inside the Haven.'),
         el('div', { class: 'row' },
-          dkb('found', 'ask', el('button', { onclick: () => { const c = def.claim[Math.floor(Math.random() * def.claim.length)]; this.say(run.ch, c, 'Visitor'); } }, '"What is this?"')),
+          dkb('found', 'ask', el('button', { onclick: () => { const c = fresh(def.claim); this.say(run.ch, c, 'Visitor'); } }, '"What is this?"')),
           dkb('found', 'confiscate', el('button', { class: 'danger', onclick: () => { if (!decided) decide('confiscate'); } }, 'Confiscate')),
           dkb('found', 'allow', el('button', { class: 'good', onclick: () => { if (!decided) decide('return'); } }, 'Allow / return to owner'))));
       const m = bindDialog(this.ui.modal(content, { title: 'Pocket Search', closable: false, onClose: () => { this.objectViewer.hide(); resolve(); } }));
@@ -1429,7 +1434,7 @@ export class Game {
     this.favor(run, -4);
     const o = { type: e.data.type, bad: OBJECTS[e.data.type].bad, body: true, spot: e.spot };
     await this.objectDecision(o, 'body');
-    if (o.decision === 'confiscate' && Math.random() < 0.6) this.say(ch, PACKAGE_FOUND[Math.floor(Math.random() * PACKAGE_FOUND.length)]);
+    if (o.decision === 'confiscate' && Math.random() < 0.6) this.say(ch, this.gate('packageFound', run) || fresh(PACKAGE_FOUND));
   }
 
   pullTick(run, e) {
@@ -1439,7 +1444,7 @@ export class Game {
     ch.face.flash('angry', 0.5, 0.8);
     if (Math.random() < 0.5) ch.animator.play('flinch');
     this.scare(run, 0.06);
-    if (Math.random() < 0.55) this.say(ch, TICK_PULL[Math.floor(Math.random() * TICK_PULL.length)]);
+    if (Math.random() < 0.55) this.say(ch, this.gate('tickPull', run) || fresh(TICK_PULL));
     this.ui.toast('Tick removed. Dropped in the incinerator chute.'); // never says whether more are left
     this.emit('tickPulled');
   }
@@ -1467,7 +1472,7 @@ export class Game {
       s.cureDays = Math.max(s.cureDays || 0, 2);
       this.scare(run, 0.3);
       ch.face.flash('surprised', 0.9, 2);
-      setTimeout(() => this.run === run && this.say(ch, TICK_BURROW[Math.floor(Math.random() * TICK_BURROW.length)], undefined, null, { interrupt: true }), 600);
+      setTimeout(() => this.run === run && this.say(ch, this.gate('tickBurrow', run) || fresh(TICK_BURROW), undefined, null, { interrupt: true }), 600);
     }
   }
 
@@ -1490,7 +1495,7 @@ export class Game {
     // what the garment is called in a line: the visitor names their own skirt, shorts or trousers
     const n = String(it.name || '').toLowerCase();
     const noun = /skirt/.test(n) ? 'skirt' : /short/.test(n) ? 'shorts' : /legging|tights/.test(n) ? (/tights/.test(n) ? 'tights' : 'leggings') : /jean/.test(n) ? 'jeans' : /trouser|slack/.test(n) ? 'trousers' : /pant/.test(n) ? 'pants' : null;
-    const pick = (p) => p[Math.floor(Math.random() * p.length)].replace('My {bottom}', noun ? `My ${noun}` : 'Those').replace('{bottom}', noun || 'those');
+    const pick = (p) => fresh(p).replace('My {bottom}', noun ? `My ${noun}` : 'Those').replace('{bottom}', noun || 'those');
     const ownStrip = TRAIT_LINES[run.spec.personality]?.strip;
     // underwear that just came into view (each piece once)
     const worn = this.removableItems().filter((o) => !o.removed);
@@ -1500,7 +1505,7 @@ export class Game {
     if (!run.uwSeen.bottom && !worn.some((o) => ['bottom', 'onepiece'].includes(o.category))) run.uwSeen.bottom = 'pending';
     if (female && run.spec.underwear?.bra && !run.uwSeen.bra && !worn.some((o) => ['top', 'outer', 'onepiece'].includes(o.category))) run.uwSeen.bra = 'pending';
     // soiled clothes coming off are a fresh humiliation
-    if (!uwLine && ['bottom', 'onepiece'].includes(cat) && (run.clothSoil || 0) > 0.2) { uwLine = pick(SOIL_CLOTHES); this.blush(run, 0.9); }
+    if (!uwLine && ['bottom', 'onepiece'].includes(cat) && (run.clothSoil || 0) > 0.2) { uwLine = this.gate('soilClothes', run) || pick(SOIL_CLOTHES); this.blush(run, 0.9); }
     const startled = first && !run.expects;
     if (uwLine) {
       if (startled) { ch.face.flash('surprised', 0.8, 1.6); an.play('recoil'); }
@@ -1508,10 +1513,14 @@ export class Game {
       if (shy) this.scare(run, 0.04);
       return;
     }
-    if (first && ownStrip && Math.random() < 0.75) this.say(ch, pick(ownStrip), undefined, null, { interrupt: startled });
-    else if (startled && embarrassing) this.say(ch, (this.gate('stripSurprise', run) || pick(REACT.stripSurprise)) + ' ' + pick(pool), undefined, null, { interrupt: true });
+    // built for this garment and this person (speech/gate.js); the written pools now and then
+    const gkind = allOff && shy ? 'removeLast' : run.expects && !shy ? (first ? 'stripExpect' : 'removeExpect') : first && !embarrassing ? 'stripSurprise' : 'remove';
+    const gx = { g: noun || garmentWord(it), cat: key.replace(/_[fm]$/, '') };
+    const built = () => this.gate(gkind, run, 0.9, gx) || pick(pool);
+    if (first && ownStrip && Math.random() < 0.25) this.say(ch, pick(ownStrip), undefined, null, { interrupt: startled });
+    else if (startled && embarrassing) this.say(ch, (this.gate('stripSurprise', run) || pick(REACT.stripSurprise)) + ' ' + (this.gate('remove', run, 0.9, gx) || pick(pool)), undefined, null, { interrupt: true });
     // don't talk over every single sock; plain items only sometimes get a comment
-    else if (shy || first || Math.random() < (run.expects ? 0.35 : 0.6)) this.say(ch, (pool === REACT.stripExpect && this.gate('stripExpect', run)) || (pool === REACT.stripSurprise && this.gate('stripSurprise', run)) || pick(pool));
+    else if (shy || first || Math.random() < (run.expects ? 0.35 : 0.6)) this.say(ch, built());
     if (first && !run.expects) { ch.face.flash('surprised', 0.8, 1.6); an.play('recoil'); }
     if (shy) {
       this.scare(run, 0.04);
@@ -1619,7 +1628,7 @@ export class Game {
         else { this.react('hoseStart', 'surprised', 1); if (!run.armsUp) run.ch.animator.play('recoil'); this.favor(run, -2); this.scare(run, 0.08); }
         run.ch.animator.mood = 'wet';
       }
-      if (run.hoseTime > 45 && !run.overHosed) { run.overHosed = true; this.favor(run, -6); this.say(run.ch, OVERHOSE[Math.floor(Math.random() * OVERHOSE.length)]); }
+      if (run.hoseTime > 45 && !run.overHosed) { run.overHosed = true; this.favor(run, -6); this.say(run.ch, this.gate('overhose', run) || fresh(OVERHOSE)); }
     }
     if (res.hitFace) {
       run.faceHits += dt;
@@ -1666,7 +1675,7 @@ export class Game {
         run.defied = true;
         const an = run.ch.animator, prev = an.armStyle;
         an.armStyle = 'crossed'; an.play('eyeRoll'); run.ch.face.flash('angry', 0.6, 2);
-        this.say(run.ch, ['...Fine. Happy now?', '...Seriously? ...Fine.', '*sigh* ...If you insist.', '...Whatever.'][Math.floor(Math.random() * 4)]);
+        this.say(run.ch, this.gate('defiant', run) || fresh(['...Fine. Happy now?', '...Seriously? ...Fine.', '*sigh* ...If you insist.', '...Whatever.']));
         setTimeout(() => { if (run.armsUp && run.ch) { an.armStyle = prev; an.setPose('armsUp'); this.rebake(1500); } }, 1900);
         this.ui.subtitle('You', 'Raise your arms.', 1.5);
         this.emit('command', cmd);
@@ -1679,7 +1688,7 @@ export class Game {
         this.ui.subtitle('You', 'Raise your arms.', 1.5);
         ch.face.flash('sad', 1, 3); an.play('shrinkBack');
         this.blush(run, 1, 0.75);
-        this.say(ch, { shy: ["W-wait... do I have to? I'm not... I don't have anything on under...", "P-please... can't I keep my arms like this? Please?", "I... okay... okay. Please don't look..."], bold: ["Seriously? You know I've got nothing on up here, right? ...Fine.", "Ugh. Fine. Eyes on my face, officer. ...Please.", "...You're really going to make me do this. Okay. Okay."], gruff: ["...Is that necessary.", "...Fine. Make it quick.", "...Don't. Stare."] }[tone][Math.floor(Math.random() * 3)], undefined, null, { interrupt: true });
+        this.say(ch, this.gate('bareArms', run) || fresh({ shy: ["W-wait... do I have to? I'm not... I don't have anything on under...", "P-please... can't I keep my arms like this? Please?", "I... okay... okay. Please don't look..."], bold: ["Seriously? You know I've got nothing on up here, right? ...Fine.", "Ugh. Fine. Eyes on my face, officer. ...Please.", "...You're really going to make me do this. Okay. Okay."], gruff: ["...Is that necessary.", "...Fine. Make it quick.", "...Don't. Stare."] }[tone]), undefined, null, { interrupt: true });
         this.favor(run, -3); this.scare(run, 0.08);
         setTimeout(() => {
           if (!run.armsUp || run.ch !== ch) return;
@@ -2303,7 +2312,7 @@ export class Game {
         ch.face.flash('surprised', 0.8, 1.5); ch.animator.play('lookAround');
         this.blush(run, 0.8, 0.35);
         if (ch.spec?.sex !== 'male') ch.animator.armStyle = 'hug'; else ch.animator.armStyle = 'modest';
-        this.say(ch, ["Where are my clothes? ...Burned? All of them?", "My things... they're gone? I have nothing to wear!", "You burned everything? What am I supposed to wear now?", "...Nothing? Not even my shirt?"][Math.floor(Math.random() * 4)]);
+        this.say(ch, this.gate('burnedAll', run) || fresh(["Where are my clothes? ...Burned? All of them?", "My things... they're gone? I have nothing to wear!", "You burned everything? What am I supposed to wear now?", "...Nothing? Not even my shirt?"]));
       }
       ch.setClothWet(0);
       run.proxies = new Proxies(ch);
@@ -2441,7 +2450,7 @@ export class Game {
   async save(day = this.day, { midDay = false } = {}) {
     if (this.app.tutorial || this.noSave) return;
     const tank = (t) => (t ? { spec: t.spec, level: t.level, daysIn: t.daysIn, idStamp: t.idStamp, washer: t.run?.washer || [], burnedLoad: t.run?.burnedLoad || null, favor: t.run?.favor ?? 0, tankWorry: !!t.run?.tankWorry, checkedToday: midDay ? !!t.checkedToday : false } : null);
-    const data = { version: 3, day, credits: this.credits, residents: this.residents, clothingPool: this.clothingPool, fitApprovals: this.fitApprovals, cases: this.cases, havenNews: this.havenNews, notebook: this.notebook, havenDay: this.havenDay, newsSeen: this.newsSeen, tanks: this.tanks.map(tank), premadeSeen: [...this.premadeSeen], upgrades: { ...this.owned } };
+    const data = { version: 3, day, said: saidMemory.save(), built: builtMemory.save(), credits: this.credits, residents: this.residents, clothingPool: this.clothingPool, fitApprovals: this.fitApprovals, cases: this.cases, havenNews: this.havenNews, notebook: this.notebook, havenDay: this.havenDay, newsSeen: this.newsSeen, tanks: this.tanks.map(tank), premadeSeen: [...this.premadeSeen], upgrades: { ...this.owned } };
     if (midDay) {
       const ir = this.interro?.run;
       // a visitor still being processed is put back at the front of the line;
@@ -2469,6 +2478,7 @@ export class Game {
   }
   async load(data) {
     this.credits = data.credits || 0;
+    saidMemory.load(data.said); builtMemory.load(data.built);
     this.premadeSeen = new Set(data.premadeSeen || []);
     this.residents = data.residents || [];
     this.clothingPool = data.clothingPool || {};

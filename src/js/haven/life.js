@@ -5,7 +5,8 @@ import { sexed } from '../util.js';
 import { TONE } from '../data.js';
 
 import { passLine, chatLines } from '../speech/haven.js';
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+import { fresh } from '../speech/fresh.js';
+const pick = fresh; // the line heard least recently (speech/fresh.js)
 const toneOf = (r) => TONE[r?.spec?.personality] || 'shy';
 
 // greeting an officer they've met, by tone and how they feel

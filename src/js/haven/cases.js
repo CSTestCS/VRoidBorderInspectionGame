@@ -7,6 +7,7 @@ import { OBJECTS } from '../objects.js';
 import { toneOf } from './talk.js';
 import { jailDaily } from './jail.js';
 import { advanceLives } from '../speech/threads.js';
+import { fresh } from '../speech/fresh.js';
 
 // contraband goes by its own name everywhere (the case, the rumours, the news)
 export const thingName = (type) => (OBJECTS[type]?.label || type || 'something').replace(/\s*\(.*?\)\s*/g, ' ').trim().toLowerCase();
@@ -184,7 +185,7 @@ export function nextClue(c) {
   return d;
 }
 
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pick = fresh; // the line heard least recently (speech/fresh.js)
 const RUMOUR = {
   smuggling: ["I've seen someone selling things out back. {Thing}, that sort of thing. {d}, I think.", "Don't tell anyone I said so, but the one moving {thing} around... {d}.", "Someone offered me {thing} behind the Canteen. {d}.", "There's {thing} going round the Haven. The one selling it? {d}."],
   impostor: ["Someone here answered to a different name once. {d}, if I remember right.", "I overheard someone get their own name wrong. {d}."],
