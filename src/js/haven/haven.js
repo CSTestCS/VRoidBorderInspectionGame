@@ -1305,7 +1305,14 @@ export class Haven {
     const from = this.place.id;
     this.minutes = Math.min(DAY_END, this.minutes + TRAVEL_MINUTES);
     this.ti = slotOf(this.minutes);
-    try { await this.enter(to, from); } catch (e) { console.error(e); }
+    try { await this.enter(to, from); } catch (e) {
+      console.error('enter', to, e);
+      // never leave the officer stuck behind the loading screen: fall back to the square
+      if (to !== 'square') { try { await this.enter('square', from); } catch (e2) { console.error('enter square', e2); } }
+      this.app.doneLoading();
+      this.active = !!this.place;
+      if (this.place && !this.ui.modalOpen) this.player.enabled = true;
+    }
     await this.engine.fadeTo(0);
     this.engine.fade = 0;
     this.busy = false;

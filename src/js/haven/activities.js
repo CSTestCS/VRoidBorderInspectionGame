@@ -39,7 +39,7 @@ export class Scene {
     this.P.updaters.push(this.tick);
     const pl = H.player;
     this.saved = { eye: pl.eye };
-    H.busy = true; H.inScene = true; H.scene = this;
+    H.busy = true; H.inScene = true; H.actScene = this;
     pl.enabled = false; pl.ghost = true;
     if (H.companion === ch) H.stopFollow();
     H.ui.prompt?.('');
@@ -322,7 +322,7 @@ export class Scene {
     H.engine.renderer.domElement.removeEventListener('pointerdown', this._on.down);
     window.removeEventListener('pointerup', this._on.up);
     window.removeEventListener('keyup', this._on.key);
-    H.sceneKey = null; H.scene = null; this.cursor(''); this.hint('');
+    H.sceneKey = null; H.actScene = null; this.cursor(''); this.hint('');
     this.ups.clear();
     const i = this.P.updaters.indexOf(this.tick);
     if (i >= 0) this.P.updaters.splice(i, 1);
