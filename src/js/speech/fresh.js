@@ -23,7 +23,9 @@ export function sinceHeard(s) { const t = mem.get(normLine(s)); return t ? tick 
 // a line from a written pool: never-heard lines first, then whichever was heard longest ago
 // (a little shuffle among the oldest, so a pool doesn't come round in the same order)
 export function fresh(list) {
-  if (!list?.length) return undefined;
+  if (typeof list === 'string') return list; // a pool that is a single line
+  if (!Array.isArray(list)) list = list ? [...(typeof list[Symbol.iterator] === 'function' ? list : Object.values(list))] : [];
+  if (!list.length) return undefined;
   if (list.length === 1 || typeof list[0] !== 'string') return list[Math.floor(Math.random() * list.length)];
   const ages = list.map((s) => [s, sinceHeard(s)]);
   ages.sort((a, b) => b[1] - a[1]);
