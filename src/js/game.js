@@ -32,6 +32,7 @@ import { Haven } from './haven/haven.js';
 import { interrogationScript } from './interrogation.js';
 import { Moments } from './moments.js';
 import { idiolectOf, restyle } from './speech/idiolect.js';
+import { gateLine } from './speech/gate.js';
 
 // visitors' walking pace (m/s)
 const WALK = 1.5;
@@ -465,7 +466,7 @@ export class Game {
     const r = run;
     if (!r?.ch) return;
     const trait = { admit: 'admit', admire: null, deny: 'deny', tank: 'tank', dressed: 'dressed', hoseStart: 'hose', hoseExpect: 'hose', interro: null }[kind];
-    const line = this.pickLine(REACT[kind], r, trait);
+    const line = this.gate(kind, r) || this.pickLine(REACT[kind], r, trait);
     // a startle cuts off whatever they were saying
     if (line) this.say(r.ch, line, undefined, null, { interrupt: emotion === 'surprised' || opts.interrupt });
     if (emotion) r.ch.face.flash(emotion, w, 2.2);
@@ -473,6 +474,9 @@ export class Game {
 
   // After the booth the officer knows the name on the card.
   speakerName(ch) { return ch?.knownName || 'Visitor'; }
+
+  // a line built from the visitor's own story (speech/gate.js) most of the time; the written pools otherwise
+  gate(kind, run, p = 0.7) { if (!run?.spec || Math.random() > p) return null; try { return gateLine(kind, run, this); } catch (e) { console.warn('gate line', e); return null; } }
 
   // pools are arrays, or { neutral, friendly, hostile } chosen by the visitor's favor
   // trait: a TRAIT_LINES key; the visitor's personality has its own lines for it most of the time
@@ -854,12 +858,12 @@ export class Game {
       this.world.doors.outer.set(0);
       ch.root.rotation.y = 0;
       ch.animator.lookWeight = 0.7;
-      this.say(ch, this.pickLine(GREETINGS, run, 'greet'));
+      this.say(ch, this.gate('greet', run) || this.pickLine(GREETINGS, run, 'greet'));
       await sleep(1400);
       ch.animator.setPose('handOver');
       ch.animator.reach = { right: new THREE.Vector3(0.04, 1.06, -0.18) };
       await sleep(900);
-      this.say(ch, HANDOVER[Math.floor(Math.random() * HANDOVER.length)]);
+      this.say(ch, this.gate('handover', run) || HANDOVER[Math.floor(Math.random() * HANDOVER.length)]);
       this.placeCard(run);
       if (run.soiled === 'arrived' && Math.random() < 0.5) setTimeout(() => { if (this.run === run) { this.say(ch, SOIL_ARRIVED[Math.floor(Math.random() * SOIL_ARRIVED.length)]); ch.face.flash('sad', 0.9, 3); this.blush(run, 0.9); } }, 2600);
       await sleep(600);
@@ -1080,8 +1084,8 @@ export class Game {
       ['dob', 'What is your date of birth?', () => spokenDate(s.answers.dob) + '.', () => '{date}.'],
       ['origin', 'Where are you travelling from?', () => `${s.answers.origin}.`, () => '{origin}.'],
       ['purpose', 'Why do you want to enter the Haven?', () => s.answers.purpose],
-      ['contraband', 'Are you carrying any weapons or contraband?', () => (liarWeapon ? pick(NO_CONTRABAND_LIE) : pick(NO_CONTRABAND))],
-      ['bitten', 'Have you been bitten, or exposed to radiation?', () => (infected && Math.random() < 0.7 ? pick(NO_BITE_LIE) : pick(NO_BITE))],
+      ['contraband', 'Are you carrying any weapons or contraband?', () => (liarWeapon ? this.gate('cleanLie', run) || pick(NO_CONTRABAND_LIE) : this.gate('clean', run) || pick(NO_CONTRABAND))],
+      ['bitten', 'Have you been bitten, or exposed to radiation?', () => (infected && Math.random() < 0.7 ? this.gate('healthyLie', run) || pick(NO_BITE_LIE) : this.gate('healthy', run) || pick(NO_BITE))],
     ];
     const list = el('div', { class: 'col qlist' });
     for (const [id, q, a, tpl] of Q) {
@@ -1133,7 +1137,7 @@ export class Game {
     if (!run || run.phase !== 'booth') return;
     if (!run.idStamp) { this.ui.toast('Stamp the ID card first (APPROVED or FLAG).', 'warn'); audio.error(); return; }
     audio.button();
-    this.say(run.ch, this.pickLine(run.expects ? REACT.whereGoExpect : REACT.whereGo, run, 'whereGo'));
+    this.say(run.ch, this.gate(run.expects ? 'whereGoExpect' : 'whereGo', run) || this.pickLine(run.expects ? REACT.whereGoExpect : REACT.whereGo, run, 'whereGo'));
     run.cardMesh.removeFromParent();
     run.phase = 'toDecon';
     run.ch.knownName = `${run.spec.card.first} ${run.spec.card.last}`;
@@ -1501,9 +1505,9 @@ export class Game {
       return;
     }
     if (first && ownStrip && Math.random() < 0.75) this.say(ch, pick(ownStrip), undefined, null, { interrupt: startled });
-    else if (startled && embarrassing) this.say(ch, pick(REACT.stripSurprise) + ' ' + pick(pool), undefined, null, { interrupt: true });
+    else if (startled && embarrassing) this.say(ch, (this.gate('stripSurprise', run) || pick(REACT.stripSurprise)) + ' ' + pick(pool), undefined, null, { interrupt: true });
     // don't talk over every single sock; plain items only sometimes get a comment
-    else if (shy || first || Math.random() < (run.expects ? 0.35 : 0.6)) this.say(ch, pick(pool));
+    else if (shy || first || Math.random() < (run.expects ? 0.35 : 0.6)) this.say(ch, (pool === REACT.stripExpect && this.gate('stripExpect', run)) || (pool === REACT.stripSurprise && this.gate('stripSurprise', run)) || pick(pool));
     if (first && !run.expects) { ch.face.flash('surprised', 0.8, 1.6); an.play('recoil'); }
     if (shy) {
       this.scare(run, 0.04);
@@ -2746,7 +2750,7 @@ export class Game {
       const near = this.player.pos.distanceTo(run.ch.root.position) < 6;
       if (near && run.quietT > 14 && Math.random() < dt * (P.chatter || 0.2) * 0.1) {
         run.quietT = 0;
-        const l = this.pickLine(IDLE_CHATTER, run, 'chatter');
+        const l = this.gate('chatter', run, 0.8) || this.pickLine(IDLE_CHATTER, run, 'chatter');
         if (l && !/^\.+$/.test(l)) this.say(run.ch, l);
       }
     }

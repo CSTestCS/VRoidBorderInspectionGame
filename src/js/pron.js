@@ -8,6 +8,7 @@ import { OBJECTS } from './objects.js';
 import { MOTIVES } from './interrogation.js';
 import { speechWords } from './speech/haven.js';
 import { idiolectWords } from './speech/idiolect.js';
+import { gateWords } from './speech/gate.js';
 
 export const pron = { words: {}, emphasis: {} };
 
@@ -43,6 +44,7 @@ export function speechCatalog() {
   // words the line builders and speaking habits can produce (speech/)
   for (const w of speechWords()) words.add(w);
   for (const w of idiolectWords()) words.add(w);
+  for (const w of gateWords()) words.add(w);
   // voiced emotes (*sniff*, *giggle*...) so their sound can be set like any word
   for (const e of VOICED_EMOTES) addWords(e);
   words.delete('');
