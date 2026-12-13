@@ -10,7 +10,8 @@ import { hipHeight, seatOffset, lookYaw } from './haven.js';
 import { profileOf } from './personal.js';
 import { toneOf } from './talk.js';
 import { ACT_LINES } from './apartment.js';
-import { playStandoff, playScrounge, playFlare } from './cardgames.js';
+import { tableSession } from './tabletop/index.js';
+import { aptTable } from './tabletop/kit.js';
 import { fresh } from '../speech/fresh.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -173,7 +174,9 @@ export class Scene {
     an.clipName = this.sex(ch) === 'male' ? 'male' : 'female';
     an.walking = true; an.walkSpeed = speed;
     let i = 0, t = 0;
+    const id = (ch._walkId = (ch._walkId || 0) + 1); // a newer walk, or sitting down, ends this one
     return new Promise((res) => this.on((dt) => {
+      if (ch._walkId !== id) { res(); return false; }
       t += dt;
       const p = ch.root.position, q = path[i];
       const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
@@ -197,6 +200,7 @@ export class Scene {
   faceToward(ch, p) { ch.turnTarget = Math.atan2(p.x - ch.root.position.x, p.z - ch.root.position.z); }
   sit(ch, pos, yaw, seatH = 0.46) {
     const an = ch.animator;
+    ch._walkId = (ch._walkId || 0) + 1; // stop any walk still under way
     an.walking = false;
     ch.root.position.set(pos.x, 0, pos.z);
     ch.root.rotation.y = yaw; ch.homeYaw = yaw; ch.turnTarget = null;
@@ -599,18 +603,14 @@ async function actCards(sc) {
   audio.burst({ dur: 0.3, freq: 2400, type: 'highpass', gain: 0.12 });
   sc._track?.();
   await sitOfficer(sc, L.far, V(L.tX, 0.86, L.tZ - 0.38));
-  let res;
-  if (friend) {
-    await sc.talk(friend, { shy: 'Can I play too?', bold: "Deal me in! I'm not watching from the stool.", gruff: '...Deal me in.' });
-    await sc.talk(ch, { shy: "Let's play Flare! Three's better for Flare.", bold: "Flare, then. Three-way. No mercy.", gruff: '...Flare. Three of us.' });
-    await sc.cam(null, V(L.tX + L.flip * 0.25, 0.86, L.tZ - 0.36), { secs: 0.8 });
-    res = await playFlare(sc, L, [ch, friend]);
-  } else {
-    await sleep(300);
-    await sc.talk(ch, { shy: 'Um... Standoff, or Scrounge?', bold: 'Standoff or Scrounge? Your pick.', gruff: '...Standoff or Scrounge.' });
-    const g = await sc.choose(['"Standoff."', '"Scrounge."']);
-    res = g === 0 ? await playStandoff(sc, L) : await playScrounge(sc, L);
-  }
+  // the games come out of the cupboard: any of them, at the kitchen table
+  if (friend) await sc.talk(friend, { shy: 'Can I play too?', bold: "Deal me in! I'm not watching from the stool.", gruff: '...Deal me in.' });
+  await sc.talk(ch, { shy: 'I have a few games... pick one?', bold: 'Right! What are we playing? Pick a box.', gruff: '...Pick one.' });
+  const T = aptTable(L);
+  const seats = friend ? T.seats.slice() : [T.seats[0], T.seats[2]];
+  const results = await tableSession(sc, T, friend ? [friend, ch] : [ch], { seated: true, seats });
+  const last = results[results.length - 1] || { won: null };
+  const res = { won: last.won, winner: last.winner?.ch || null };
   // how it went: they won, they lost, or it was even
   const theyWon = res.won === false && (!friend || res.winner === ch || res.winner == null);
   if (res.won === true) { sc.anim(ch, sc.tone(ch) === 'bold' ? 'throwHandsUp' : 'shrug'); sc.flash(ch, 'surprised', 0.7); await sc.talk(ch, ACT_LINES.cardsLose); }

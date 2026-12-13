@@ -5,6 +5,7 @@ import { HavenLife } from './life.js';
 import { AptMode } from './aptMode.js';
 import { JailMode, buildCell, imprison, inmatesOf, jailOf, progressOf } from './jail.js';
 import { Activities } from './activities.js';
+import { GameNight } from './gameNight.js';
 import { WORE_GIFT } from './apartment.js';
 import * as THREE from 'three';
 import { RNG, el, clamp, sleep, sexed } from '../util.js';
@@ -148,6 +149,16 @@ export class Haven {
 
   // resolves when the officer goes home
   async start() {
+    this.setupDay();
+    advanceHaven(this.game, this.dayKey); // what happened in the Haven since the last day off
+    await this.enter('square', null);
+    this.showBulletin();
+    this.ui.toast(`Day off. ${WEATHER_LABEL[this.weathers[0]]} ${TIME_LABEL[TIMES[0]].toLowerCase()}, 08:00; you have until midnight. Walk the Haven and see how the people you let in are getting on.`, '', 7);
+    return this.done;
+  }
+
+  // the day's weather and clock, the Haven's own scene, and the officer's controls
+  setupDay({ evening = false } = {}) {
     const g = this.game;
     this.dayKey = g.day;
     const rng = new RNG((g.day * 2654435761) >>> 0);
@@ -155,8 +166,8 @@ export class Haven {
     const base = rng.weighted([['clear', 3], ['cloudy', 2], ['rain', 2], ['wind', 1.5], ['fog', 1], ['snow', 0.8], ['storm', 0.8]]);
     // the weather can turn later in the day (snow only on a cold day, storms only when it was already grey)
     this.weathers = TIMES.map((t, i) => (i >= 2 && rng.chance(0.3) ? rng.pick(WEATHERS.filter((w) => (w !== 'snow' || base === 'snow') && (w !== 'storm' || ['rain', 'cloudy', 'wind'].includes(base)))) : base));
-    this.minutes = DAY_START;
-    this.ti = 0; // part of the day the current place was built for
+    this.minutes = evening ? 19 * 60 : DAY_START;
+    this.ti = slotOf(this.minutes); // part of the day the current place was built for
     this.talked = new Set();
     this.hungOut = new Set(); // residents already spent time with today
     this.complimented = new Set();
@@ -166,7 +177,6 @@ export class Haven {
     this.politeDone = new Set();
     this.learnedToday = new Set(); // personal facts learned on this day off
     this.clock = 0;
-    advanceHaven(g, this.dayKey); // what happened in the Haven since the last day off
     this.companion = null; // a resident following the officer (to the tailor)
     this.scene = new THREE.Scene();
     this.sky = new Sky(this.scene);
@@ -188,10 +198,6 @@ export class Haven {
     this.raycaster = new THREE.Raycaster();
     this.unhook = this.engine.add((dt) => this.update(dt));
     this.done = new Promise((res) => { this._finish = res; });
-    await this.enter('square', null);
-    this.showBulletin();
-    this.ui.toast(`Day off. ${WEATHER_LABEL[this.weathers[0]]} ${TIME_LABEL[TIMES[0]].toLowerCase()}, 08:00; you have until midnight. Walk the Haven and see how the people you let in are getting on.`, '', 7);
-    return this.done;
   }
 
   get time() { return TIMES[this.ti]; }
@@ -232,7 +238,7 @@ export class Haven {
     this.player.teleport(at.pos, at.yaw, -0.05);
     // residents
     const sched = scheduleResidents(this.game.residents, this.dayKey, this.time, this.weather);
-    const here = aptR || cellR ? [] : (this.forceAll ? this.game.residents.filter((r) => !r.gone && !(r.away > this.dayKey)).slice(0, 6) : sched[id] || []).filter((r) => r !== comp).slice(0, comp ? 5 : 6); // forceAll: testing
+    const here = aptR || cellR ? [] : (this.forceList && id === 'library' ? this.forceList : this.forceAll ? this.game.residents.filter((r) => !r.gone && !(r.away > this.dayKey)).slice(0, 6) : sched[id] || []).filter((r) => r !== comp).slice(0, comp ? 5 : 6); // forceAll: testing
     if (aptR) { await this.fillApt(P, seq); if (seq !== this._enterSeq) return; }
     if (cellR) { try { await this.fillCell(P, seq); } catch (e) { console.warn('inmate', e); } if (seq !== this._enterSeq) return; }
     const spots = P.spots.slice();
@@ -354,6 +360,11 @@ export class Haven {
     const left = DAY_END - this.minutes;
     const lt = left <= 0 ? 'Past midnight: time to head home' : left < 60 ? `${Math.ceil(left)} min until midnight` : `${Math.floor(left / 60)} h ${Math.floor(left % 60)} min until midnight`;
     this._hudMin = Math.floor(this.minutes);
+    if (this.gameNight) {
+      this.ui.dayInfo(`<b>GAMES NIGHT</b><br>${clockText(this.minutes)} · ${this.place.title || LOCATIONS[this.place.id].name}<br><span class="muted">Nothing tonight is saved</span>`);
+      this.ui.objective('Walk up to a reading table and press <kbd>E</kbd> to play with whoever\'s here. The door takes you back to the main menu.');
+      return;
+    }
     this.ui.dayInfo(`<b>DAY OFF</b> · after day ${this.dayKey}<br>${clockText(this.minutes)} · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}<br>${this.place.title || LOCATIONS[this.place.id].name}<br><span class="muted">${lt}</span>`);
     const n = this.chars.length;
     if (this.companion) { this.ui.objective(`${this.companion.knownName} is walking with you. Take ${sexed('{them}', this.companion.resident.spec.sex)} to the <b>tailor's stall</b> in the Market Square (east side).`); return; }
@@ -471,6 +482,7 @@ export class Haven {
       if (this.place.cell || ex.to === 'jail') { best = { distance: hits[0].distance, label: ex.label, action: act(ex) }; return best; }
       if (this.place.apt || ex.to === 'complex') { best = { distance: hits[0].distance, label: this.place.apt ? this.aptLabel(ex) : ex.label, action: act(ex) }; return best; }
       best = ex.to === 'board' ? { distance: hits[0].distance, label: ex.label, action: () => this.openBoard() }
+        : ex.to.startsWith('game:') ? { distance: hits[0].distance, label: ex.label, action: () => this.openGameTable(+ex.to.slice(5)) }
         : ex.to.startsWith('clue:') ? { distance: hits[0].distance, label: ex.label, action: () => this.examineClue(ex) }
         : ex.to === 'tailor'
         ? { distance: hits[0].distance, label: this.companion ? `Shop for ${this.companion.knownName} at the tailor's` : 'Tailor <span class="muted">(clothes made to measure)</span>', action: () => this.openTailor() }
@@ -761,7 +773,7 @@ export class Haven {
   }
 
   // affection grows a little with every first conversation of a day off
-  bond(r, v) { r.affection = clamp((r.affection || 0) + v, -20, 60); }
+  bond(r, v) { if (this.gameNight) return; r.affection = clamp((r.affection || 0) + v, -20, 60); }
 
   // thunder after a lightning flash; people nearby flinch
   thunder(far) {
@@ -1290,6 +1302,10 @@ export class Haven {
 
   // ---------------------------------------------------------------- moving around
   async travel(to) {
+    if (this.gameNight) {
+      if (await this.ui.confirm('Games Night', 'Call it a night and go back to the main menu?', 'Back to the menu', 'Stay')) this.finish();
+      return;
+    }
     if (to === 'home') {
       const ok = await this.ui.confirm('Go home', 'End your day off and get some sleep? Your next shift starts in the morning.', 'Go home');
       if (ok) this.finish();
@@ -1367,5 +1383,5 @@ export class Haven {
     this.engine.setScene(s.scene);
   }
 }
-Object.assign(Haven.prototype, AptMode, JailMode, Activities);
+Object.assign(Haven.prototype, AptMode, JailMode, Activities, GameNight);
 export { hipHeight, seatOffset, lookYaw };

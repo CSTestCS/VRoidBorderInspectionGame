@@ -703,8 +703,13 @@ function buildLibrary(P) {
     P.box(0.44, 0.5, 0.05, wood, 0, SEAT + 0.27, -0.2, { parent: g });
     for (const [a, b] of [[-0.19, -0.18], [0.19, -0.18], [-0.19, 0.18], [0.19, 0.18]]) P.box(0.04, SEAT, 0.04, dark, a, SEAT / 2, b, { parent: g });
   };
+  P.size = { W: W * 2, D: D * 2, H, flip: 1 }; // for walking routes around the furniture
+  P.gameTables = [];
   const table = (tx, tz) => {
-    P.box(2.2, 0.06, 1.0, wood, tx, 0.76, tz, { collide: true, pad: -0.05 });
+    const top = P.box(2.2, 0.06, 1.0, wood, tx, 0.76, tz, { collide: true, pad: -0.05 });
+    // games night: any reading table will do
+    P.exit(top, 'Set up a game at this table <span class="muted">(with whoever\'s here)</span>', 'game:' + P.gameTables.length);
+    P.gameTables.push({ x: tx, z: tz });
     for (const [a, b] of [[-1, -0.4], [1, -0.4], [-1, 0.4], [1, 0.4]]) P.box(0.07, 0.74, 0.07, dark, tx + a, 0.37, tz + b);
     for (const side of [-1, 1]) for (const a of [-0.55, 0.55]) {
       const yaw = side > 0 ? Math.PI : 0;

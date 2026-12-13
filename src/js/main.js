@@ -105,6 +105,7 @@ class App {
     const btns = el('div', { class: 'menu' },
       save ? el('button', { class: 'primary', onclick: () => this.startGame({ save }) }, `Continue (Day ${save.day})`) : null,
       el('button', { class: save ? '' : 'primary', onclick: () => this.newGame(!!save) }, 'New Game'),
+      save?.residents?.some((r) => !r.gone) ? el('button', { onclick: () => this.gameNightSetup(save) }, 'Games Night') : null,
       el('button', { onclick: () => this.openWorkshop() }, 'Model Workshop (import .vrm)'),
       el('button', { onclick: () => this.openCreator() }, 'Premade Characters'),
       el('button', { onclick: () => this.openUnderwear() }, 'Underwear Studio'),
@@ -117,6 +118,55 @@ class App {
       el('div', { style: { display: 'flex', justifyContent: 'center' } }, btns),
       el('div', { class: 'menu-foot' }, `${this.activeModels().length} visitor model(s) active · Identify. Strip. Decontaminate. Inspect. Decide.`)));
     this.ui.screen(screen);
+  }
+
+  // Games Night: pick who comes along from the save (their feelings carry over; nothing is saved)
+  gameNightSetup(save) {
+    const jailed = new Set((save.residents || []).filter((r) => r.jail && !r.jail.released && !r.jail.out).map((r) => r.id));
+    const list = (save.residents || []).filter((r) => !r.gone && !(r.away > save.day) && !jailed.has(r.id));
+    if (!list.length) { this.ui.toast('None of your residents are free tonight.', 'warn'); return; }
+    const on = new Set();
+    const warmth = (r) => (r.favor ?? 0) + (r.affection || 0) * 2;
+    list.sort((a, b) => warmth(b) - warmth(a));
+    const count = el('span', { class: 'muted' }, '0 / 5');
+    const go = el('button', { class: 'primary', disabled: true, onclick: () => { m.close(); this.startGameNight(save, [...on]); } }, 'Start Games Night');
+    const rows = list.map((r) => {
+      const cb = el('input', { type: 'checkbox', onchange: (e) => {
+        if (e.target.checked && on.size >= 5) { e.target.checked = false; return; }
+        e.target.checked ? on.add(r.id) : on.delete(r.id);
+        count.textContent = `${on.size} / 5`; go.disabled = !on.size;
+      } });
+      const w = warmth(r), feel = r.admire || w >= 45 ? 'fond of you' : w <= -35 ? 'cold toward you' : 'neutral';
+      return el('label', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, cb, el('span', {}, `${r.spec.card.first} ${r.spec.card.last}`), el('span', { class: 'muted' }, `(${feel})`));
+    });
+    const m = this.ui.modal(el('div', { class: 'col', style: { width: '380px' } },
+      el('p', {}, 'An evening at the Library\'s tables with residents from your game: cards, dice and board games. Pick up to five to invite.'),
+      el('p', { class: 'muted' }, 'They remember you and each other as they do in your game, but nothing tonight changes how anyone feels, and nothing is saved.'),
+      el('div', { class: 'col', style: { maxHeight: '45vh', overflow: 'auto' } }, ...rows),
+      el('div', { class: 'row' }, go, count)), { title: 'Games Night' });
+  }
+
+  async startGameNight(save, ids) {
+    this.ui.screen(null);
+    this.loading('Setting out the games…', 0.3);
+    await sleep(30);
+    const data = JSON.parse(JSON.stringify(save)); // a copy: nothing tonight touches the save
+    this.game = new Game(this);
+    this.game.models = this.activeModels();
+    this.game.modelsById = Object.fromEntries(this.models.map((m) => [m.entry.id, m]));
+    await this.game.init();
+    const g = this.game;
+    g.noSave = true;
+    g.day = data.day || 1;
+    g.residents = data.residents || [];
+    g.cases = data.cases || []; g.havenNews = data.havenNews || []; g.notebook = data.notebook || [];
+    g.clothingPool = data.clothingPool || {}; g.fitApprovals = data.fitApprovals || {};
+    this.ui.showHUD(true);
+    this.doneLoading();
+    this.engine.start();
+    const chosen = ids.map((id) => g.residents.find((r) => r.id === id)).filter(Boolean);
+    await g.startGameNight(chosen);
+    if (this.game === g) this.toMenu();
   }
 
   async newGame(hasSave) {

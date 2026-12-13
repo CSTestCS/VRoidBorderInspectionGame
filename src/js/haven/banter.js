@@ -19,7 +19,7 @@ const pick = fresh; // the line heard least recently (speech/fresh.js)
 
 // each event: lines by style, a gesture (or several to pick from) and a passing expression
 // {you} is the officer, {other} the other player in an exchange
-const EV = {
+export const EV = {
   start: {
     warm: ["Okay! Let's have fun.", "I'm feeling lucky today!", 'No going easy on me, alright?'],
     shy: ["I'm not very good at this...", "Go easy on me, okay?", "I'll try my best..."],
@@ -113,6 +113,52 @@ const EV = {
     g: { warm: 'pointAt', shy: 'pointAt', proud: 'pointAt', cool: 'pointAt', sour: 'pointAt' }, mood: { warm: 'happy', proud: 'happy', sour: 'happy' },
   },
   caught: { warm: ['Argh! Fine, fine!'], shy: ['Ah! I forgot...'], proud: ['...I was about to say it.'], cool: ['Mm. Fair.'], sour: ['Tch. Fine.'], g: { warm: 'facepalm', shy: 'hideFace', proud: 'eyeRoll', cool: 'shrug', sour: 'facepalm' }, mood: { warm: 'surprised', shy: 'sad', proud: 'angry', sour: 'angry' } },
+  // ---- around a bigger table: watching, and how people get on with each other
+  kibitz: {
+    warm: ['Ooh, nice one, {other}!', 'Did you see that? {other}, you sneak!', 'Go on, {other}!'], shy: ['Oh... clever, {other}.', 'That was good, {other}...'],
+    proud: ["Not bad, {other}. For an amateur.", "Hm. {other} has been practising."], cool: ['Neat, {other}.', 'Good move.'], sour: ["Lucky, {other}.", "Don't let it go to your head, {other}."],
+    g: { warm: 'clap', shy: 'clap', proud: 'nod', cool: 'nod', sour: 'eyeRoll' }, mood: { warm: 'happy', shy: 'happy' },
+  },
+  groan: {
+    warm: ['Oof. {other}, no!', 'Oh no, {other}...'], shy: ['Oh... poor {other}.', 'Ah...'], proud: ['A mistake, {other}.', 'I would never.'],
+    cool: ['Hm. Unlucky, {other}.', '...Ouch.'], sour: ['Ha! {other}, really?', 'Called it.'],
+    g: { warm: 'facepalm', shy: 'touchFace', proud: 'shake', cool: 'sigh', sour: 'leanBack' }, mood: { warm: 'surprised', shy: 'sad', sour: 'happy' },
+  },
+  cheerOn: {
+    warm: ['Come on, {other}, you can do it!', "{other}! {other}! {other}!"], shy: ['Good luck, {other}...', "You've got this, {other}."], proud: ['Do not embarrass us, {other}.'],
+    cool: ['Steady, {other}.'], sour: ["Don't blow it, {other}."],
+    g: { warm: 'fistPump', shy: 'clap', proud: 'nod', cool: 'nod', sour: 'leanIn' },
+  },
+  needle: {
+    warm: ["Careful, {other}, you're losing your touch!", 'Is that the best you have, {other}?'], shy: ["...{other} always does that.", 'Um... {other} cheats. A little.'],
+    proud: ['{other} plays like they cook. Badly.', 'I have seen children play better, {other}.'], cool: ["{other}. Don't.", 'Typical {other}.'], sour: ["Of course {other} would. Of course.", "Nobody asked you, {other}."],
+    g: { warm: 'pointAt', shy: 'glance', proud: 'leanBack', cool: 'glance', sour: 'eyeRoll' }, mood: { proud: 'happy', sour: 'angry' },
+  },
+  congrats: {
+    warm: ['Well played, {other}!', 'Yay, {other}!'], shy: ['Congratulations, {other}...', 'You were great, {other}.'], proud: ['Hmph. Congratulations, {other}.', 'You earned it, {other}. This once.'],
+    cool: ['Good game, {other}.', 'Deserved, {other}.'], sour: ['Fine. Good game, {other}.', '...Congrats, {other}. I guess.'],
+    g: { warm: 'clap', shy: 'clap', proud: 'nod', cool: 'nod', sour: 'shrug' }, mood: { warm: 'happy', shy: 'happy' },
+  },
+  congratsFriend: {
+    warm: ['{other}! I knew you would!', "That's my {other}!"], shy: ['{other}! You did it!', "I'm so happy for you, {other}."], proud: ['Of course {other} won. My friend has taste.'],
+    cool: ['Nicely done, {other}. Really.'], sour: ['...Good. Better you than anyone else, {other}.'],
+    g: { warm: 'cheer', shy: 'clap', proud: 'clap', cool: 'clap', sour: 'nod' }, mood: { warm: 'happy', shy: 'happy', proud: 'happy', cool: 'relaxed', sour: 'happy' },
+  },
+  congratsGrudge: {
+    warm: ['...Yay. {other}. Great.', 'Ugh, of all people. Fine. Well done, {other}.'], shy: ['...Oh. {other} won.', 'Mm. Congratulations... I suppose.'], proud: ['{other}? Fluke. Mark my words.'],
+    cool: ['...Hm.', 'Well. {other}.'], sour: ["Don't look so smug, {other}.", 'Rigged. Obviously rigged.'],
+    g: { warm: 'shrug', shy: 'lookDown', proud: 'eyeRoll', cool: 'sigh', sour: 'fistsClench' }, mood: { warm: 'sad', shy: 'sad', proud: 'angry', sour: 'angry' },
+  },
+  officerWon: {
+    warm: ['The officer wins! Of course you do.', "You're good at this, officer!"], shy: ['You won... you really are good at everything.', 'Well played, officer.'], proud: ['Enjoy it, officer. Next time is mine.'],
+    cool: ['Good game, officer.', 'Well played.'], sour: ['Hmph. Beginner\'s luck, officer.', 'Fine. You win. Today.'],
+    g: { warm: 'clap', shy: 'clap', proud: 'fistsClench', cool: 'nod', sour: 'shrug' }, mood: { warm: 'happy', shy: 'happy', proud: 'angry' },
+  },
+  officerWonCold: {
+    warm: ['Huh. You won. Good for you.', 'Of course the officer wins.'], shy: ['...Of course you won.', 'Mm.'], proud: ['Do you inspect the cards too, officer?'],
+    cool: ['...Fine.'], sour: ['Figures. The officer always gets what they want.', 'Checked our pockets for aces, did you?'],
+    g: { warm: 'shrug', shy: 'lookDown', proud: 'eyeRoll', cool: 'shrug', sour: 'eyeRoll' }, mood: { proud: 'angry', sour: 'angry' },
+  },
   out: { warm: ["And that's the game!", "Out! I'm out!"], shy: ['I— I won? Out of cards!'], proud: ['And that is that.'], cool: ['Out.', 'Game.'], sour: ['Ha! Out!'], g: { warm: 'cheer', shy: 'clap', proud: 'leanBack', cool: 'nod', sour: 'fistPump' }, mood: { warm: 'happy', shy: 'happy', proud: 'happy', cool: 'relaxed', sour: 'happy' } },
 };
 
@@ -133,7 +179,7 @@ export class Banter {
     if (!force && (Math.random() > chance || now - (this.last.get(ch) || 0) < 3500 || now - this.lastAny < 1400)) return 0;
     this.last.set(ch, now); this.lastAny = now;
     const lines = E[st] || E.warm;
-    const text = pick(lines).replaceAll('{you}', 'officer').replaceAll('{other}', other ? this.sc.name(other) : 'you');
+    const text = pick(lines).replaceAll('{you}', 'officer').replaceAll('{other}', other ? (typeof other === 'string' ? other : this.sc.name(other).split(' ')[0]) : 'officer');
     const g = E.g?.[st];
     if (g === 'slam') this.slam(ch);
     else if (g) this.sc.anim(ch, g);

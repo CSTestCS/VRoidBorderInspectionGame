@@ -2042,6 +2042,17 @@ export class Game {
 
   // ---- days off: every third shift, an optional day inside the Haven
   dayOffDue() { return this.day % 3 === 0 && this.residents.length > 0 && !this.app.tutorial; }
+  // Games Night (from the main menu): an evening at the Library's tables with residents from the
+  // save. Everyone is a copy: nothing that happens is kept, and the game never saves.
+  async startGameNight(residents) {
+    this.noSave = true;
+    this.player.unlock();
+    this.ui.closeAll();
+    this.haven = new Haven(this);
+    try { await this.haven.startGameNight(residents); } catch (e) { console.error(e); this.haven.dispose(); }
+    this.haven = null;
+  }
+
   async startDayOff() {
     this.player.unlock();
     this.ui.closeAll();

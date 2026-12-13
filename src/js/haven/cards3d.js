@@ -61,8 +61,8 @@ function icon(x, suit, cx, cy, size, color, flipY = false) {
   if (suit === 'leaf') { x.strokeStyle = 'rgba(255,255,255,.6)'; x.lineWidth = 1; x.beginPath(); x.moveTo(10, 4.5); x.lineTo(10, 18); x.stroke(); }
   x.restore();
 }
-function rr(x, X, Y, W, H, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + W, Y, X + W, Y + H, r); x.arcTo(X + W, Y + H, X, Y + H, r); x.arcTo(X, Y + H, X, Y, r); x.arcTo(X, Y, X + W, Y, r); x.closePath(); }
-const TW = 256, TH = 358;
+export function rr(x, X, Y, W, H, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + W, Y, X + W, Y + H, r); x.arcTo(X + W, Y + H, X, Y + H, r); x.arcTo(X, Y + H, X, Y, r); x.arcTo(X, Y, X + W, Y, r); x.closePath(); }
+export const TW = 256, TH = 358;
 const PIPS = {
   2: [[.5, .12], [.5, .88]], 3: [[.5, .12], [.5, .5], [.5, .88]], 4: [[.25, .12], [.75, .12], [.25, .88], [.75, .88]],
   5: [[.25, .12], [.75, .12], [.5, .5], [.25, .88], [.75, .88]], 6: [[.25, .12], [.75, .12], [.25, .5], [.75, .5], [.25, .88], [.75, .88]],
@@ -148,7 +148,8 @@ function texMat(key, make) {
   matCache.set(key, m);
   return m;
 }
-const faceMat = (c) => c.suit ? texMat(`h${c.suit}${c.rank}`, () => havenFace(c)) : texMat(`f${c.wild ? 'w' : c.color}${c.kind}${c.n ?? ''}`, () => flareFace(c));
+// a card can print its own face (c.face() -> canvas, cached by c.key): the tabletop games' decks
+const faceMat = (c) => c.face ? texMat('x' + c.key, c.face) : c.suit ? texMat(`h${c.suit}${c.rank}`, () => havenFace(c)) : texMat(`f${c.wild ? 'w' : c.color}${c.kind}${c.n ?? ''}`, () => flareFace(c));
 const GEO = new THREE.PlaneGeometry(CW, CH);
 
 // ---- orientations
@@ -163,7 +164,9 @@ export class CardTable {
   constructor(sc, L, deck) {
     this.sc = sc; this.L = L; this.deck = deck;
     this.cards = [];
-    this.backMat = texMat('back' + deck, () => backFace(deck));
+    // deck: 'haven' | 'flare', or { key, back() -> canvas } for a deck of its own
+    this.backMat = typeof deck === 'object' ? texMat('back' + deck.key, deck.back) : texMat('back' + deck, () => backFace(deck));
+    this.scale = (typeof deck === 'object' && deck.scale) || 1;
     this.top = L.top + 0.009; // just above a tablecloth
     this.hand = []; this.raised = new Set(); this.glow = new Set(); this.hover = null;
     this.fans = new Map(); // character -> cards
@@ -177,6 +180,7 @@ export class CardTable {
     const b = new THREE.Mesh(GEO, this.backMat); b.rotation.y = Math.PI; b.position.z = -0.0003;
     g.add(f, b);
     g.userData.card = c; f.userData.card = c; b.userData.card = c;
+    if (this.scale !== 1) g.scale.setScalar(this.scale);
     c.mesh = g; c.front = f;
     g.position.copy(pos); g.quaternion.copy(q || flatQ(false));
     c.goal = { p: g.position.clone(), q: g.quaternion.clone() };
