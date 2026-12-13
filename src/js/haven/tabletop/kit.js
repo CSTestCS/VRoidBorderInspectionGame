@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 import { sleep } from '../../util.js';
 import { audio } from '../../audio.js';
-import { Banter, styleOf } from '../banter.js';
+import { Banter, styleOf, temperOf } from '../banter.js';
+export { temperOf };
 import { profileOf } from '../personal.js';
 import { bandOf } from '../talk.js';
 import { fresh } from '../../speech/fresh.js';
@@ -236,15 +237,30 @@ export class TableTalk extends Banter {
   // rivals gloat); returns seconds spoken
   watch(p, good, { chance: c = 0.35 } = {}) {
     const watchers = residentsOf(this.players).filter((q) => q !== p).map((q) => q.ch);
-    if (!watchers.length || Math.random() > c) return 0;
+    // nobody else speaks: sometimes the mover has something to say about their own move
+    const self = () => {
+      if (!p.ch || Math.random() > 0.25 + temperOf(p.ch).show * 0.3) return 0;
+      return this.ev(p.ch, good ? 'boast' : 'sulk', { chance: 1 });
+    };
+    if (!watchers.length || Math.random() > c) return self();
     // the one with the strongest feeling about the mover speaks
     watchers.sort((a, b) => (this.rel(b, p.ch) ? 1 : 0) - (this.rel(a, p.ch) ? 1 : 0) || Math.random() - 0.5);
     const w = watchers[0], rel = p.me ? null : this.rel(w, p.ch);
     const other = p.me ? null : p.ch;
     if (p.me) return this.ev(w, good ? 'kibitz' : 'groan', { other: null, chance: 1 });
     if (rel === 'grudge') return this.ev(w, good ? 'needle' : 'groan', { other, chance: 1 });
-    if (rel === 'friend' && !good) return this.ev(w, 'cheerOn', { other, chance: 1 });
-    return this.ev(w, good ? 'kibitz' : 'groan', { other, chance: 1 });
+    if (rel === 'friend') {
+      // friends rib each other (the teasing kind more than the gentle kind), and get a reply
+      if (Math.random() < temperOf(w).tease) {
+        const said = this.ev(w, good ? 'ribFriend' : 'teaseFriend', { other, chance: 1 });
+        if (said && Math.random() < 0.65) setTimeout(() => this.ev(p.ch, 'teaseBack', { other: w, chance: 1 }), (said + 0.4) * 1000);
+        return said;
+      }
+      if (!good) return this.ev(w, 'cheerOn', { other, chance: 1 });
+    }
+    // the spiteful enjoy a stranger's bad luck out loud
+    if (!good && Math.random() < temperOf(w).spite * 0.5) return this.ev(w, 'tease', { other, chance: 1 });
+    return this.ev(w, good ? 'kibitz' : 'groan', { other, chance: 1 }) || self();
   }
   // the game's over: the winner celebrates, everyone else reacts to who won
   async finale(winner) {

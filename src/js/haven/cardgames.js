@@ -12,7 +12,8 @@ import * as THREE from 'three';
 import { sleep } from '../util.js';
 import { audio } from '../audio.js';
 import { CardTable, flatQ, havenDeck, flareDeck, shuffle, rankName, fits, colourName, FLARE } from './cards3d.js';
-import { Banter } from './banter.js';
+import { Banter, temperOf } from './banter.js';
+import { bandOf } from './talk.js';
 import { fresh } from '../speech/fresh.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -327,6 +328,14 @@ export async function playFlare(sc, L, chars) {
     if (!ok.length) return null;
     const plain = ok.filter((c) => !c.wild), act = plain.filter((c) => c.kind !== 'num');
     if (next.hand.length <= 2 && (act.length || ok.some((c) => c.kind === 'big'))) return act[0] || ok.find((c) => c.kind === 'big');
+    // temperament: the spiteful hit the next player whenever they can (the officer, if they don't
+    // care for them), the bold throw their big cards early, the careful hold their action cards back
+    const tp = temperOf(p.ch);
+    const hits = ok.filter((c) => c.kind === 'drop2' || c.kind === 'big' || c.kind === 'hold');
+    const grudge = next.me ? bandOf(p.ch.resident) === 'cold' : false;
+    if (hits.length && Math.random() < tp.spite * (grudge ? 1 : 0.6)) return hits[0];
+    if (Math.random() < tp.risk * 0.35) { const big = ok.find((c) => c.kind === 'big' || c.kind === 'flare'); if (big) return big; }
+    if (tp.risk < 0.3) { const nums = plain.filter((c) => c.kind === 'num'); if (nums.length) return nums[Math.floor(Math.random() * nums.length)]; }
     if (plain.length) return plain.sort((a, b) => (b.kind !== 'num') - (a.kind !== 'num') || Math.random() - 0.5)[Math.random() < 0.7 ? plain.length - 1 : 0];
     return ok.find((c) => c.kind === 'flare') || ok[0];
   };

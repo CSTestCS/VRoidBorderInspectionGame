@@ -17,6 +17,18 @@ export function fitScore(thing, quality, style, noise = 1.2) {
   return s + Math.random() * noise;
 }
 export const target = (n) => Math.max(3, 8 - n);
+// how funny a thing is for a quality: a poor literal fit, a naturally ridiculous thing, and the
+// player's own sense of humour (the sour like gross, the warm like silly)
+const FUNNY = ['silly', 'gross', 'awkward', 'smelly', 'chaos', 'useless', 'broken'];
+export function funScore(thing, quality, style, noise = 1.5) {
+  const literal = thing.t.filter((t) => quality.t.includes(t)).length;
+  return -literal * 1.5 + thing.t.filter((t) => FUNNY.includes(t)).length + thing.t.filter((t) => (TASTE[style] || []).includes(t)).length * 0.8 + Math.random() * noise;
+}
+// how often each kind plays for a laugh rather than the best fit, and how much a judge of that
+// kind rewards a laugh over a fit
+const JOKER = { warm: 0.35, shy: 0.06, proud: 0.12, cool: 0.25, sour: 0.4 };
+const JUDGE_FUN = { warm: 0.45, shy: 0.15, proud: 0.1, cool: 0.3, sour: 0.5 };
+export const judgeScore = (thing, quality, style) => (1 - (JUDGE_FUN[style] ?? 0.3)) * fitScore(thing, quality, style) + (JUDGE_FUN[style] ?? 0.3) * funScore(thing, quality, style);
 
 function wrapText(x, text, maxW) {
   const words = text.split(' '), lines = [];
@@ -54,6 +66,7 @@ const L = {
   read: { warm: ['{q}! Ooh, {q}...', 'This one is... {q}!'], shy: ['Um... {q}.', 'It says... {q}.'], proud: ['{q}. Impress me.', 'The quality is {q}.'], cool: ['{q}.', 'Okay. {q}.'], sour: ['{q}. Make it good.', '{q}. Go.'] },
   mull: { warm: ['Ooh, these are good...', 'Hmm, hmm, hmm...'], shy: ['Oh, they\'re all nice...', 'This is hard...'], proud: ['Mediocre, all of them.', 'Hm.'], cool: ['Let me think.', 'Hm.'], sour: ['These are terrible.', 'Ugh. Fine.'] },
   pickIt: { warm: ['{t}! Definitely {t}!', 'I have to go with {t}!'], shy: ['I think... {t}?', '{t}... yes, {t}.'], proud: ['{t}. Obviously.', 'The winner is {t}.'], cool: ['{t}.', '{t}. Makes sense.'], sour: ['{t}. The rest were rubbish.', '{t}, I suppose.'] },
+  whyFunny: { warm: ["It made me laugh! That's the rule now!", "{t}! I can't stop picturing it!"], shy: ['Sorry... it made me giggle.', "I know it's not really {q}, but... {t}!"], proud: ['Absurd. I approve.', 'Wrong, but magnificently wrong.'], cool: ["It's not {q}. It's funnier.", 'Points for nerve.'], sour: ['It is disgusting and I love it.', "Ha! {t}. Fine, it wins."] },
   why: { warm: ["Because {t} is SO {q}!", "Come on, what's more {q} than {t}?"], shy: ['It just feels... {q}.', "{t} is a bit {q}, isn't it?"], proud: ['If you have to ask, you would not understand.', 'Taste, officer. Taste.'], cool: ['It fits.', 'Simple.'], sour: ['Because I said so.', 'Do not argue with the judge.'] },
   mine: { warm: ['That was mine! Yes!', 'Ha! Mine!'], shy: ['Oh! That was mine...', 'Me... that was me!'], proud: ['Mine, of course.', 'Naturally, mine.'], cool: ['Mine.'], sour: ['Mine. Ha.'] },
   protest: { warm: ['What?! Mine was better!', 'No way! Rigged!'], shy: ['Oh... okay.', 'Mine was {t}...'], proud: ['An outrage. Mine was clearly better.', 'This judge has no taste.'], cool: ['Hm. Fair.'], sour: ['Unbelievable.', 'Rigged judge.'] },
@@ -109,9 +122,12 @@ export async function playLikeness(sc, T, players, B) {
     const ais = players.map(async (p, i) => {
       if (p.me || i === ji) return;
       await sleep(thinkTime(p.ch, 1400) + Math.random() * 1200);
-      const jStyle = judge.me ? 'warm' : styleOf(judge.ch);
-      const care = { shy: 1.6, warm: 1.4, proud: 0.9, cool: 0.8, sour: 1.2 }[styleOf(p.ch)] || 1.2;
-      const best = H[i].map((c) => [c, fitScore(c, q, jStyle, care * 2)]).sort((a, b) => b[1] - a[1])[0][0];
+      const jStyle = judge.me ? 'warm' : styleOf(judge.ch), st = styleOf(p.ch);
+      const care = { shy: 1.6, warm: 1.4, proud: 0.9, cool: 0.8, sour: 1.2 }[st] || 1.2;
+      // some play for the laugh (more so when the judge is one who laughs), the rest for the fit
+      const joke = chance((JOKER[st] ?? 0.2) * (0.6 + (JUDGE_FUN[jStyle] ?? 0.3)));
+      const best = H[i].map((c) => [c, joke ? funScore(c, q, st) : fitScore(c, q, jStyle, care * 2)]).sort((a, b) => b[1] - a[1])[0][0];
+      if (joke && chance(0.4)) setTimeout(() => sc.anim(p.ch, 'giggle'), 400);
       H[i].splice(H[i].indexOf(best), 1); CR.layoutFan(p.ch);
       sc.anim(p.ch, 'playCard');
       lay(best, p);
@@ -140,7 +156,7 @@ export async function playLikeness(sc, T, players, B) {
     } else {
       if (chance(0.5)) chat(sc, judge.ch, L.mull);
       await sleep(thinkTime(judge.ch, 1800));
-      choice = played.map((x) => [x, fitScore(x.c, q, styleOf(judge.ch))]).sort((a, b) => b[1] - a[1])[0][0];
+      choice = played.map((x) => [x, judgeScore(x.c, q, styleOf(judge.ch))]).sort((a, b) => b[1] - a[1])[0][0];
       CR.glow = new Set([choice.c]);
       CR.send(choice.c, choice.c.goal.p.clone().add(V(0, 0.02, 0)), choice.c.goal.q);
       line(sc, judge.ch, L.pickIt, { t: choice.c.w });
@@ -153,8 +169,10 @@ export async function playLikeness(sc, T, players, B) {
     else { line(sc, w.ch, L.mine); sc.anim(w.ch, 'fistPump'); }
     // someone might protest, or the judge explains themselves
     const loser = played.find((x) => x !== choice && x.from.ch && chance(0.25));
-    if (loser) { await sleep(1300); line(sc, loser.from.ch, L.protest, { t: loser.c.w }); if (!judge.me && chance(0.6)) { await sleep(1500); line(sc, judge.ch, L.why, { t: choice.c.w, q: q.w.toLowerCase() }); } }
-    else if (!judge.me && chance(0.3)) { await sleep(1300); chat(sc, judge.ch, L.why, { t: choice.c.w, q: q.w.toLowerCase() }); }
+    // (a pick that doesn't fit at all was for the laugh, and the judge says so)
+    const why = choice.c.t.some((t) => q.t.includes(t)) ? L.why : L.whyFunny;
+    if (loser) { await sleep(1300); line(sc, loser.from.ch, L.protest, { t: loser.c.w }); if (!judge.me && chance(0.6)) { await sleep(1500); line(sc, judge.ch, why, { t: choice.c.w, q: q.w.toLowerCase() }); } }
+    else if (!judge.me && chance(why === L.whyFunny ? 0.8 : 0.3)) { await sleep(1300); chat(sc, judge.ch, why, { t: choice.c.w, q: q.w.toLowerCase() }); }
     // the quality card goes to the winner, the things are cleared away
     won[wi].push(q);
     CG.send(q, w.seat.at(0.2, 0.1 + won[wi].length * 0.004, won[wi].length * 0.002), w.seat.flatQ(true, (Math.random() - 0.5) * 0.4));

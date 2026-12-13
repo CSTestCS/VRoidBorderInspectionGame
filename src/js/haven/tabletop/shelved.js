@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { sleep } from '../../util.js';
 import { audio } from '../../audio.js';
 import { CardTable, shuffle, rr, TW, TH } from '../cards3d.js';
-import { V, thinkTime, line, chat, chance, residentsOf } from './kit.js';
+import { V, thinkTime, line, chat, chance, residentsOf, temperOf } from './kit.js';
 import { styleOf } from '../banter.js';
 
 export const deckSize = (n) => (n <= 2 ? 40 : n === 3 ? 50 : 60);
@@ -122,10 +122,15 @@ export async function playShelved(sc, T, players, B) {
       if (sorted(values(r))) winner = me;
       else if (runOf(values(r)) >= 7) for (const q of residentsOf(players)) if (B.ev(q.ch, 'playerNear', { chance: 0.25 })) break;
     } else {
-      const ch = r.p.ch, care = CARE[styleOf(ch)] || 1;
+      const ch = r.p.ch, care = CARE[styleOf(ch)] || 1, tp = temperOf(ch);
       await sleep(thinkTime(ch, 900));
       const top = disc.topCard;
-      if (top && wantsDiscard(values(r), top.v, N, care)) {
+      // temperament: the bold gamble on the deck, the careful take the card they can see, and the
+      // spiteful take (or keep) a card the next player is waiting for
+      const nextR = R[(R.indexOf(r) + 1) % R.length];
+      const theyWant = (v) => wantsDiscard(values(nextR), v, N, 1.2);
+      const denies = (v) => bestSlot(values(r), v, N)[1] > 0 && theyWant(v) && chance(tp.spite * 0.7);
+      if (top && (wantsDiscard(values(r), top.v, N, care * (1.3 - tp.risk * 0.6)) || denies(top.v))) {
         const [i] = bestSlot(values(r), top.v, N);
         if (chance(0.3)) chat(sc, ch, L.take, { n: top.v });
         sc.anim(ch, 'reachOut', 1);
@@ -136,7 +141,7 @@ export async function playShelved(sc, T, players, B) {
         const c = draw.pop();
         CT.send(c, r.p.seat.at(0, 0.25, 0.1), r.p.seat.faceQ(0.6));
         await sleep(thinkTime(ch, 800));
-        if (keepsDrawn(values(r), c.v, N, care)) { const [i] = bestSlot(values(r), c.v, N); await swap(r, i, c, ch); }
+        if (keepsDrawn(values(r), c.v, N, care) || denies(c.v)) { const [i] = bestSlot(values(r), c.v, N); await swap(r, i, c, ch); }
         else { if (chance(0.15)) chat(sc, ch, L.bad); disc.push(c); CT.snap(); }
       }
       if (sorted(values(r))) winner = r.p;

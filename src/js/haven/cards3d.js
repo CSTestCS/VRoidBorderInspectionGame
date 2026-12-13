@@ -219,8 +219,10 @@ export class CardTable {
       cam.updateMatrixWorld();
       const step = Math.min(0.11, 1.0 / Math.max(1, n)), th = (i - (n - 1) / 2) * step, R = 0.2;
       const c = this.hand[i];
-      const lift = (this.raised.has(c) ? 0.022 : 0) + (this.hover === c ? 0.016 : 0) + (this.glow.has(c) ? 0.03 : 0);
-      const local = new THREE.Vector3(Math.sin(th) * (R + lift), -0.36 + Math.cos(th) * (R + lift), -0.33 + i * 0.0009);
+      const hov = this.hover === c;
+      const lift = (this.raised.has(c) ? 0.022 : 0) + (hov ? 0.035 : 0) + (this.glow.has(c) ? 0.03 : 0);
+      // the card under the pointer comes forward, in front of its neighbours, so all of it can be read
+      const local = new THREE.Vector3(Math.sin(th) * (R + lift), -0.36 + Math.cos(th) * (R + lift), -0.33 + i * 0.0009 + (hov ? 0.04 : 0));
       const p = local.applyMatrix4(cam.matrixWorld);
       const q = cam.getWorldQuaternion(new THREE.Quaternion()).multiply(_qb.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -th)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.12));
       return [p, q];

@@ -15,6 +15,21 @@ const STYLE = {
   energetic: 'warm', drunk: 'warm', flirt: 'warm', tsundere: 'shy', competitive: 'proud', hothead: 'sour',
 };
 export const styleOf = (ch) => STYLE[ch?.resident?.spec?.personality] || 'warm';
+// how someone plays, by kind (and a few personalities their own way):
+//   risk: chases the big result over the safe one; spite: goes after other players (most of all
+//   ones they dislike); show: plays for effect; tease: needles friends; talk: how much they say
+const TEMPER = {
+  warm: { risk: 0.55, spite: 0.15, show: 0.7, tease: 0.55, talk: 1.15 },
+  shy: { risk: 0.15, spite: 0.05, show: 0.15, tease: 0.12, talk: 0.55 },
+  proud: { risk: 0.8, spite: 0.4, show: 0.6, tease: 0.6, talk: 1.1 },
+  cool: { risk: 0.45, spite: 0.25, show: 0.1, tease: 0.3, talk: 0.65 },
+  sour: { risk: 0.5, spite: 0.8, show: 0.25, tease: 0.75, talk: 1.0 },
+};
+const TEMPER_OF = {
+  competitive: { risk: 0.9, spite: 0.55 }, hothead: { risk: 0.75, spite: 0.9 }, drunk: { risk: 0.95, show: 0.9, talk: 1.3 },
+  coward: { risk: 0.05, talk: 0.4 }, nervous: { risk: 0.1 }, chatty: { talk: 1.4 }, stoic: { talk: 0.45, show: 0 }, flirt: { show: 0.85, tease: 0.7 }, tsundere: { tease: 0.6, spite: 0.3 },
+};
+export const temperOf = (ch) => ({ ...TEMPER[styleOf(ch)], ...(TEMPER_OF[ch?.resident?.spec?.personality] || {}) });
 const pick = fresh; // the line heard least recently (speech/fresh.js)
 
 // each event: lines by style, a gesture (or several to pick from) and a passing expression
@@ -159,6 +174,33 @@ export const EV = {
     cool: ['...Fine.'], sour: ['Figures. The officer always gets what they want.', 'Checked our pockets for aces, did you?'],
     g: { warm: 'shrug', shy: 'lookDown', proud: 'eyeRoll', cool: 'shrug', sour: 'eyeRoll' }, mood: { proud: 'angry', sour: 'angry' },
   },
+  // friends ribbing each other: a jab when it goes badly, a grudging word when it goes well, and the reply
+  teaseFriend: {
+    warm: ['Ha! {other}, that was terrible!', "Oh no, {other}. Oh no no no.", "{other}! I'm telling everyone about that one!"], shy: ['{other}... hehe, sorry.', 'Oops, {other}...'],
+    proud: ['Is that your best, {other}? I expected more.', '{other}, I taught you better than that.'], cool: ['Bold choice, {other}.', 'Mm. Classic {other}.'], sour: ['{other}, you\'re hopeless. Truly.', 'Ha! Serves you right, {other}.'],
+    g: { warm: 'pointAt', shy: 'giggle', proud: 'leanBack', cool: 'glance', sour: 'pointAt' }, mood: { warm: 'happy', shy: 'happy', proud: 'happy', sour: 'happy' },
+  },
+  ribFriend: {
+    warm: ['Oi! {other}, who let you get good?', "Lucky, {other}! Total luck!"], shy: ['{other}, that\'s not fair... hehe.'], proud: ["Don't get used to it, {other}.", 'Beginner\'s luck, {other}.'],
+    cool: ['Show-off, {other}.', 'Fine, {other}. That was good.'], sour: ['Ugh. Of course it\'s {other}.', 'Quit while you\'re ahead, {other}.'],
+    g: { warm: 'pointAt', shy: 'giggle', proud: 'eyeRoll', cool: 'nod', sour: 'eyeRoll' }, mood: { warm: 'happy', shy: 'happy' },
+  },
+  teaseBack: {
+    warm: ["Hey! You're one to talk, {other}!", 'Just you wait, {other}!'], shy: ['M-mean, {other}...', "{other}! Don't laugh!"], proud: ['Laugh now, {other}. Weep later.', 'I am letting you win, {other}.'],
+    cool: ['Noted, {other}.', 'Your turn is coming, {other}.'], sour: ['Shut it, {other}.', 'Watch yourself, {other}.'],
+    g: { warm: 'pointAt', shy: 'shrinkBack', proud: 'fistsClench', cool: 'shrug', sour: 'eyeRoll' }, mood: { warm: 'happy', shy: 'sad', proud: 'angry', sour: 'angry' },
+  },
+  // their own move: crowing about a good one, sulking over a bad one
+  boast: {
+    warm: ['Yes! Did you see that?', 'Ooh, I am on FIRE!'], shy: ['Oh! It worked...!', 'I... did it?'], proud: ['Flawless, as expected.', 'Take notes, everyone.', 'Was there ever any doubt?'],
+    cool: ['That\'ll do.', 'As planned.'], sour: ['Ha! Take that!', 'Finally something goes my way.'],
+    g: { warm: 'fistPump', shy: 'giggle', proud: 'leanBack', cool: 'nod', sour: 'fistPump' }, mood: { warm: 'happy', shy: 'happy', proud: 'happy', cool: 'relaxed', sour: 'happy' },
+  },
+  sulk: {
+    warm: ['Aw, come on!', 'That was not my plan!'], shy: ['Oh no...', 'I knew I\'d mess it up...'], proud: ['A temporary setback.', 'I meant to do that.'],
+    cool: ['Hm. Unfortunate.', 'Not ideal.'], sour: ['Typical. TYPICAL.', 'This game hates me.', 'Rigged. All of it.'],
+    g: { warm: 'sigh', shy: 'slump', proud: 'eyeRoll', cool: 'shrug', sour: 'slam' }, mood: { warm: 'sad', shy: 'sad', proud: 'angry', sour: 'angry' },
+  },
   out: { warm: ["And that's the game!", "Out! I'm out!"], shy: ['I— I won? Out of cards!'], proud: ['And that is that.'], cool: ['Out.', 'Game.'], sour: ['Ha! Out!'], g: { warm: 'cheer', shy: 'clap', proud: 'leanBack', cool: 'nod', sour: 'fistPump' }, mood: { warm: 'happy', shy: 'happy', proud: 'happy', cool: 'relaxed', sour: 'happy' } },
 };
 
@@ -176,7 +218,9 @@ export class Banter {
     if (!ch) return 0;
     const E = EV[key], st = this.style(ch), now = performance.now();
     if (!E) return 0;
-    if (!force && (Math.random() > chance || now - (this.last.get(ch) || 0) < 3500 || now - this.lastAny < 1400)) return 0;
+    // the chatty speak up more, the quiet ones less
+    const talk = temperOf(ch).talk ?? 1;
+    if (!force && (Math.random() > Math.min(1, chance * talk) || now - (this.last.get(ch) || 0) < 3500 / talk || now - this.lastAny < 1400)) return 0;
     this.last.set(ch, now); this.lastAny = now;
     const lines = E[st] || E.warm;
     const text = pick(lines).replaceAll('{you}', 'officer').replaceAll('{other}', other ? (typeof other === 'string' ? other : this.sc.name(other).split(' ')[0]) : 'officer');

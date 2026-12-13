@@ -245,7 +245,7 @@ export async function tableSession(sc, T, chars, opts = {}) {
   const players = makePlayers(sc, seats, chars);
   // while it isn't your turn, look around
   sc.freeLook = true;
-  sc.H.ui.toast('While the others play, drag with the mouse (or hold the right button, or use the arrow keys) to look around.', '', 6);
+  sc.H.ui.toast('While the others play, drag with the mouse (or hold the right button, or use the arrow keys) to look around. The view stays put; press C to let it follow the game again.', '', 7);
   // the seat across the table from the officer
   const across = T.seats.length === 6 ? T.seats[2] : T.seats[T.seats.length - 1];
   const results = [];

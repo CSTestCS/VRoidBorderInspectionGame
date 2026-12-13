@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { sleep } from '../../util.js';
 import { audio } from '../../audio.js';
 import { CardTable, shuffle, rr, TW, TH } from '../cards3d.js';
-import { V, thinkTime, line, chat, chance, residentsOf } from './kit.js';
+import { V, thinkTime, line, chat, chance, residentsOf, temperOf } from './kit.js';
 import { styleOf } from '../banter.js';
 
 const COL = (n) => (n <= 4 ? '#2a6ab0' : n <= 8 ? '#3a8a3a' : '#b8342a');
@@ -51,9 +51,11 @@ export function climbDeck() {
 // ---- rules
 export const fits = (c, top) => c.wild || c.n === top + 1;
 // the resident's plan for a turn: a list of [source, pile] plays (sources: 'stock' | 'hand:i' | 'disc:k')
-export function aiTurn(st) {
+export function aiTurn(st, how = {}) {
   // st: { stock: [..top last], hand: [...], disc: [[..],..], piles: [top, ...] } (tops are values 0..11)
+  // how: { spite, risk } from their temperament, nextTop: the next player's stack card (to block it)
   const plays = [];
+  let blocked = false;
   const val = (c, pile) => (c.wild ? st.piles[pile] + 1 : c.n);
   const play = (src, pile) => {
     const c = src === 'stock' ? st.stock.pop() : src.startsWith('hand') ? st.hand.splice(+src.slice(5), 1)[0] : st.disc[+src.slice(5)].pop();
@@ -83,6 +85,19 @@ export function aiTurn(st) {
     // 4. otherwise, anything natural from the discards (frees them up)
     for (const [src, c] of srcs) { if (c.wild || !src.startsWith('disc')) continue; const pile = st.piles.findIndex((t) => fits(c, t)); if (pile >= 0) { play(src, pile); done = true; break; } }
     if (done) continue;
+    // 5. the spiteful build past the pile the next player's stack card would go on
+    const nt = how.nextTop;
+    if (!blocked && nt && !nt.wild && Math.random() < (how.spite || 0)) {
+      blocked = true;
+      const k = st.piles.findIndex((t) => t + 1 === nt.n);
+      const card = k >= 0 && srcs.find(([, c]) => !c.wild && c.n === nt.n);
+      if (card) { play(card[0], k); plays[plays.length - 1].block = true; continue; }
+    }
+    // 6. the bold empty their hand onto the piles to draw fresh cards next turn
+    if (Math.random() < (how.risk || 0) * 0.5) {
+      const h = st.hand.map((c, i) => ['hand:' + i, c]).find(([, c]) => !c.wild && st.piles.some((t) => fits(c, t)));
+      if (h) { play(h[0], st.piles.findIndex((t) => fits(h[1], t))); continue; }
+    }
     break;
   }
   return plays;
@@ -212,9 +227,11 @@ export async function playClimb(sc, T, players, B) {
       let any = false;
       for (let round = 0; round < 3 && !winner; round++) {
         const st = { stock: s.stock.cards.slice(), hand: s.hand.slice(), disc: s.disc.map((d) => d.cards.slice()), piles: tops.slice() };
-        const plays = aiTurn(st);
+        const nextS = S[(S.indexOf(s) + 1) % S.length];
+        const plays = aiTurn(st, { ...temperOf(ch), nextTop: nextS.stock.topCard });
         if (!plays.length) break;
-        for (const [src, k, card] of plays) {
+        for (const play of plays) {
+          const [src, k, card] = play;
           // the plan was made on copies: find the same card where it is now
           const real = src === 'stock' ? s.stock.topCard : src.startsWith('hand') ? card : s.disc[+src.slice(5)].topCard;
           if (real !== card || !fits(card, tops[k])) break;
@@ -224,6 +241,8 @@ export async function playClimb(sc, T, players, B) {
           take(s, from);
           await build(s, card, k);
           any = true;
+          // built past the pile someone needed, on purpose: they notice
+          if (play.block) { if (nextS.p.ch) { await sleep(400); chat(sc, nextS.p.ch, L.blocked); } else if (chance(0.6)) B.ev(ch, 'tease', { other: 'officer', chance: 1 }); }
           if (src === 'stock') {
             if (chance(0.45)) chat(sc, ch, L.stock, { n: s.stock.cards.length });
             if (s.stock.cards.length <= 2 && s.stock.cards.length) B.ev(ch, 'nearWin', { chance: 0.5 });

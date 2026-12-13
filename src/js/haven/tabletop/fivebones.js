@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { sleep } from '../../util.js';
 import { audio } from '../../audio.js';
-import { V, Movers, Sheet, die, dieQ, hitBox, thinkTime, line, chat, chance, residentsOf } from './kit.js';
+import { V, Movers, Sheet, die, dieQ, hitBox, thinkTime, line, chat, chance, residentsOf, temperOf } from './kit.js';
 import { styleOf } from '../banter.js';
 
 // ---- rules
@@ -203,7 +203,14 @@ export async function playFiveBones(sc, T, players, B) {
         await sleep(thinkTime(ch, 500));
         await roll(p);
         for (let rolls = 1; rolls < 3; rolls++) {
-          const want = chooseKeep(vals, card, 3 - rolls, CARE[st] || 20);
+          let want = chooseKeep(vals, card, 3 - rolls, CARE[st] || 20);
+          // temperament: the bold chase Bones from three alike; the careful take a decent score
+          // and stop rolling rather than risk it
+          const tp = temperOf(ch), counts = [0, 0, 0, 0, 0, 0, 0];
+          for (const v of vals) counts[v]++;
+          const most = counts.indexOf(Math.max(...counts));
+          if (card.bones == null && counts[most] >= 3 && counts[most] < 5 && chance(tp.risk * 0.8)) want = vals.map((v) => v === most);
+          else if (tp.risk < 0.3 && chance(1 - tp.risk * 2)) { const c = bestCat(vals, card); if (scoreOf(c, vals) >= 18) break; }
           if (want.every(Boolean)) break;
           await sleep(thinkTime(ch, 700));
           if (chance(0.12)) B.ev(ch, 'think', { chance: 0.6 });

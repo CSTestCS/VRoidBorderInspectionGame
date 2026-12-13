@@ -37,25 +37,23 @@ export class Scene {
   constructor(H, ch) {
     this.H = H; this.g = H.game; this.ch = ch; this.r = ch.resident; this.P = H.place;
     this.props = []; this.ups = new Set(); this.cast = new Set([ch]);
-    // free look (when this.freeLook is on): an offset over wherever the scene points the view,
-    // steered by dragging the mouse (or holding the right button, or the arrow keys) while it
-    // isn't the officer's turn; it eases back when a choice comes up
-    this.look = { yaw: 0, pitch: 0, ay: 0, ap: 0 };
+    // free look (when this.freeLook is on): once the officer looks around (dragging the mouse, holding
+    // the right button, or the arrow keys while it isn't their turn) the view stays where they leave
+    // it, whatever the scene would point it at, until they press C to hand it back
+    this.look = { held: null, by: null, bp: null };
     this.tick = (dt) => {
       const pl = H.player, lk = this.look;
-      pl.yaw -= lk.ay; pl.pitch -= lk.ap;
+      if (lk.by != null) { pl.yaw = lk.by; pl.pitch = lk.bp; } // the scene's own aim, without the officer's
       for (const u of [...this.ups]) { try { if (u(dt) === false) this.ups.delete(u); } catch (e) { this.ups.delete(u); console.warn('scene', e); } }
-      if (this.freeLook) {
-        if (!this.picking) {
-          const k = this.keys;
-          lk.yaw += ((k.has('ArrowLeft') || k.has('KeyA') ? 1 : 0) - (k.has('ArrowRight') || k.has('KeyD') ? 1 : 0)) * dt * 1.6;
-          lk.pitch += ((k.has('ArrowUp') || k.has('KeyW') ? 1 : 0) - (k.has('ArrowDown') || k.has('KeyS') ? 1 : 0)) * dt * 1.1;
-        } else if (!this.ptr.rdown) { const f = Math.exp(-dt * 5); lk.yaw *= f; lk.pitch *= f; }
-      } else { lk.yaw = lk.pitch = 0; }
-      lk.yaw = clamp(lk.yaw, -2.6, 2.6);
-      lk.pitch = clamp(lk.pitch, -1.25 - pl.pitch, 1.25 - pl.pitch);
-      lk.ay = lk.yaw; lk.ap = lk.pitch;
-      pl.yaw += lk.ay; pl.pitch += lk.ap;
+      lk.by = pl.yaw; lk.bp = pl.pitch;
+      if (!this.freeLook) { lk.held = null; return; }
+      if (!this.picking) {
+        const k = this.keys;
+        const yaw = (k.has('ArrowLeft') || k.has('KeyA') ? 1 : 0) - (k.has('ArrowRight') || k.has('KeyD') ? 1 : 0);
+        const pitch = (k.has('ArrowUp') || k.has('KeyW') ? 1 : 0) - (k.has('ArrowDown') || k.has('KeyS') ? 1 : 0);
+        if (yaw || pitch) this.lookBy(yaw * dt * 1.6, pitch * dt * 1.1);
+      }
+      if (lk.held) { lk.held.pitch = clamp(lk.held.pitch, -1.3, 1.3); pl.yaw = lk.held.yaw; pl.pitch = lk.held.pitch; }
     };
     this.P.updaters.push(this.tick);
     const pl = H.player;
@@ -77,7 +75,7 @@ export class Scene {
         at(e); this.ptr.moved = performance.now();
         if (this.freeLook && ((this.ptr.down && !this.picking) || this.ptr.rdown)) {
           const s = 0.0035 * (pl.sensitivity || 1);
-          this.look.yaw -= e.movementX * s; this.look.pitch -= e.movementY * s * (pl.invertY ? -1 : 1);
+          this.lookBy(-e.movementX * s, -e.movementY * s * (pl.invertY ? -1 : 1));
         }
       },
       down: (e) => {
@@ -93,7 +91,7 @@ export class Scene {
     this.keys = new Set();
     this._on.key = (e) => { if (e.type === 'keyup') { this.keys.delete(e.code); return; } };
     window.addEventListener('keyup', this._on.key);
-    H.sceneKey = (e) => { this.keys.add(e.code); this.onKey?.(e); this._pickKey?.(e); };
+    H.sceneKey = (e) => { this.keys.add(e.code); if (this.freeLook && e.code === 'KeyC') this.look.held = null; this.onKey?.(e); this._pickKey?.(e); };
   }
   // ---- the pointer: what's under it
   hit(objs) {
@@ -106,6 +104,8 @@ export class Scene {
     this.ray.setFromCamera(this.ptr.ndc, this.H.engine.camera);
     return this.ray.ray.intersectPlane(plane, new THREE.Vector3());
   }
+  // the officer turning their head (see free look)
+  lookBy(dy, dp) { const lk = this.look; lk.held ||= { yaw: lk.by ?? this.H.player.yaw, pitch: lk.bp ?? this.H.player.pitch }; lk.held.yaw += dy; lk.held.pitch += dp; }
   hint(text) { this.H.ui.prompt(text ? `<span class="scene-hint">${text}</span>` : '', true); }
   cursor(kind) { const d = this.H.engine.renderer.domElement; if (d.style.cursor !== (kind || '')) d.style.cursor = kind || ''; }
   // wait until one of the items is clicked (or picked with the arrow keys and Enter).
@@ -260,7 +260,7 @@ export class Scene {
   }
   // ---- the officer's view
   cam(pos, look, { eye, secs = 1.0 } = {}) {
-    const pl = this.H.player, from = { p: pl.pos.clone(), eye: pl.eye, yaw: pl.yaw - this.look.ay, pitch: pl.pitch - this.look.ap };
+    const pl = this.H.player, from = { p: pl.pos.clone(), eye: pl.eye, yaw: this.look.by ?? pl.yaw, pitch: this.look.bp ?? pl.pitch };
     const to = { p: pos ? V(pos.x, 0, pos.z) : from.p.clone(), eye: eye ?? from.eye };
     this._track?.();
     let t = 0;

@@ -156,12 +156,14 @@ function search(s, depth, a, beta, qd = 2) {
   return best;
 }
 // pick a move: `depth` plies, `noise` centipawns of whim, `slip` chance of a careless move
-export function chooseMove(s, depth = 2, noise = 20, slip = 0) {
+// bias(move, after): a player's taste in moves, in centipawns (see BIAS)
+export function chooseMove(s, depth = 2, noise = 20, slip = 0, bias = null) {
   const ms = legal(s);
   if (Math.random() < slip) { const quiet = ms.filter((m) => !m.cap); return (quiet.length ? quiet : ms)[Math.floor(Math.random() * (quiet.length || ms.length))]; }
   let best = -1e9, out = ms[0];
   for (const m of ms) {
-    const v = -search(make(s, m), depth - 1, -1e9, 1e9) + Math.random() * noise;
+    const after = make(s, m);
+    const v = -search(after, depth - 1, -1e9, 1e9) + Math.random() * noise + (bias ? bias(m, after) : 0);
     if (v > best) { best = v; out = m; }
   }
   return out;
@@ -169,6 +171,16 @@ export function chooseMove(s, depth = 2, noise = 20, slip = 0) {
 const DEPTH = { shy: 2, warm: 2, cool: 3, proud: 3, sour: 2 };
 const NOISE = { shy: 40, warm: 30, cool: 12, proud: 18, sour: 25 };
 const SLIP = { shy: 0.08, warm: 0.06, cool: 0.02, proud: 0.03, sour: 0.05 };
+// how each kind likes to play: the proud attack (checks, the queen out early), the sour trade
+// pieces off whenever they can, the shy avoid trades and tuck the king away, the warm love a
+// flashy rider jump and a check; the cool just calculate
+const castles = (m) => m.p.toLowerCase() === 'k' && Math.abs((m.to % 8) - (m.from % 8)) === 2;
+const BIAS = {
+  proud: (m, a) => (inCheck(a) ? 35 : 0) + (m.cap ? 15 : 0) + (m.p.toLowerCase() === 'q' ? 12 : 0),
+  sour: (m, a) => (m.cap ? 40 : 0) + (inCheck(a) ? 20 : 0),
+  shy: (m) => (m.cap ? -30 : 0) + (castles(m) ? 45 : 0) + (m.p.toLowerCase() === 'q' ? -15 : 0),
+  warm: (m, a) => (m.p.toLowerCase() === 'n' ? 22 : 0) + (inCheck(a) ? 15 : 0),
+};
 
 // ================================================================================================
 // the pieces: turned on a lathe
@@ -304,7 +316,7 @@ export async function playSiege(sc, T, players, B) {
       await sleep(thinkTime(opp, 1200));
       if (chance(0.2)) B.ev(opp, 'think', { chance: 0.8 });
       await sleep(80);
-      const m = chooseMove(s, DEPTH[st] || 2, NOISE[st] || 25, s.plies < 6 ? 0 : SLIP[st] || 0.04);
+      const m = chooseMove(s, DEPTH[st] || 2, NOISE[st] || 25, s.plies < 6 ? 0 : SLIP[st] || 0.04, BIAS[st]);
       await sleep(thinkTime(opp, 500));
       const big = m.cap && 'nbrq'.includes(m.cap.toLowerCase());
       await doMove(m, opp);

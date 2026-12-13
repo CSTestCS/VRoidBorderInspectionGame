@@ -114,7 +114,7 @@ export async function playFourDown(sc, T, players, B) {
   line(sc, opp, turn ? { warm: "I'll go first!", shy: 'Can I... go first?', proud: 'I will start.', cool: 'Me first.', sour: 'I go first.' } : { warm: 'You start, officer!', shy: 'You go first...', proud: 'Guests first. Go on.', cool: 'Your move.', sour: 'Go on, then.' });
   B.ev(opp, 'start', { chance: 0.6 });
   await sleep(1200);
-  let winner = null, moves = 0, win = null;
+  let winner = null, moves = 0, win = null, lastMe = 3, ownMoves = 0;
   const drop = async (who, c, from) => {
     const r = b[c].length;
     b[c].push(who);
@@ -133,7 +133,7 @@ export async function playFourDown(sc, T, players, B) {
       const items = hits.map((h, c) => ({ obj: h, value: c, hover: (on) => { if (on && canDrop(b, c)) { ghost.visible = true; ghost.position.set(colX(c), BASE + H + 0.05, 0); } else if (!on) ghost.visible = false; } })).filter((it) => canDrop(b, it.value));
       const c = await sc.pick(items, { hint: moves < 2 ? 'Your turn: click a slot to drop your yellow disc. Four in a row wins.' : '' });
       ghost.visible = false;
-      const r = await drop(0, c);
+      const r = await drop(0, c); lastMe = c;
       win = winLine(b, c, r);
       if (win) winner = me;
       else if (threat.length && threat.includes(c)) { B.watch(me, true, { chance: 0.5 }); B.ev(opp, 'bad', { chance: 0.5 }); }
@@ -144,7 +144,19 @@ export async function playFourDown(sc, T, players, B) {
       if (chance(0.25)) B.ev(opp, 'think', { chance: 0.7 });
       await sleep(thinkTime(opp, 500));
       const threat = ORDER.filter((c) => winsAt(b, c, 0));
-      const c = bestColumn(b, 1, DEPTH[st] || 4, moves < 4 ? 0 : SLIP[st] || 0.06);
+      let c = bestColumn(b, 1, DEPTH[st] || 4, moves < 4 ? 0 : SLIP[st] || 0.06);
+      // the opening shows who they are (unless there's a win to take or one to stop): the proud
+      // take the middle, the spiteful sit right on top of you, the shy stay close and careful,
+      // the warm play wherever looks fun; the cool just calculate
+      const forced = ORDER.some((x) => winsAt(b, x, 1)) || threat.length;
+      if (!forced && ownMoves < 3) {
+        const pref = { proud: [3], sour: [lastMe], shy: [lastMe - 1, lastMe + 1], warm: [2, 3, 4].sort(() => Math.random() - 0.5) }[st];
+        // (never a column that hands the officer a win straight after)
+        const gives = (x) => { b[x].push(1); const w = ORDER.some((y) => winsAt(b, y, 0)); b[x].pop(); return w; };
+        const alt = pref?.find((x) => x >= 0 && x < COLS && canDrop(b, x) && !gives(x));
+        if (alt != null && chance(0.75)) c = alt;
+      }
+      ownMoves++;
       sc.anim(opp, 'reachOut', 1);
       await sleep(350);
       const from = g.worldToLocal(sc.hand(opp, 1));
