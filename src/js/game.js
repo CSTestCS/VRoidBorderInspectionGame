@@ -43,6 +43,10 @@ import { claimLine } from './speech/items.js';
 const WALK = 1.5;
 const CONTAMINATED = ['bio', 'bioUV', 'rad', 'chem', 'lice'];
 
+// answers to the officer's routine orders: said only now and then (a fraction of the time)
+const POSE_LINES = new Set(['armsUp', 'armsDown', 'turn']);
+const POSE_TALK = 0.2;
+
 export class Game {
   constructor(app) {
     this.app = app;
@@ -472,11 +476,16 @@ export class Game {
     const r = run;
     if (!r?.ch) return;
     const trait = { admit: 'admit', admire: null, deny: 'deny', tank: 'tank', dressed: 'dressed', hoseStart: 'hose', hoseExpect: 'hose', interro: null }[kind];
+    // routine orders (arms up/down, turn around): only now and then, and never queued behind something they're already saying
+    if (POSE_LINES.has(kind) && (this.speaking(r.ch) || Math.random() > POSE_TALK)) { if (emotion) r.ch.face.flash(emotion, w, 2.2); return; }
     const line = this.gate(kind, r) || this.pickLine(REACT[kind], r, trait);
     // a startle cuts off whatever they were saying
     if (line) this.say(r.ch, line, undefined, null, { interrupt: emotion === 'surprised' || opts.interrupt });
     if (emotion) r.ch.face.flash(emotion, w, 2.2);
   }
+
+  // still talking, or with a line waiting its turn
+  speaking(ch) { return !!ch && (ch._busyUntil || 0) > performance.now() / 1000; }
 
   // After the booth the officer knows the name on the card.
   speakerName(ch) { return ch?.knownName || 'Visitor'; }
@@ -1682,7 +1691,8 @@ export class Game {
         run.defied = true;
         const an = run.ch.animator, prev = an.armStyle;
         an.armStyle = 'crossed'; an.play('eyeRoll'); run.ch.face.flash('angry', 0.6, 2);
-        this.say(run.ch, this.gate('defiant', run) || fresh(['...Fine. Happy now?', '...Seriously? ...Fine.', '*sigh* ...If you insist.', '...Whatever.']));
+        // defiance is the one reaction to an order that cuts off whatever they were saying
+        this.say(run.ch, this.gate('defiant', run) || fresh(['...Fine. Happy now?', '...Seriously? ...Fine.', '*sigh* ...If you insist.', '...Whatever.']), undefined, null, { interrupt: true });
         setTimeout(() => { if (run.armsUp && run.ch) { an.armStyle = prev; an.setPose('armsUp'); this.rebake(1500); } }, 1900);
         this.ui.subtitle('You', 'Raise your arms.', 1.5);
         this.emit('command', cmd);
@@ -1695,7 +1705,7 @@ export class Game {
         this.ui.subtitle('You', 'Raise your arms.', 1.5);
         ch.face.flash('sad', 1, 3); an.play('shrinkBack');
         this.blush(run, 1, 0.75);
-        this.say(ch, this.gate('bareArms', run) || fresh({ shy: ["W-wait... do I have to? I'm not... I don't have anything on under...", "P-please... can't I keep my arms like this? Please?", "I... okay... okay. Please don't look..."], bold: ["Seriously? You know I've got nothing on up here, right? ...Fine.", "Ugh. Fine. Eyes on my face, officer. ...Please.", "...You're really going to make me do this. Okay. Okay."], gruff: ["...Is that necessary.", "...Fine. Make it quick.", "...Don't. Stare."] }[tone]), undefined, null, { interrupt: true });
+        if (!this.speaking(ch)) this.say(ch, this.gate('bareArms', run) || fresh({ shy: ["W-wait... do I have to? I'm not... I don't have anything on under...", "P-please... can't I keep my arms like this? Please?", "I... okay... okay. Please don't look..."], bold: ["Seriously? You know I've got nothing on up here, right? ...Fine.", "Ugh. Fine. Eyes on my face, officer. ...Please.", "...You're really going to make me do this. Okay. Okay."], gruff: ["...Is that necessary.", "...Fine. Make it quick.", "...Don't. Stare."] }[tone]));
         this.favor(run, -3); this.scare(run, 0.08);
         setTimeout(() => {
           if (!run.armsUp || run.ch !== ch) return;
