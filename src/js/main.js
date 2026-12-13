@@ -120,30 +120,25 @@ class App {
     this.ui.screen(screen);
   }
 
-  // Games Night: pick who comes along from the save (their feelings carry over; nothing is saved)
+  // Games Night: a random few of your residents spend the evening at the Library's tables
+  // (their feelings carry over; nothing is saved)
   gameNightSetup(save) {
     const jailed = new Set((save.residents || []).filter((r) => r.jail && !r.jail.released && !r.jail.out).map((r) => r.id));
     const list = (save.residents || []).filter((r) => !r.gone && !(r.away > save.day) && !jailed.has(r.id));
     if (!list.length) { this.ui.toast('None of your residents are free tonight.', 'warn'); return; }
-    const on = new Set();
-    const warmth = (r) => (r.favor ?? 0) + (r.affection || 0) * 2;
-    list.sort((a, b) => warmth(b) - warmth(a));
-    const count = el('span', { class: 'muted' }, '0 / 5');
-    const go = el('button', { class: 'primary', disabled: true, onclick: () => { m.close(); this.startGameNight(save, [...on]); } }, 'Start Games Night');
-    const rows = list.map((r) => {
-      const cb = el('input', { type: 'checkbox', onchange: (e) => {
-        if (e.target.checked && on.size >= 5) { e.target.checked = false; return; }
-        e.target.checked ? on.add(r.id) : on.delete(r.id);
-        count.textContent = `${on.size} / 5`; go.disabled = !on.size;
-      } });
-      const w = warmth(r), feel = r.admire || w >= 45 ? 'fond of you' : w <= -35 ? 'cold toward you' : 'neutral';
-      return el('label', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, cb, el('span', {}, `${r.spec.card.first} ${r.spec.card.last}`), el('span', { class: 'muted' }, `(${feel})`));
-    });
     const m = this.ui.modal(el('div', { class: 'col', style: { width: '380px' } },
-      el('p', {}, 'An evening at the Library\'s tables with residents from your game: cards, dice and board games. Pick up to five to invite.'),
+      el('p', {}, 'An evening at the Library\'s tables with residents from your game: cards, dice and board games. Who turns up is up to chance, and people come and go as the night goes on.'),
       el('p', { class: 'muted' }, 'They remember you and each other as they do in your game, but nothing tonight changes how anyone feels, and nothing is saved.'),
-      el('div', { class: 'col', style: { maxHeight: '45vh', overflow: 'auto' } }, ...rows),
-      el('div', { class: 'row' }, go, count)), { title: 'Games Night' });
+      el('div', { class: 'row' },
+        el('button', { class: 'primary', onclick: () => {
+          m.close();
+          // up to six turn up (the Library holds that many), picked at random
+          const pool = list.slice();
+          for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+          const n = Math.min(pool.length, 3 + Math.floor(Math.random() * 4));
+          this.startGameNight(save, pool.slice(0, n).map((r) => r.id));
+        } }, 'Start Games Night'),
+        el('button', { onclick: () => m.close() }, 'Back'))), { title: 'Games Night' });
   }
 
   async startGameNight(save, ids) {
@@ -161,6 +156,7 @@ class App {
     g.residents = data.residents || [];
     g.cases = data.cases || []; g.havenNews = data.havenNews || []; g.notebook = data.notebook || [];
     g.clothingPool = data.clothingPool || {}; g.fitApprovals = data.fitApprovals || {};
+    g.havenDay = data.havenDay ?? null;
     this.ui.showHUD(true);
     this.doneLoading();
     this.engine.start();

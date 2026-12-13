@@ -303,8 +303,13 @@ export async function playFlare(sc, L, chars) {
     if (e.code !== 'Space') return;
     e.preventDefault();
     if (catchWin) { catchWin(); return; }
-    if (P[i].me && P[0].hand.length === 2 && !called) { called = true; you(sc, 'Last light!'); audio.button(); }
+    // on your turn with two cards left, or just after playing down to one (before anyone notices)
+    if (P[i].me && (P[0].hand.length === 2 || (P[0].hand.length === 1 && graceOpen)) && !called) { called = true; you(sc, 'Last light!'); audio.button(); graceOpen?.(); }
   };
+  let graceOpen = null;
+  // the one rule with a key to it: said once at the start, and again whenever it matters
+  sc.hint('Flare: match the colour or symbol. When you play down to one card, press <b>Space</b> to call "Last light!", or draw two.');
+  setTimeout(() => sc.hint(''), 6500);
   const chooseColour = async (p) => {
     if (!p.me) {
       const n = Object.fromEntries(FLARE.map((f) => [f.id, p.hand.filter((c) => c.color === f.id).length]));
@@ -338,7 +343,7 @@ export async function playFlare(sc, L, chars) {
     if (p.me) {
       const ok = p.hand.filter((c) => fits(c, disc.topCard, cur));
       T.raised = new Set(ok); T.layoutHand();
-      const lastHint = p.hand.length === 2 && ok.length ? ' Space: call "Last light!"' : '';
+      const lastHint = p.hand.length === 2 && ok.length && !called ? ' Press <b>Space</b> to call "Last light!" before you play.' : '';
       const v = await T.pick(ok, [{ obj: drawHit, value: 'draw' }], { hint: (hints++ < 2 ? 'Your turn: play a raised card (it matches the colour or symbol), or click the deck to draw.' : ok.length ? '' : 'Nothing fits: click the deck to draw.') + lastHint });
       T.raised = new Set();
       if (v !== 'draw') card = v;
@@ -393,6 +398,12 @@ export async function playFlare(sc, L, chars) {
       // last light
       if (p.hand.length === 1) {
         if (p.me) {
+          if (!called) {
+            // a moment to remember before anyone spots it
+            sc.hint('One card left! Press <b>Space</b> now: "Last light!"');
+            await Promise.race([new Promise((res) => { graceOpen = res; }), sleep(1600)]);
+            graceOpen = null; sc.hint('');
+          }
           if (!called) {
             const catcher = P.slice(1).find(() => Math.random() < 0.75);
             if (catcher) { await sleep(800); B.ev(catcher.ch, 'caughtYou', { force: true }); await sleep(700); await take(p, 2); }

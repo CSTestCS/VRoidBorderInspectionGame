@@ -37,7 +37,26 @@ export class Scene {
   constructor(H, ch) {
     this.H = H; this.g = H.game; this.ch = ch; this.r = ch.resident; this.P = H.place;
     this.props = []; this.ups = new Set(); this.cast = new Set([ch]);
-    this.tick = (dt) => { for (const u of [...this.ups]) { try { if (u(dt) === false) this.ups.delete(u); } catch (e) { this.ups.delete(u); console.warn('scene', e); } } };
+    // free look (when this.freeLook is on): an offset over wherever the scene points the view,
+    // steered by dragging the mouse (or holding the right button, or the arrow keys) while it
+    // isn't the officer's turn; it eases back when a choice comes up
+    this.look = { yaw: 0, pitch: 0, ay: 0, ap: 0 };
+    this.tick = (dt) => {
+      const pl = H.player, lk = this.look;
+      pl.yaw -= lk.ay; pl.pitch -= lk.ap;
+      for (const u of [...this.ups]) { try { if (u(dt) === false) this.ups.delete(u); } catch (e) { this.ups.delete(u); console.warn('scene', e); } }
+      if (this.freeLook) {
+        if (!this.picking) {
+          const k = this.keys;
+          lk.yaw += ((k.has('ArrowLeft') || k.has('KeyA') ? 1 : 0) - (k.has('ArrowRight') || k.has('KeyD') ? 1 : 0)) * dt * 1.6;
+          lk.pitch += ((k.has('ArrowUp') || k.has('KeyW') ? 1 : 0) - (k.has('ArrowDown') || k.has('KeyS') ? 1 : 0)) * dt * 1.1;
+        } else if (!this.ptr.rdown) { const f = Math.exp(-dt * 5); lk.yaw *= f; lk.pitch *= f; }
+      } else { lk.yaw = lk.pitch = 0; }
+      lk.yaw = clamp(lk.yaw, -2.6, 2.6);
+      lk.pitch = clamp(lk.pitch, -1.25 - pl.pitch, 1.25 - pl.pitch);
+      lk.ay = lk.yaw; lk.ap = lk.pitch;
+      pl.yaw += lk.ay; pl.pitch += lk.ap;
+    };
     this.P.updaters.push(this.tick);
     const pl = H.player;
     this.saved = { eye: pl.eye };
@@ -50,13 +69,23 @@ export class Scene {
     // the pointer works in the room: free the mouse, and click on things to use them
     pl.unlock?.();
     const dom = H.engine.renderer.domElement;
-    this.ptr = { ndc: new THREE.Vector2(-9, -9), down: false, clicked: false, px: 0, py: 0, moved: 0 };
+    this.ptr = { ndc: new THREE.Vector2(-9, -9), down: false, rdown: false, clicked: false, px: 0, py: 0, moved: 0 };
     this.ray = new THREE.Raycaster();
     const at = (e) => { const r = dom.getBoundingClientRect(); this.ptr.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); this.ptr.px = e.clientX; this.ptr.py = e.clientY; };
     this._on = {
-      move: (e) => { at(e); this.ptr.moved = performance.now(); },
-      down: (e) => { if (e.button !== 0) return; at(e); this.ptr.down = true; this.ptr.clicked = true; this.ptr.downAt = performance.now(); },
-      up: () => { this.ptr.down = false; },
+      move: (e) => {
+        at(e); this.ptr.moved = performance.now();
+        if (this.freeLook && ((this.ptr.down && !this.picking) || this.ptr.rdown)) {
+          const s = 0.0035 * (pl.sensitivity || 1);
+          this.look.yaw -= e.movementX * s; this.look.pitch -= e.movementY * s * (pl.invertY ? -1 : 1);
+        }
+      },
+      down: (e) => {
+        if (e.button === 2) { this.ptr.rdown = true; return; }
+        if (e.button !== 0) return;
+        at(e); this.ptr.down = true; this.ptr.clicked = true; this.ptr.downAt = performance.now();
+      },
+      up: (e) => { if (e.button === 2) this.ptr.rdown = false; else this.ptr.down = false; },
     };
     window.addEventListener('pointermove', this._on.move);
     dom.addEventListener('pointerdown', this._on.down);
@@ -231,7 +260,7 @@ export class Scene {
   }
   // ---- the officer's view
   cam(pos, look, { eye, secs = 1.0 } = {}) {
-    const pl = this.H.player, from = { p: pl.pos.clone(), eye: pl.eye, yaw: pl.yaw, pitch: pl.pitch };
+    const pl = this.H.player, from = { p: pl.pos.clone(), eye: pl.eye, yaw: pl.yaw - this.look.ay, pitch: pl.pitch - this.look.ap };
     const to = { p: pos ? V(pos.x, 0, pos.z) : from.p.clone(), eye: eye ?? from.eye };
     this._track?.();
     let t = 0;

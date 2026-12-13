@@ -3,7 +3,7 @@
 // residents from the save. Games Night reads how everyone feels about the officer and about each
 // other, but changes none of it and saves nothing.
 import * as THREE from 'three';
-import { el, sexed } from '../util.js';
+import { sexed } from '../util.js';
 import { Scene } from './activities.js';
 import { libraryTable } from './tabletop/kit.js';
 import { tableSession } from './tabletop/index.js';
@@ -17,37 +17,17 @@ const INVITE = {
   gather: { shy: ['Shall we... sit together?', 'Over here, everyone...'], bold: ['Everyone grab a chair!', 'Right! To the table!'], gruff: ['Sit. Let\'s play.', '...Table. Now.'] },
 };
 const MAX = 5;
+const shuffled = (a) => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 
 export const GameNight = {
-  // choose who's asked to play (a short list; only the setting up uses a window)
-  pickPlayers(chars) {
-    return new Promise((res) => {
-      const me = this.player.pos;
-      const list = chars.slice().sort((a, b) => a.root.position.distanceTo(me) - b.root.position.distanceTo(me));
-      const on = new Set(list.slice(0, MAX));
-      const boxes = list.map((ch) => {
-        const r = ch.resident, att = this.game.attitudeLabel((r.favor ?? 0) + (r.affection || 0) * 2, r.admire);
-        const cb = el('input', { type: 'checkbox', checked: on.has(ch), onchange: (e) => { if (e.target.checked && on.size >= MAX) { e.target.checked = false; return; } e.target.checked ? on.add(ch) : on.delete(ch); } });
-        return el('label', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, cb, el('span', {}, ch.knownName), el('span', { class: 'muted' }, `(${att})`));
-      });
-      let done = false;
-      const m = this.ui.modal(el('div', { class: 'col', style: { width: '340px' } },
-        el('p', { class: 'muted' }, `Ask who's here to play (up to ${MAX}). Anyone who doesn't care for you may say no.`),
-        ...boxes,
-        el('div', { class: 'row' },
-          el('button', { class: 'primary', onclick: () => { done = true; m.close(); res([...on]); } }, 'Ask them'),
-          el('button', { onclick: () => { done = true; m.close(); res(null); } }, 'Never mind'))), { title: 'Games at the table', onClose: () => { if (!done) res(null); } });
-    });
-  },
-
   async openGameTable(i) {
     if (this.busy) return;
     const t = this.place.gameTables?.[i];
     if (!t) return;
     const here = this.chars.filter((c) => c.resident && !c.lying);
     if (!here.length) { this.ui.toast('Nobody you know is here to play with. Try again when the Library is busier.', 'warn', 5); return; }
-    const asked = this.gameNight ? here : await this.pickPlayers(here);
-    if (!asked?.length) return;
+    // whoever happens to be about and in the mood: a random few of the people here
+    const asked = shuffled(here).slice(0, 1 + Math.floor(Math.random() * Math.min(MAX, here.length)));
     // the ones who don't care for the officer may say no
     const say = (ch, pool) => this.game.say(ch, sexed(fresh(pool[toneOf(ch.resident)] || pool.shy), ch.resident.spec.sex));
     const yes = [];
@@ -76,7 +56,9 @@ export const GameNight = {
     this.game.say(lead, sexed(fresh(INVITE.gather[toneOf(lead.resident)] || INVITE.gather.shy), lead.resident.spec.sex));
     let games = 0;
     const bonded = (this.gameBonds ||= new Map());
+    // anyone in the room may wander over and join (or take a turn) between games
     await tableSession(sc, T, chars, {
+      pool: () => this.chars.filter((c) => c.resident && !c.lying && c !== this.companion),
       onGame: (res, g, ps) => {
         games++;
         if (this.gameNight) return; // games night: nothing changes
@@ -102,10 +84,14 @@ export const GameNight = {
     this.gameNight = true;
     this.forceList = residents;
     this.setupDay({ evening: true });
+    // dressed as they were on the save's last day off, so everyone looks as they do in your game
+    if (this.game.havenDay != null) this.dayKey = this.game.havenDay;
     await this.enter('library', null);
     this.ui.toast('Games Night. Nothing tonight changes your save: play as much as you like. Leave by the door to go back to the main menu.', '', 7);
-    const chars = residents.map((r) => this.chars.find((c) => c.resident === r)).filter(Boolean);
-    if (chars.length) await this.playAtTable(this.place.gameTables[0], chars);
+    // a random few sit down to start; the rest are about the Library and may join in later
+    const here = residents.map((r) => this.chars.find((c) => c.resident === r)).filter(Boolean);
+    const start = here.length <= 2 ? here : shuffled(here).slice(0, 2 + Math.floor(Math.random() * Math.min(3, here.length - 1)));
+    if (start.length) await this.playAtTable(this.place.gameTables[0], start);
     return this.done;
   },
 };
