@@ -254,8 +254,9 @@ export class CardTable {
   }
   // an invisible patch over a spot on the table to click (a pile, an empty place)
   spotHit(pos, w = CW * 1.6, d = CH * 1.4) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, d), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
-    m.position.copy(pos); m.renderOrder = -1;
+    // low and flat: a tall box catches a slanting look meant for whatever lies just beyond it
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.012, d), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+    m.position.copy(pos).add(new THREE.Vector3(0, 0.004, 0)); m.renderOrder = -1;
     this.sc.add(m); this.extras.push(m);
     return m;
   }

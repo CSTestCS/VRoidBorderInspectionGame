@@ -244,7 +244,8 @@ export async function playSiege(sc, T, players, B) {
     return m;
   };
   for (let i = 0; i < 64; i++) if (s.b[i]) place(i, s.b[i]);
-  const squares = Array.from({ length: 64 }, (_, i) => { const h = hitBox(sc, V(), S, 0.03, S); g.add(h); h.position.copy(local(i)).add(V(0, 0.012, 0)); return h; });
+  // flat on the board: a tall box would catch a slanting look on the square in front of the one meant
+  const squares = Array.from({ length: 64 }, (_, i) => { const h = hitBox(sc, V(), S, 0.002, S); g.add(h); h.position.copy(local(i)).add(V(0, 0.001, 0)); return h; });
   const taken = { w: [], b: [] }; // pieces each side has taken, lined up beside the board on their right
   const capture = (i, bySide) => {
     const m = meshes.get(i); if (!m) return;

@@ -119,14 +119,15 @@ export async function playClimb(sc, T, players, B) {
   const used = CT.pile(T.at(stoolRight || T.hw > 0.6 ? 0.29 : -0.29, 0.0), { faceUp: true, mess: 0.4 });
   const piles = [0, 1, 2, 3].map((k) => CT.pile(T.at(-0.135 + k * 0.09, 0), { faceUp: true, mess: 0.05 }));
   const tops = [0, 0, 0, 0];
-  const pileHits = piles.map((p) => CT.spotHit(p.pos));
+  // click spots no wider than the gap between piles, so a click lands on the pile it's over
+  const pileHits = piles.map((p) => CT.spotHit(p.pos, 0.086));
   // each player's stack and discard piles in front of them
   const S = players.map((p) => {
     // the stack sits beyond the discards, toward the middle: in view while you look at the build piles
     const stock = CT.pile(p.seat.at(0.015, 0.235), { mess: 0.04, spin: p.seat.spin });
     const disc = [0, 1, 2, 3].map((k) => CT.pile(p.seat.at(-0.105 + k * 0.08, 0.11), { faceUp: true, mess: 0.05, spin: p.seat.spin }));
     const hand = p.me ? [] : CT.fan(p.ch);
-    return { p, stock, disc, hand, discHits: p.me ? disc.map((d) => CT.spotHit(d.pos)) : null };
+    return { p, stock, disc, hand, discHits: p.me ? disc.map((d) => CT.spotHit(d.pos, 0.077)) : null };
   });
   CT.setHand(S[0].hand);
   // the top of each stack is turned face up
