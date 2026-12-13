@@ -59,11 +59,11 @@ const H = {
   opal: (u, v) => 0.5 + (tileFbm(u * 4, v * 4, 4, 3, 51) - 0.5) * 0.25,
   plastic: (u, v) => 0.5 + (tileNoise(u * 32, v * 32, 32, 41) - 0.5) * 0.05,
 };
-const STRENGTH = { crystal: 3.5, opal: 0.6, sheerThick: 1.8, cotton: 1.6, knit: 2.6, denim: 3.4, silk: 0.8, sheer: 2.0, leather: 2.5, rubber: 1.2, metal: 1.0, latex: 0, plastic: 0.4 };
+const STRENGTH = { crystal: 3.5, opal: 0.6, sheerThick: 1.8, cotton: 1.6, knit: 2.6, denim: 3.4, silk: 0.8, sheer: 2.0, leather: 2.5, rubber: 1.2, metal: 0.35, latex: 0, plastic: 0.4 };
 export const FABRIC_REPEAT = { crystal: 8, opal: 6, sheerThick: 60, cotton: 60, knit: 40, denim: 60, silk: 60, sheer: 60, leather: 30, rubber: 40, metal: 12, latex: 1, plastic: 20 };
 // physical size (metres) of one texture tile on the garment
 export const FABRIC_TILE_M = { crystal: 0.1, opal: 0.08, sheerThick: 0.018, cotton: 0.022, knit: 0.035, denim: 0.03, silk: 0.03, sheer: 0.02, leather: 0.05, rubber: 0.03, metal: 0.12, latex: 1, plastic: 0.06 };
-const ROUGH_VAR = { crystal: 0.02, opal: 0.1, sheerThick: 0.1, cotton: 0.12, knit: 0.15, denim: 0.15, silk: 0.25, sheer: 0.1, leather: 0.3, rubber: 0.1, metal: 0.3, latex: 0.04, plastic: 0.05 };
+const ROUGH_VAR = { crystal: 0.02, opal: 0.1, sheerThick: 0.1, cotton: 0.12, knit: 0.15, denim: 0.15, silk: 0.25, sheer: 0.1, leather: 0.3, rubber: 0.1, metal: 0.1, latex: 0.04, plastic: 0.05 };
 
 const cache = new Map();
 export function fabricTextures(fabric) {
