@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { el, RNG, hex, fromHex } from './util.js';
 import { listAllModels, importModels, deleteModel, storeSet, saveTextFile, pickTextFile } from './platform.js';
 import { loadVRM, forgetBuffer } from './vrm/loader.js';
-import { Character, TEX_POOL } from './vrm/character.js';
+import { Character, TEX_POOL, texSlotOf } from './vrm/character.js';
 import { CATEGORIES, MATERIAL_ROLES, COLOR_SLOTS, resolveConfig, syncClothPieces } from './vrm/modelConfig.js';
 import { chooseUnderwear, composeUnderwear } from './vrm/underwear.js';
 import { SKIN_TONES, HAIR_NATURAL, EYE_COLORS, clothColor } from './palettes.js';
@@ -300,6 +300,15 @@ export class Workshop {
         el('span', { class: 'name', title: m.name }, m.name.replace(/^N00_\d+_\d+_/, '')),
         el('span', {}, sel(MATERIAL_ROLES, mc.role, async (v) => { mc.role = v; syncClothPieces(cfg, this.analysis); this.markDirty(); await this.rebuild(); this.renderPanel(); })));
       P.append(row);
+      // face, hair and eye textures can be lent to other models' visitors and borrowed from them
+      if (texSlotOf(m.name, mc.role)) {
+        const box = (key, label, title) => el('label', { title, style: { display: 'inline-flex', gap: '4px', alignItems: 'center', fontSize: '12px' } },
+          el('input', { type: 'checkbox', checked: mc[key] !== false, onchange: (e) => { mc[key] = e.target.checked; this.markDirty(); } }), label);
+        P.append(el('div', { class: 'ws-row ws-sub' }, el('span'), el('span', { class: 'muted' }, 'Texture'),
+          el('span', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap' } },
+            box('lend', 'Share with others', 'Other models\' random visitors may use this texture (and its material settings)'),
+            box('borrow', 'Use shared', 'Random visitors of this model may swap this texture for another model\'s'))));
+      }
       if (!['cloth', 'other'].includes(mc.role)) {
         if (['faceDetail', 'other'].includes(mc.role)) P.append(el('div', { class: 'ws-row ws-sub' }, el('span'), el('span', { class: 'muted' }, 'Colour'), sel(COLOR_SLOTS, mc.colorSlot || 'fixed', (v) => { mc.colorSlot = v; this.markDirty(); this.applyPieceState(); })));
         continue;

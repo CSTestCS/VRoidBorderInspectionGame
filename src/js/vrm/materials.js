@@ -255,7 +255,7 @@ ${u.hvSkinLayer ? 'uniform sampler2D hvSkinLayer;' : ''}
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + colorCode)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + roughCode)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + emissiveCode)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + lightCode)
+      .replace('#include <lights_physical_fragment>', ANISO_FRAME + '#include <lights_physical_fragment>\n' + lightCode)
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n' + endCode);
   };
   material.needsUpdate = true;
@@ -372,6 +372,31 @@ export const isSeeThrough = (fabric) => P[fabric]?.opacity != null;
 export function defaultFabric(category) {
   return { shoes: 'leather', socks: 'cotton', gloves: 'cotton', hat: 'cotton', outer: 'denim', bottom: 'cotton', top: 'cotton', onepiece: 'cotton', accessory: 'cotton' }[category] || 'cotton';
 }
+// Directional highlights (silk, metal) need a direction along the surface. Without tangents in
+// the mesh, three.js guesses one per triangle from screen-space derivatives, so the highlight
+// breaks at every triangle edge (faceted, not smooth); tangent attributes on these skinned meshes
+// render black. Instead the direction is taken from the smoothly interpolated normal: around the
+// body (across world 'up'), so the sheen runs smoothly over the whole garment.
+const ANISO_FRAME = `
+#ifdef USE_ANISOTROPY
+{
+  vec3 hvUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+  vec3 hvT = cross(hvUpV, normal);
+  if (dot(hvT, hvT) < 1e-4) hvT = cross(normalize((viewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz), normal);
+  hvT = normalize(hvT);
+  tbn = mat3(hvT, cross(normal, hvT), normal);
+}
+#endif
+// specular anti-aliasing: where the bump detail (weave, brushing) changes faster than a pixel can
+// show, glossy highlights turn into jagged sparkling lines that multisampling can't smooth. Widen
+// the highlight a little there instead (normal-variance roughening).
+#ifdef USE_NORMALMAP
+{
+  vec3 hvDn = fwidth(normal);
+  roughnessFactor = sqrt(clamp(roughnessFactor * roughnessFactor + min(dot(hvDn, hvDn) * 2.0, 0.2), 0.0, 1.0));
+}
+#endif
+`;
 export function applyFabric(m, fabric) {
   const p = P[fabric] || P.cotton;
   m.roughness = p.roughness;

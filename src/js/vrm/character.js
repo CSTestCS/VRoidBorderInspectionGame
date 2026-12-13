@@ -49,12 +49,18 @@ export function texSlotOf(name, role) {
 export function prepareModel(loaded, cfg) {
   baseSkin();
   if (!loaded) return;
+  // what this model lent before goes (its sharing settings may have changed since)
+  for (const donors of TEX_POOL.values()) donors.delete(loaded.model.id);
   for (const p of loaded.parts) {
-    const role = cfg?.materials?.[p.key]?.role || p.role;
+    const mc = cfg?.materials?.[p.key];
+    const role = mc?.role || p.role;
     const slot = texSlotOf(p.name, role);
     const tex = p.src.map || p.src.uniforms?.map?.value;
-    if (!slot || !tex?.image) continue;
+    // a texture set not to be shared (workshop) stays this model's own, e.g. a custom hair material
+    if (!slot || !tex?.image || mc?.lend === false) continue;
     if (!TEX_POOL.has(slot)) TEX_POOL.set(slot, new Map());
+    // several materials in one slot (two hair materials): the first that may be shared stands for it
+    if (TEX_POOL.get(slot).has(loaded.model.id)) continue;
     // a texture carries the material / colour its own model sets for that part (see roleLook)
     // a model switched off for random visitors lends nothing either (see lender)
     TEX_POOL.get(slot).set(loaded.model.id, { tex, age: cfg?.age, sex: cfg?.sex, look: cfg?.roleLook || null, lends: cfg?.enabled !== false });
@@ -160,12 +166,14 @@ export class Character {
       let mat = convertMaterial(part.src, role);
       if (role === 'bodySkin' && part.src.map !== undefined) mat.map = baseSkin();
       // a texture borrowed from another model (same VRoid UV layout)
-      const tslot = look.texFrom && mat.map ? texSlotOf(part.name, role) : null;
+      // (unless this material is set to keep its own texture: workshop, 'Use shared textures')
+      const borrows = mc.borrow !== false;
+      const tslot = borrows && look.texFrom && mat.map ? texSlotOf(part.name, role) : null;
       const donor = tslot && look.texFrom[tslot] !== model.id ? lender(tslot, look.texFrom[tslot]) : null;
       if (donor) mat.map = donor.tex;
       const grp = ROLE_GROUP[role];
       // all hair (back layer included) follows whoever lent the front strands
-      const hairFrom = grp === 'hair' && look.texFrom?.hair && look.texFrom.hair !== model.id ? lender('hair', look.texFrom.hair) : null;
+      const hairFrom = grp === 'hair' && borrows && look.texFrom?.hair && look.texFrom.hair !== model.id ? lender('hair', look.texFrom.hair) : null;
       const rl = grp ? ((grp === 'hair' ? (hairFrom ? hairFrom.look : cfg.roleLook) : grp !== 'skin' && donor ? donor.look : cfg.roleLook) || {})[grp] : null;
       part.src.dispose();
       mesh.material = mat;
