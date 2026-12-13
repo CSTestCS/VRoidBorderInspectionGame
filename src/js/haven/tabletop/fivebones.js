@@ -80,7 +80,7 @@ export async function playFiveBones(sc, T, players, B) {
   const tray = new THREE.Group(); tray.position.copy(T.mid); sc.add(tray);
   const TW = Math.min(0.42, T.hw * 0.7), TD = Math.min(0.3, T.hd * 0.62);
   // the officer's score pad lies right in front of them: on a small table the tray makes room
-  const PAD_D = 0.27, PAD_AT = 0.155;
+  const PAD_D = 0.27, PAD_AT = 0.18;
   const room = me.seat.edge.distanceTo(T.mid) - TD / 2 - 0.02 - (PAD_AT + PAD_D / 2);
   if (room < 0) tray.position.addScaledVector(me.seat.in, -room);
   const felt = new THREE.Mesh(new THREE.BoxGeometry(TW, 0.006, TD), new THREE.MeshStandardMaterial({ color: 0x1f5a3a, roughness: 1 })); felt.position.y = 0.003; tray.add(felt);
@@ -101,20 +101,20 @@ export async function playFiveBones(sc, T, players, B) {
     x.fillStyle = '#fbf7ea'; x.fillRect(0, 0, W, H);
     const top = 70, rowH = (H - top - 20) / 16, nameW = 210, colW = (W - nameW - 16) / cols;
     x.fillStyle = '#7a1f1f'; x.font = 'bold 34px Georgia, serif'; x.textAlign = 'left'; x.fillText('FIVE BONES', 14, 44);
-    x.font = 'bold 22px Georgia, serif'; x.fillStyle = '#333'; x.textAlign = 'center';
+    x.font = 'bold 26px Georgia, serif'; x.fillStyle = '#333'; x.textAlign = 'center';
     players.forEach((p, i) => x.fillText(p.name.slice(0, 6), nameW + colW * (i + 0.5), top - 6));
     const rows = [...CATS.slice(0, 6).map((c) => c.id), 'bonus', ...CATS.slice(6).map((c) => c.id), 'total'];
     rows.forEach((id, r) => {
       const y = top + r * rowH;
       if (hover === id) { x.fillStyle = 'rgba(240,200,80,.35)'; x.fillRect(4, y, W - 8, rowH); }
       x.strokeStyle = '#b9c6d8'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(8, y + rowH); x.lineTo(W - 8, y + rowH); x.stroke();
-      x.fillStyle = id === 'total' || id === 'bonus' ? '#7a1f1f' : '#222'; x.textAlign = 'left'; x.font = `${id === 'total' ? 'bold ' : ''}24px Georgia, serif`;
+      x.fillStyle = id === 'total' || id === 'bonus' ? '#7a1f1f' : '#222'; x.textAlign = 'left'; x.font = `${id === 'total' ? 'bold ' : ''}30px Georgia, serif`;
       x.fillText(id === 'bonus' ? 'Bonus (63+)' : id === 'total' ? 'TOTAL' : CATS.find((c) => c.id === id).name, 14, y + rowH * 0.72);
       x.textAlign = 'center';
       players.forEach((p, i) => {
         const cx = nameW + colW * (i + 0.5), cd = cards[i];
         let v = id === 'bonus' ? (upperOf(cd) >= 63 ? 35 : null) : id === 'total' ? totalOf(cd) : cd[id];
-        x.font = '26px "Segoe Print", "Comic Sans MS", cursive'; x.fillStyle = '#1b2f6e';
+        x.font = 'bold 34px "Segoe Print", "Comic Sans MS", cursive'; x.fillStyle = '#1b2f6e';
         if (v === 0 && id !== 'total') { x.fillText('—', cx, y + rowH * 0.74); return; }
         if (v != null) x.fillText(String(v), cx, y + rowH * 0.74);
         else if (i === 0 && preview && preview[id] != null && id === hover) { x.fillStyle = 'rgba(60,60,60,.7)'; x.fillText(String(preview[id]), cx, y + rowH * 0.74); }
@@ -164,7 +164,7 @@ export async function playFiveBones(sc, T, players, B) {
   };
   const relayKept = (p) => { let k = 0; dice.forEach((d, j) => { if (kept[j]) M.go(d, keepAt(p, k++), dieQ(vals[j], p.seat.spin), { speed: 8, hop: 0.01 }); }); };
   const gather = async () => { kept.fill(false); await Promise.all(dice.map((d, i) => M.go(d, tray.localToWorld(trayLocal(i)), null, { speed: 6, hop: 0.02 }))); };
-  await sc.cam(null, tray.position.clone().lerp(padPos, 0.5), { secs: 0.8 });
+  await sc.cam(null, padPos.clone().lerp(tray.position, 0.3), { secs: 0.8 });
   B.ev(players[1]?.ch, 'start', { force: true });
   let hints = 0;
   for (let round = 0; round < CATS.length; round++) {
@@ -172,7 +172,7 @@ export async function playFiveBones(sc, T, players, B) {
       const p = players[pi], card = cards[pi];
       cup.position.copy(cupAt(p));
       if (p.me) {
-        await sc.cam(null, tray.position.clone().lerp(padPos, 0.5), { secs: 0.5 });
+        await sc.cam(null, padPos.clone().lerp(tray.position, 0.3), { secs: 0.5 });
         await sc.pick([{ obj: cupHit, value: 1 }], { hint: hints < 2 ? 'Your turn: click the cup to roll.' : '' });
         await roll(p);
         let rolls = 1, scored = null;
