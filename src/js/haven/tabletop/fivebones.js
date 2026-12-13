@@ -113,7 +113,7 @@ export async function playFiveBones(sc, T, players, B) {
         x.font = '26px "Segoe Print", "Comic Sans MS", cursive'; x.fillStyle = '#1b2f6e';
         if (v === 0 && id !== 'total') { x.fillText('—', cx, y + rowH * 0.74); return; }
         if (v != null) x.fillText(String(v), cx, y + rowH * 0.74);
-        else if (i === 0 && preview && preview[id] != null && id === hover) { x.fillStyle = 'rgba(80,80,80,.6)'; x.fillText(String(preview[id]), cx, y + rowH * 0.74); }
+        else if (i === 0 && preview && preview[id] != null && id === hover) { x.fillStyle = 'rgba(60,60,60,.7)'; x.fillText(String(preview[id]), cx, y + rowH * 0.74); }
       });
     });
     x.strokeStyle = '#d88'; x.beginPath(); x.moveTo(nameW - 6, top - 30); x.lineTo(nameW - 6, H - 10); x.stroke();
@@ -125,9 +125,10 @@ export async function playFiveBones(sc, T, players, B) {
   // where things go for a player: the cup in front of them, the dice they keep in a row by it
   const cupAt = (p) => p.seat.at(-0.12, 0.1, 0.05);
   const keepAt = (p, i) => p.seat.at(-0.06 + i * 0.032 - 0.06, 0.2, 0.013);
-  const trayLocal = () => V((Math.random() - 0.5) * (TW - 0.06), 0.013 + 0.006, (Math.random() - 0.5) * (TD - 0.06));
+  // each die keeps its own lane across the tray so they never land on each other
+  const trayLocal = (i) => { const lane = (TW - 0.08) / 5; return V(-(TW - 0.08) / 2 + lane * (i + 0.5) + (Math.random() - 0.5) * lane * 0.3, 0.013 + 0.006, (Math.random() - 0.5) * (TD - 0.08)); };
   cup.position.copy(cupAt(me));
-  dice.forEach((d, i) => { d.position.copy(tray.localToWorld(trayLocal())); d.quaternion.copy(dieQ(1 + i, Math.random() * 6)); });
+  dice.forEach((d, i) => { d.position.copy(tray.localToWorld(trayLocal(i))); d.quaternion.copy(dieQ(1 + i, Math.random() * 6)); });
   const rattle = () => { for (let k = 0; k < 6; k++) setTimeout(() => audio.burst({ dur: 0.04, freq: 1800 + Math.random() * 900, gain: 0.15 }), k * 55); };
   const clatter = () => { for (let k = 0; k < 7; k++) setTimeout(() => audio.burst({ dur: 0.05, freq: 1100 + Math.random() * 1200, gain: 0.22 }), 120 + k * 70 + Math.random() * 40); };
   // roll whatever isn't kept: out of the cup, into the tray
@@ -145,19 +146,19 @@ export async function playFiveBones(sc, T, players, B) {
       vals[i] = 1 + Math.floor(Math.random() * 6);
       d.position.copy(from).add(V(0, 0.04, 0));
       d.quaternion.setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6));
-      moves.push(M.go(d, tray.localToWorld(trayLocal()), dieQ(vals[i], Math.random() * 6), { speed: 3 + Math.random(), hop: 0.07 }));
+      moves.push(M.go(d, tray.localToWorld(trayLocal(i)), dieQ(vals[i], Math.random() * 6), { speed: 3 + Math.random(), hop: 0.07 }));
     });
     clatter();
     await Promise.all(moves);
   };
   const keep = (p, i, on) => {
     kept[i] = on;
-    if (!on) M.go(dice[i], tray.localToWorld(trayLocal()), dieQ(vals[i], Math.random() * 6), { speed: 7, hop: 0.03 });
+    if (!on) M.go(dice[i], tray.localToWorld(trayLocal(i)), dieQ(vals[i], Math.random() * 6), { speed: 7, hop: 0.03 });
     relayKept(p);
     audio.burst({ dur: 0.05, freq: 1500, gain: 0.15 });
   };
   const relayKept = (p) => { let k = 0; dice.forEach((d, j) => { if (kept[j]) M.go(d, keepAt(p, k++), dieQ(vals[j], p.seat.spin), { speed: 8, hop: 0.01 }); }); };
-  const gather = async () => { kept.fill(false); await Promise.all(dice.map((d) => M.go(d, tray.localToWorld(trayLocal()), null, { speed: 6, hop: 0.02 }))); };
+  const gather = async () => { kept.fill(false); await Promise.all(dice.map((d, i) => M.go(d, tray.localToWorld(trayLocal(i)), null, { speed: 6, hop: 0.02 }))); };
   await sc.cam(null, T.mid.clone().lerp(padPos, 0.35), { secs: 0.8 });
   B.ev(players[1]?.ch, 'start', { force: true });
   let hints = 0;
@@ -203,7 +204,7 @@ export async function playFiveBones(sc, T, players, B) {
           if (chance(0.12)) B.ev(ch, 'think', { chance: 0.6 });
           for (let i = 0; i < 5; i++) if (want[i] !== kept[i]) { kept[i] = want[i]; }
           relayKept(p);
-          dice.forEach((d, i) => { if (!kept[i]) M.go(d, tray.localToWorld(trayLocal()), null, { speed: 6, hop: 0.01 }); });
+          dice.forEach((d, i) => { if (!kept[i]) M.go(d, tray.localToWorld(trayLocal(i)), null, { speed: 6, hop: 0.01 }); });
           await sleep(500);
           await roll(p);
           relayKept(p);

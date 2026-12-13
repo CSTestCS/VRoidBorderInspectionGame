@@ -137,7 +137,7 @@ export class Sheet {
     this.sc = sc; this.w = w; this.d = d; this.draw = draw;
     this.cv = document.createElement('canvas'); this.cv.width = px; this.cv.height = Math.round(px * d / w);
     this.tex = new THREE.CanvasTexture(this.cv); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 8;
-    const mat = new THREE.MeshStandardMaterial({ map: this.tex, color, roughness: 0.9, emissive: 0xffffff, emissiveMap: this.tex, emissiveIntensity: 0.3 });
+    const mat = new THREE.MeshStandardMaterial({ map: this.tex, color, roughness: 0.9, emissive: 0xffffff, emissiveMap: this.tex, emissiveIntensity: 0.12 });
     this.mesh = new THREE.Mesh(new THREE.BoxGeometry(w, thick, d), [null, null, mat, null, null, null].map((m) => m || new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.9 })));
     this.mesh.userData.sheet = this;
     sc.add(this.mesh);
