@@ -188,10 +188,11 @@ function dieMat(n, body, pip) {
   if (dieMats.has(key)) return dieMats.get(key);
   const cv = canvasOf(128, 128, (x) => {
     x.fillStyle = body; x.fillRect(0, 0, 128, 128);
-    x.fillStyle = pip; for (const [a, b] of PIP[n]) { x.beginPath(); x.arc(a * 128, b * 128, 12, 0, Math.PI * 2); x.fill(); }
+    x.fillStyle = pip; for (const [a, b] of PIP[n]) { x.beginPath(); x.arc(a * 128, b * 128, 14, 0, Math.PI * 2); x.fill(); }
   });
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.35 });
+  // matte, so an overhead lamp doesn't wash the pips out
+  const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 });
   dieMats.set(key, m);
   return m;
 }

@@ -79,6 +79,10 @@ export async function playFiveBones(sc, T, players, B) {
   // the tray in the middle (green felt with a wooden rim) and the cup
   const tray = new THREE.Group(); tray.position.copy(T.mid); sc.add(tray);
   const TW = Math.min(0.42, T.hw * 0.7), TD = Math.min(0.3, T.hd * 0.62);
+  // the officer's score pad lies right in front of them: on a small table the tray makes room
+  const PAD_D = 0.27, PAD_AT = 0.155;
+  const room = me.seat.edge.distanceTo(T.mid) - TD / 2 - 0.02 - (PAD_AT + PAD_D / 2);
+  if (room < 0) tray.position.addScaledVector(me.seat.in, -room);
   const felt = new THREE.Mesh(new THREE.BoxGeometry(TW, 0.006, TD), new THREE.MeshStandardMaterial({ color: 0x1f5a3a, roughness: 1 })); felt.position.y = 0.003; tray.add(felt);
   const wood = new THREE.MeshStandardMaterial({ color: 0x6a4428, roughness: 0.6 });
   for (const [w, d, x, z] of [[TW + 0.03, 0.015, 0, TD / 2 + 0.0075], [TW + 0.03, 0.015, 0, -TD / 2 - 0.0075], [0.015, TD, TW / 2 + 0.0075, 0], [0.015, TD, -TW / 2 - 0.0075, 0]]) { const r = new THREE.Mesh(new THREE.BoxGeometry(w, 0.025, d), wood); r.position.set(x, 0.0125, z); tray.add(r); }
@@ -86,14 +90,14 @@ export async function playFiveBones(sc, T, players, B) {
   const cupBot = new THREE.Mesh(new THREE.CircleGeometry(0.036, 18), cup.material); cupBot.rotation.x = Math.PI / 2; cupBot.position.y = -0.05; cup.add(cupBot);
   sc.add(cup);
   const cupHit = hitBox(sc, V(), 0.1, 0.12, 0.1); cup.add(cupHit); cupHit.position.set(0, 0, 0);
-  const dice = Array.from({ length: 5 }, () => { const m = die(0.026); sc.add(m); return m; });
+  const dice = Array.from({ length: 5 }, () => { const m = die(0.03); sc.add(m); return m; });
   const vals = [1, 2, 3, 4, 5];
   const kept = [false, false, false, false, false];
   // the score pad, in front of the officer, a little to the right
   const cards = players.map(() => ({}));
   let hover = null, preview = null;
   const cols = players.length;
-  const pad = new Sheet(sc, 0.2, 0.3, 640, (x, W, H) => {
+  const pad = new Sheet(sc, 0.19, PAD_D, 640, (x, W, H) => {
     x.fillStyle = '#fbf7ea'; x.fillRect(0, 0, W, H);
     const top = 70, rowH = (H - top - 20) / 16, nameW = 210, colW = (W - nameW - 16) / cols;
     x.fillStyle = '#7a1f1f'; x.font = 'bold 34px Georgia, serif'; x.textAlign = 'left'; x.fillText('FIVE BONES', 14, 44);
@@ -118,15 +122,16 @@ export async function playFiveBones(sc, T, players, B) {
     });
     x.strokeStyle = '#d88'; x.beginPath(); x.moveTo(nameW - 6, top - 30); x.lineTo(nameW - 6, H - 10); x.stroke();
   });
-  const padPos = me.seat.at(0.3, 0.17);
-  pad.lay(padPos, me.seat.spin + 0.12);
+  const padPos = me.seat.at(0, PAD_AT);
+  pad.lay(padPos, me.seat.spin);
   const rowsY = (() => { const W = pad.cv.width, H = pad.cv.height, top = 70, rowH = (H - top - 20) / 16; const ids = [...CATS.slice(0, 6).map((c) => c.id), 'bonus', ...CATS.slice(6).map((c) => c.id), 'total']; return ids.map((id, r) => ({ id, rect: [4, top + r * rowH, W - 8, rowH] })); })();
   const rowHits = pad.spots(rowsY.map((r) => r.rect)).map((m, k) => ({ m, id: rowsY[k].id })).filter((r) => CATS.some((c) => c.id === r.id));
   // where things go for a player: the cup in front of them, the dice they keep in a row by it
-  const cupAt = (p) => p.seat.at(-0.12, 0.1, 0.05);
-  const keepAt = (p, i) => p.seat.at(-0.06 + i * 0.032 - 0.06, 0.2, 0.013);
+  // (the officer's cup is to the left of their pad, and what they keep stands in a column to its right)
+  const cupAt = (p) => p.seat.at(p.me ? -0.16 : -0.12, 0.1, 0.05);
+  const keepAt = (p, i) => (p.me ? p.seat.at(0.135, 0.05 + i * 0.045, 0.015) : p.seat.at(-0.06 + i * 0.032 - 0.06, 0.2, 0.013));
   // each die keeps its own lane across the tray so they never land on each other
-  const trayLocal = (i) => { const lane = (TW - 0.08) / 5; return V(-(TW - 0.08) / 2 + lane * (i + 0.5) + (Math.random() - 0.5) * lane * 0.3, 0.013 + 0.006, (Math.random() - 0.5) * (TD - 0.08)); };
+  const trayLocal = (i) => { const lane = (TW - 0.08) / 5; return V(-(TW - 0.08) / 2 + lane * (i + 0.5) + (Math.random() - 0.5) * lane * 0.3, 0.006 + 0.015, (Math.random() - 0.5) * (TD - 0.08)); };
   cup.position.copy(cupAt(me));
   dice.forEach((d, i) => { d.position.copy(tray.localToWorld(trayLocal(i))); d.quaternion.copy(dieQ(1 + i, Math.random() * 6)); });
   const rattle = () => { for (let k = 0; k < 6; k++) setTimeout(() => audio.burst({ dur: 0.04, freq: 1800 + Math.random() * 900, gain: 0.15 }), k * 55); };
@@ -159,7 +164,7 @@ export async function playFiveBones(sc, T, players, B) {
   };
   const relayKept = (p) => { let k = 0; dice.forEach((d, j) => { if (kept[j]) M.go(d, keepAt(p, k++), dieQ(vals[j], p.seat.spin), { speed: 8, hop: 0.01 }); }); };
   const gather = async () => { kept.fill(false); await Promise.all(dice.map((d, i) => M.go(d, tray.localToWorld(trayLocal(i)), null, { speed: 6, hop: 0.02 }))); };
-  await sc.cam(null, T.mid.clone().lerp(padPos, 0.35), { secs: 0.8 });
+  await sc.cam(null, tray.position.clone().lerp(padPos, 0.5), { secs: 0.8 });
   B.ev(players[1]?.ch, 'start', { force: true });
   let hints = 0;
   for (let round = 0; round < CATS.length; round++) {
@@ -167,7 +172,7 @@ export async function playFiveBones(sc, T, players, B) {
       const p = players[pi], card = cards[pi];
       cup.position.copy(cupAt(p));
       if (p.me) {
-        await sc.cam(null, T.mid.clone().lerp(me.seat.at(0, 0.15), 0.4), { secs: 0.5 });
+        await sc.cam(null, tray.position.clone().lerp(padPos, 0.5), { secs: 0.5 });
         await sc.pick([{ obj: cupHit, value: 1 }], { hint: hints < 2 ? 'Your turn: click the cup to roll.' : '' });
         await roll(p);
         let rolls = 1, scored = null;
