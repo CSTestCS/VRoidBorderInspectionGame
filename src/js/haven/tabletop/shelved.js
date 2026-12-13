@@ -75,17 +75,19 @@ export async function playShelved(sc, T, players, B) {
   const wood = new THREE.MeshStandardMaterial({ color: 0x6a4a2c, roughness: 0.6 });
   const SP = 0.052;
   const R = players.map((p) => {
-    const g = new THREE.Group(); g.position.copy(p.seat.at(0, 0.08)); g.quaternion.copy(p.seat.faceQ()); sc.add(g);
+    // the officer's rack sits further in, so all ten slots fit in view from their chair
+    const dep = p.me ? 0.24 : 0.08;
+    const g = new THREE.Group(); g.position.copy(p.seat.at(0, dep)); g.quaternion.copy(p.seat.faceQ()); sc.add(g);
     const base = new THREE.Mesh(new THREE.BoxGeometry(SP * 10 + 0.03, 0.02, 0.06), wood); base.position.y = 0.01; g.add(base);
     const back = new THREE.Mesh(new THREE.BoxGeometry(SP * 10 + 0.03, 0.04, 0.012), wood); back.position.set(0, 0.03, -0.026); back.rotation.x = -0.25; g.add(back);
     // slot i stands i steps to the owner's right of their leftmost slot, leaning back; residents'
     // cards face them, so the officer sees the backs
-    const slot = (i) => [p.seat.at((i - 4.5) * SP, 0.08, 0.048), p.seat.faceQ(0.25)];
+    const slot = (i) => [p.seat.at((i - 4.5) * SP, dep, 0.048), p.seat.faceQ(0.25)];
     return { p, g, rack: [], slot };
   });
   const seat = (r, i, c) => { r.rack[i] = c; const [p, q] = r.slot(i); CT.send(c, p, q, { sound: false }); };
   const values = (r) => r.rack.map((c) => c.v);
-  await sc.cam(null, T.mid.clone().lerp(me.seat.at(0, 0.1), 0.45), { secs: 0.8 });
+  await sc.cam(null, T.mid.clone().lerp(me.seat.at(0, 0.24), 0.6), { secs: 0.8 });
   // deal: each card into the next slot from the right, in the order dealt
   for (let i = 9; i >= 0; i--) for (const r of R) { seat(r, i, draw.pop()); CT.swish(); await sleep(45); }
   disc.push(draw.pop());
@@ -107,9 +109,9 @@ export async function playShelved(sc, T, players, B) {
       const v = await sc.pick([{ obj: drawHit, value: 'draw' }, { obj: disc.topCard.mesh, value: 'disc' }, { obj: discHit, value: 'disc' }], { hint: hints++ < 2 ? 'Your turn: take the top of the discard pile, or a card from the deck. Get your rack rising from left to right.' : '' });
       let c;
       if (v === 'disc') c = disc.pop();
-      else { c = draw.pop(); CT.send(c, me.seat.at(0, 0.3, 0.06), me.seat.faceQ(0.6)); await sleep(300); }
+      else { c = draw.pop(); CT.send(c, me.seat.at(0, 0.12, 0.17), me.seat.faceQ(0.7)); await sleep(300); }
       CT.glow = new Set([c]);
-      CT.sendFn(c, () => [me.seat.at(0, 0.28, 0.08), me.seat.faceQ(0.7)], 9);
+      CT.sendFn(c, () => [me.seat.at(0, 0.12, 0.17), me.seat.faceQ(0.7)], 9);
       const items = r.rack.map((x, i) => ({ obj: x.mesh, value: i }));
       if (v === 'draw') items.push({ obj: discHit, value: 'throw' }, { obj: disc.topCard?.mesh, value: 'throw' });
       const t = await sc.pick(items.filter((x) => x.obj), { hint: v === 'draw' ? `A ${c.v}. Click a card in your rack to swap it in, or the discard pile to throw it away.` : `Click a card in your rack to swap the ${c.v} in.` });
