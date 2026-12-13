@@ -122,7 +122,8 @@ export async function playClimb(sc, T, players, B) {
   const pileHits = piles.map((p) => CT.spotHit(p.pos));
   // each player's stack and discard piles in front of them
   const S = players.map((p) => {
-    const stock = CT.pile(p.seat.at(-0.2, 0.11), { mess: 0.04, spin: p.seat.spin });
+    // the stack sits beyond the discards, toward the middle: in view while you look at the build piles
+    const stock = CT.pile(p.seat.at(0.015, 0.235), { mess: 0.04, spin: p.seat.spin });
     const disc = [0, 1, 2, 3].map((k) => CT.pile(p.seat.at(-0.105 + k * 0.08, 0.11), { faceUp: true, mess: 0.05, spin: p.seat.spin }));
     const hand = p.me ? [] : CT.fan(p.ch);
     return { p, stock, disc, hand, discHits: p.me ? disc.map((d) => CT.spotHit(d.pos)) : null };
