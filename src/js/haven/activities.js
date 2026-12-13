@@ -146,7 +146,7 @@ export class Scene {
   sex(ch) { return ch.resident?.spec?.sex || ch.spec?.sex; }
   they(ch) { return sexed('{they}', this.sex(ch)); }
   their(ch, capital = false) { return sexed(capital ? '{Their}' : '{their}', this.sex(ch)); }
-  say(ch, text, opts) { if (!ch || !text) return 0; return this.g.say(ch, sexed(text, this.sex(ch)), undefined, null, opts) || 1.5; }
+  say(ch, text, opts) { if (!ch || !text) return 0; return this.g.say(ch, sexed(text, this.sex(ch)), undefined, null, opts) || (opts?.chatter ? 0 : 1.5); }
   // say a line (or a pick from a {shy, bold, gruff} pool) and wait until it's said
   async talk(ch, pool, opts) {
     const text = typeof pool === 'string' ? pool : pickL(pool[this.tone(ch)] || pool.any || pool.shy || Object.values(pool)[0]);

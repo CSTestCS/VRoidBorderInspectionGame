@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { sleep } from '../../util.js';
 import { audio } from '../../audio.js';
-import { V, Movers, Sheet, counter, hitBox, line, chance, residentsOf, you, rint } from './kit.js';
+import { V, Movers, Sheet, counter, hitBox, line, chat, chance, residentsOf, you, rint } from './kit.js';
 import { styleOf } from '../banter.js';
 import { shuffle } from '../cards3d.js';
 
@@ -130,7 +130,7 @@ export async function playCallout(sc, T, players, B) {
         if (hasLine(q.marked)) { over.done = true; over.winner = me; break; }
         await sleep(700);
         const r = residentsOf(players)[rint(residentsOf(players).length)];
-        if (r) line(sc, r.ch, L.falseCall);
+        if (r) chat(sc, r.ch, L.falseCall);
         continue;
       }
       const n = q.card[v[0]][v[1]];
@@ -153,7 +153,7 @@ export async function playCallout(sc, T, players, B) {
       over.done = true; over.winner = q.p;
       ding(); line(sc, q.p.ch, L.haven); sc.anim(q.p.ch, 'throwHandsUp');
       sc.picking?.done('__end');
-    } else if (!q.closeSaid && oneAway(q) && chance(0.5)) { q.closeSaid = true; line(sc, q.p.ch, L.close); }
+    } else if (!q.closeSaid && oneAway(q) && chance(0.5)) { q.closeSaid = true; chat(sc, q.p.ch, L.close); }
   };
   // and now and then someone notices a number they missed
   const recheck = (q) => { for (const n of called) { const at = where(q, n); if (at && !q.marked[at[0]][at[1]] && chance(0.3)) { q.mark(...at); } } };

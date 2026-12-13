@@ -185,7 +185,7 @@ export class Banter {
     else if (g) this.sc.anim(ch, g);
     const m = E.mood?.[st];
     if (m) this.sc.flash(ch, m, 0.8, 2);
-    return this.sc.say(ch, text);
+    return this.sc.say(ch, text, { chatter: true });
   }
   // a gesture with no words (when they've talked a lot)
   react(ch, good) {

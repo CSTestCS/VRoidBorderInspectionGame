@@ -768,7 +768,8 @@ export class Haven {
     if (!other || Math.random() > 0.5) return;
     const h = other.bone('head');
     ch.lookAt(h); ch.animator.lookTarget = h; ch._glancing = 2.2;
-    if (Math.random() < 0.15 && this.player.pos.distanceTo(ch.root.position) < 10) g.say(ch, aboutLine(r, other.knownName, other.resident?.spec?.sex));
+    // (not while a game or an activity is going on: no remarks about someone's underwear over the cards)
+    if (!this.inScene && Math.random() < 0.15 && this.player.pos.distanceTo(ch.root.position) < 10) g.say(ch, aboutLine(r, other.knownName, other.resident?.spec?.sex));
     else if (['shy', 'nervous', 'polite'].includes(r.spec.personality)) this.blushFor(ch, 0.25, 2.5);
   }
 

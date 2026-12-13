@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { sleep } from '../../util.js';
 import { audio } from '../../audio.js';
-import { V, Movers, hitBox, marker, thinkTime, line, chance, canvasOf } from './kit.js';
+import { V, Movers, hitBox, marker, thinkTime, line, chat, chance, canvasOf } from './kit.js';
 import { styleOf } from '../banter.js';
 
 // ================================================================================================
@@ -296,7 +296,7 @@ export async function playSiege(sc, T, players, B) {
       sc.hint('');
       const big = chosen.cap && 'nbrq'.includes(chosen.cap.toLowerCase());
       await doMove(chosen, null);
-      if (big) { line(sc, opp, L.lostBig, { piece: NAME[chosen.cap.toLowerCase()] }); B.result(opp, false, chosen.cap.toLowerCase() === 'q'); B.watch(me, true, { chance: 0.4 }); }
+      if (big) { chat(sc, opp, L.lostBig, { piece: NAME[chosen.cap.toLowerCase()] }); B.result(opp, false, chosen.cap.toLowerCase() === 'q'); B.watch(me, true, { chance: 0.4 }); }
       if (inCheck(s) && legal(s).length) { await sleep(300); line(sc, opp, L.inCheck); }
     } else {
       const st = styleOf(opp);
@@ -307,7 +307,7 @@ export async function playSiege(sc, T, players, B) {
       await sleep(thinkTime(opp, 500));
       const big = m.cap && 'nbrq'.includes(m.cap.toLowerCase());
       await doMove(m, opp);
-      if (big) { line(sc, opp, L.takeBig, { piece: NAME[m.cap.toLowerCase()] }); B.result(opp, true, m.cap.toLowerCase() === 'q'); B.watch(op, true, { chance: 0.35 }); }
+      if (big) { chat(sc, opp, L.takeBig, { piece: NAME[m.cap.toLowerCase()] }); B.result(opp, true, m.cap.toLowerCase() === 'q'); B.watch(op, true, { chance: 0.35 }); }
       else if (inCheck(s) && legal(s).length) line(sc, opp, L.check);
     }
     await sleep(250);

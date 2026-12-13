@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { sleep } from '../../util.js';
 import { audio } from '../../audio.js';
-import { V, Movers, hitBox, thinkTime, line, chance, canvasOf } from './kit.js';
+import { V, Movers, hitBox, thinkTime, line, chat, chance, canvasOf } from './kit.js';
 import { styleOf } from '../banter.js';
 
 export const COLS = 7, ROWS = 6;
@@ -151,9 +151,9 @@ export async function playFourDown(sc, T, players, B) {
       const r = await drop(1, c, from);
       win = winLine(b, c, r);
       if (win) winner = op;
-      else if (threat.includes(c)) { line(sc, opp, L.block); B.watch(op, true, { chance: 0.3 }); }
+      else if (threat.includes(c)) { chat(sc, opp, L.block); B.watch(op, true, { chance: 0.3 }); }
       else if (threat.length) { /* they missed your threat */ }
-      else if (ORDER.some((x) => winsAt(b, x, 1)) && chance(0.5)) line(sc, opp, L.threat);
+      else if (ORDER.some((x) => winsAt(b, x, 1)) && chance(0.5)) chat(sc, opp, L.threat);
     }
     moves++;
     turn = 1 - turn;

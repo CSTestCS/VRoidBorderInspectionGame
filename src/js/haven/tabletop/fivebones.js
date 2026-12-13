@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { sleep } from '../../util.js';
 import { audio } from '../../audio.js';
-import { V, Movers, Sheet, die, dieQ, hitBox, thinkTime, line, chance, residentsOf } from './kit.js';
+import { V, Movers, Sheet, die, dieQ, hitBox, thinkTime, line, chat, chance, residentsOf } from './kit.js';
 import { styleOf } from '../banter.js';
 
 // ---- rules
@@ -194,7 +194,7 @@ export async function playFiveBones(sc, T, players, B) {
       } else {
         const ch = p.ch, st = styleOf(ch);
         await sc.cam(null, T.mid.clone().lerp(p.seat.at(0, 0.1), 0.3).setY(T.top + 0.02), { secs: 0.5 });
-        if (chance(0.15)) line(sc, ch, L.blow);
+        if (chance(0.15)) chat(sc, ch, L.blow);
         await sleep(thinkTime(ch, 500));
         await roll(p);
         for (let rolls = 1; rolls < 3; rolls++) {

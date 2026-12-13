@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { sleep } from '../../util.js';
 import { audio } from '../../audio.js';
 import { CardTable, shuffle, rr, TW, TH } from '../cards3d.js';
-import { V, thinkTime, line, chance, residentsOf } from './kit.js';
+import { V, thinkTime, line, chat, chance, residentsOf } from './kit.js';
 import { styleOf } from '../banter.js';
 
 export const deckSize = (n) => (n <= 2 ? 40 : n === 3 ? 50 : 60);
@@ -127,7 +127,7 @@ export async function playShelved(sc, T, players, B) {
       const top = disc.topCard;
       if (top && wantsDiscard(values(r), top.v, N, care)) {
         const [i] = bestSlot(values(r), top.v, N);
-        if (chance(0.3)) line(sc, ch, L.take, { n: top.v });
+        if (chance(0.3)) chat(sc, ch, L.take, { n: top.v });
         sc.anim(ch, 'reachOut', 1);
         await sleep(300);
         await swap(r, i, disc.pop(), ch);
@@ -137,7 +137,7 @@ export async function playShelved(sc, T, players, B) {
         CT.send(c, r.p.seat.at(0, 0.25, 0.1), r.p.seat.faceQ(0.6));
         await sleep(thinkTime(ch, 800));
         if (keepsDrawn(values(r), c.v, N, care)) { const [i] = bestSlot(values(r), c.v, N); await swap(r, i, c, ch); }
-        else { if (chance(0.15)) line(sc, ch, L.bad); disc.push(c); CT.snap(); }
+        else { if (chance(0.15)) chat(sc, ch, L.bad); disc.push(c); CT.snap(); }
       }
       if (sorted(values(r))) winner = r.p;
       else if (runOf(values(r)) >= 8) B.ev(ch, 'nearWin', { chance: 0.3 });

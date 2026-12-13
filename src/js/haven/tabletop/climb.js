@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { sleep } from '../../util.js';
 import { audio } from '../../audio.js';
 import { CardTable, shuffle, rr, TW, TH } from '../cards3d.js';
-import { V, thinkTime, line, chance, residentsOf } from './kit.js';
+import { V, thinkTime, line, chat, chance, residentsOf } from './kit.js';
 import { styleOf } from '../banter.js';
 
 const COL = (n) => (n <= 4 ? '#2a6ab0' : n <= 8 ? '#3a8a3a' : '#b8342a');
@@ -223,7 +223,7 @@ export async function playClimb(sc, T, players, B) {
           await build(s, card, k);
           any = true;
           if (src === 'stock') {
-            if (chance(0.45)) line(sc, ch, L.stock, { n: s.stock.cards.length });
+            if (chance(0.45)) chat(sc, ch, L.stock, { n: s.stock.cards.length });
             if (s.stock.cards.length <= 2 && s.stock.cards.length) B.ev(ch, 'nearWin', { chance: 0.5 });
             B.watch(s.p, true, { chance: 0.2 });
           }
@@ -233,7 +233,7 @@ export async function playClimb(sc, T, players, B) {
         await refill(s);
       }
       if (winner) break;
-      if (!any && chance(0.4)) line(sc, ch, L.stuck);
+      if (!any && chance(0.4)) chat(sc, ch, L.stuck);
       await sleep(thinkTime(ch, 500));
       const [i, k] = aiDiscard(s.hand, s.disc.map((d) => d.cards));
       sc.anim(ch, 'playCard');

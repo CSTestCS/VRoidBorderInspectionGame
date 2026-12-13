@@ -267,12 +267,14 @@ export class TableTalk extends Banter {
   }
 }
 // a line from a pool by style ({ warm, shy, proud, cool, sour }), with {other}/{n} filled in
-export function line(sc, ch, pool, fill = {}) {
+export function line(sc, ch, pool, fill = {}, opts) {
   const st = styleOf(ch);
   let t = pick(pool[st] || pool.warm || Object.values(pool)[0]);
   for (const [k, v] of Object.entries(fill)) t = t.replaceAll('{' + k + '}', v);
-  return sc.say(ch, t);
+  return sc.say(ch, t, opts);
 }
+// a passing remark: said in the moment or not at all (never queued behind what they're saying)
+export const chat = (sc, ch, pool, fill = {}) => line(sc, ch, pool, fill, { chatter: true });
 export const you = (sc, text, secs = 2.2) => sc.H.ui.subtitle('You', text, secs);
 // how long a resident takes over a move: the nervous dither, the proud are quick
 export function thinkTime(ch, base = 900) {

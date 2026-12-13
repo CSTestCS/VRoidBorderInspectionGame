@@ -6,7 +6,7 @@
 import { sleep } from '../../util.js';
 import { audio } from '../../audio.js';
 import { CardTable, shuffle, rr, TW, TH } from '../cards3d.js';
-import { V, thinkTime, line, chance, pick, you } from './kit.js';
+import { V, thinkTime, line, chat, chance, pick, you } from './kit.js';
 import { styleOf } from '../banter.js';
 import { QUALITIES, THINGS, TASTE } from './likenessWords.js';
 
@@ -131,14 +131,14 @@ export async function playLikeness(sc, T, players, B) {
     // a laugh at the oddest one
     const odd = played.map((x) => [x, fitScore(x.c, q, 'warm', 0)]).sort((a, b) => a[1] - b[1])[0][0];
     const laugher = players.find((p, i) => p.ch && i !== ji && odd.from !== p && chance(0.35));
-    if (laugher) { line(sc, laugher.ch, L.laugh, { t: odd.c.w }); sc.anim(laugher.ch, 'giggle'); await sleep(1400); }
+    if (laugher) { chat(sc, laugher.ch, L.laugh, { t: odd.c.w }); sc.anim(laugher.ch, 'giggle'); await sleep(1400); }
     let choice;
     if (judge.me) {
       const v = await CR.pick(played.map((x) => x.c), [], { hint: `You're the judge: click the thing that's most "${q.w}".` });
       choice = played.find((x) => x.c === v);
       you(sc, `${v.w}!`);
     } else {
-      if (chance(0.5)) line(sc, judge.ch, L.mull);
+      if (chance(0.5)) chat(sc, judge.ch, L.mull);
       await sleep(thinkTime(judge.ch, 1800));
       choice = played.map((x) => [x, fitScore(x.c, q, styleOf(judge.ch))]).sort((a, b) => b[1] - a[1])[0][0];
       CR.glow = new Set([choice.c]);
@@ -154,7 +154,7 @@ export async function playLikeness(sc, T, players, B) {
     // someone might protest, or the judge explains themselves
     const loser = played.find((x) => x !== choice && x.from.ch && chance(0.25));
     if (loser) { await sleep(1300); line(sc, loser.from.ch, L.protest, { t: loser.c.w }); if (!judge.me && chance(0.6)) { await sleep(1500); line(sc, judge.ch, L.why, { t: choice.c.w, q: q.w.toLowerCase() }); } }
-    else if (!judge.me && chance(0.3)) { await sleep(1300); line(sc, judge.ch, L.why, { t: choice.c.w, q: q.w.toLowerCase() }); }
+    else if (!judge.me && chance(0.3)) { await sleep(1300); chat(sc, judge.ch, L.why, { t: choice.c.w, q: q.w.toLowerCase() }); }
     // the quality card goes to the winner, the things are cleared away
     won[wi].push(q);
     CG.send(q, w.seat.at(0.2, 0.1 + won[wi].length * 0.004, won[wi].length * 0.002), w.seat.flatQ(true, (Math.random() - 0.5) * 0.4));

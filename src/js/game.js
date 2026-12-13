@@ -428,6 +428,10 @@ export class Game {
     // a speaker always finishes their current line: a new one waits its turn
     const key = ch || this;
     const now = performance.now() / 1000;
+    // passing remarks (opts.chatter) belong to the moment: if they're still talking, it goes unsaid;
+    // and a line that matters cuts a remark short rather than waiting behind it
+    if (opts.chatter && key._busyUntil > now) return 0;
+    if (!opts.chatter && key._chatter && key._busyUntil > now) opts = { ...opts, interrupt: true };
     // the one exception: a shock cuts them off mid-sentence (and drops whatever they were about to say)
     if (opts.interrupt && key._busyUntil > now) {
       for (const q of key._lines || []) { try { q.v.stop?.(); } catch {} clearTimeout(q.timer); }
@@ -441,6 +445,7 @@ export class Game {
       : audio.voice(text, false, { profile: this.interrogatorVoice || (this.interrogatorVoice = makeVoiceProfile(4242, 'male', 'adult', { bases: false })), radio: true, template, delay });
     const dur = v.duration || text.length * 0.05;
     key._busyUntil = now + delay + dur;
+    key._chatter = !!opts.chatter;
     const start = () => {
       if (ch && ch.root && !ch.root.parent) return; // they left in the meantime
       performActions(ch, acted.actions, this);
